@@ -204,7 +204,7 @@
   box-shadow: 0 2px 8px -4px rgba(24, 24, 27, 0.06);
 }
 
-/* ==================== Mobile Freeze Header (สีพื้นเว็บตอนอยู่บนสุด -> Liquid Frosted Glass ตอน Scroll) ==================== */
+/* ==================== Mobile Freeze Header (สีพื้นเว็บ #F3F3F1 -> Liquid Frosted Glass ตอน Scroll) ==================== */
 .gf-mobile-header-top {
   background-color: #f3f3f1;
   border-bottom: 1px solid transparent;
@@ -219,16 +219,16 @@
   background:
     linear-gradient(
       180deg,
-      rgba(255, 255, 255, 0.74) 0%,
-      rgba(243, 243, 241, 0.62) 100%
+      rgba(255, 255, 255, 0.76) 0%,
+      rgba(243, 243, 241, 0.64) 100%
     );
   backdrop-filter: blur(22px) saturate(165%);
   -webkit-backdrop-filter: blur(22px) saturate(165%);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.75);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.78);
   box-shadow:
-    0 10px 28px -14px rgba(24, 24, 27, 0.16),
-    0 1px 0 0 rgba(24, 24, 27, 0.05),
-    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+    0 10px 28px -14px rgba(166, 165, 158, 0.28),
+    0 1px 0 0 rgba(212, 211, 205, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.94);
   transition:
     background-color 280ms cubic-bezier(0.22, 1, 0.36, 1),
     backdrop-filter 280ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -236,87 +236,213 @@
     border-color 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* ==================== Soft Surface Bottom Navigation (Reference: Soft · Subtle · Tactile) ==================== */
-.gf-soft-nav-pill {
-  background: linear-gradient(180deg, #fafaf8 0%, #f1f1ee 100%);
-  border: 1px solid rgba(255, 255, 255, 0.92);
+/* ==================== Soft UI Tactile Capsules (สีเดียวกับพื้นหลังเว็บ #F3F3F1) ==================== */
+
+/* แผงฐาน Round Card Soft Surface (Desktop Sidebar & iPad Rail) */
+.gf-soft-sidebar {
+  background:
+    linear-gradient(180deg, #f5f5f3 0%, #f1f1ef 100%) padding-box,
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.96) 0%,
+      rgba(212, 211, 205, 0.48) 100%
+    ) border-box;
+  border: 1px solid transparent;
   box-shadow:
-    0 16px 34px -12px rgba(24, 24, 27, 0.18),
-    0 4px 12px -2px rgba(24, 24, 27, 0.07),
-    0 0 0 1px rgba(24, 24, 27, 0.05),
-    inset 0 2px 2px rgba(255, 255, 255, 0.98),
-    inset 0 -2px 5px rgba(24, 24, 27, 0.045);
+    4px 8px 20px 0px rgba(196, 195, 188, 0.44),
+    -4px -4px 14px 0px rgba(255, 255, 255, 0.92),
+    inset 0 2px 4px rgba(255, 255, 255, 0.96);
 }
 
+/* แผงฐานแคปซูลล่างมือถือ Soft Surface */
+.gf-soft-nav-pill {
+  border-radius: 999px;
+  background:
+    linear-gradient(180deg, #f5f5f3 0%, #f1f1ef 100%) padding-box,
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.98) 0%,
+      rgba(212, 211, 205, 0.5) 100%
+    ) border-box;
+  border: 1px solid transparent;
+  box-shadow:
+    4px 8px 20px 0px rgba(196, 195, 188, 0.48),
+    -4px -4px 12px 0px rgba(255, 255, 255, 0.92),
+    inset 0 2px 4px rgba(255, 255, 255, 0.98);
+}
+
+/* ปุ่มเมนู Soft UI Capsule (ใช้ร่วมกันทั้ง Desktop, iPad และแผงเมนูด้านล่างมือถือ) */
+.gf-soft-menu-btn,
 .gf-soft-nav-btn {
   position: relative;
-  border-radius: 9999px;
-  color: #6e6e73;
+  isolation: isolate;
+  border-radius: 999px;
+  color: #3f3f46;
   background-color: transparent;
+  border: 0;
   transform: translate3d(0, 0, 0) scale(1);
   transition:
-    transform 340ms cubic-bezier(0.22, 1.5, 0.36, 1),
-    background-color 240ms ease,
-    box-shadow 240ms ease,
-    color 200ms ease;
+    transform 340ms cubic-bezier(0.22, 1.35, 0.36, 1),
+    color 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
   -webkit-tap-highlight-color: transparent;
 }
 
-.gf-soft-nav-btn:active {
-  transform: translate3d(0, 1.5px, 0) scale(0.91);
-  background-color: #e7e7e3;
-  box-shadow:
-    inset 3px 3px 7px rgba(24, 24, 27, 0.12),
-    inset -3px -3px 7px rgba(255, 255, 255, 0.92);
-  transition:
-    transform 65ms cubic-bezier(0.2, 0, 0, 1),
-    box-shadow 65ms cubic-bezier(0.2, 0, 0, 1);
-}
-
-.gf-soft-nav-btn-active {
-  color: #18181b;
-  background: linear-gradient(180deg, #eaeae6 0%, #f3f3f0 100%);
-  box-shadow:
-    inset 2.5px 2.5px 6px rgba(24, 24, 27, 0.09),
-    inset -2.5px -2.5px 6px rgba(255, 255, 255, 0.95),
-    0 1px 0 rgba(255, 255, 255, 0.85);
-}
-
-@keyframes gfSoftNavSpring {
-  0% {
-    transform: scale(1);
-  }
-  32% {
-    transform: scale(0.88);
-  }
-  70% {
-    transform: scale(1.05);
-  }
-  100% {
-    transform: scale(1);
-  }
-}
-
-.gf-soft-nav-bounce {
-  animation: gfSoftNavSpring 360ms cubic-bezier(0.22, 1.5, 0.36, 1);
-}
-
-/* ==================== iPad Dark Capsule Sidebar Rail (Reference: IMG_7246) ==================== */
-.gf-ipad-capsule-rail {
-  background: linear-gradient(180deg, #1d1d21 0%, #141417 100%);
-  box-shadow:
-    0 20px 42px -14px rgba(24, 24, 27, 0.34),
-    0 4px 12px -2px rgba(24, 24, 27, 0.16),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
-}
-
-.gf-ipad-rail-item-active {
+.gf-soft-menu-btn > *,
+.gf-soft-nav-btn > * {
   position: relative;
-  background-color: #f3f3f1;
-  color: #18181b;
+  z-index: 2;
+  transition: transform 300ms cubic-bezier(0.22, 1.35, 0.36, 1);
+}
+
+.gf-soft-menu-btn svg,
+.gf-soft-nav-btn svg {
+  filter:
+    drop-shadow(0 1px 0 rgba(255, 255, 255, 0.95))
+    drop-shadow(0 1.5px 2px rgba(166, 165, 158, 0.26));
+}
+
+.gf-soft-menu-btn::before,
+.gf-soft-nav-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: 999px;
+  background:
+    linear-gradient(180deg, #f8f8f6 0%, #f3f3f1 100%) padding-box,
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 1) 0%,
+      rgba(212, 211, 205, 0.52) 100%
+    ) border-box;
+  border: 1px solid transparent;
   box-shadow:
-    0 4px 12px -2px rgba(0, 0, 0, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    4px 6px 16px 0px rgba(196, 195, 188, 0.52),
+    2px 4px 10px 0px rgba(168, 167, 160, 0.16),
+    -4px -4px 12px 0px rgba(255, 255, 255, 0.94),
+    inset 0px 2px 4px rgba(255, 255, 255, 1);
+  opacity: 1;
+  transition:
+    opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.gf-soft-menu-btn::after,
+.gf-soft-nav-btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: 999px;
+  background:
+    #eaeae7 padding-box,
+    linear-gradient(
+      180deg,
+      rgba(208, 207, 201, 0.45) 0%,
+      rgba(255, 255, 255, 0.94) 100%
+    ) border-box;
+  border: 1px solid transparent;
+  box-shadow:
+    inset 3px 4px 10px rgba(166, 165, 158, 0.3),
+    inset -3px -4px 8px rgba(255, 255, 255, 0.88);
+  opacity: 0;
+  transition:
+    opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.gf-soft-menu-btn:hover,
+.gf-soft-nav-btn:hover {
+  color: #18181b;
+  transform: translate3d(0, 0.5px, 0) scale(0.99);
+}
+
+.gf-soft-menu-btn:hover::before,
+.gf-soft-nav-btn:hover::before {
+  opacity: 0.22;
+  box-shadow:
+    2px 3px 8px 0px rgba(196, 195, 188, 0.3),
+    -2px -2px 6px 0px rgba(255, 255, 255, 0.82),
+    inset 0px 1px 2px rgba(255, 255, 255, 0.92);
+}
+
+.gf-soft-menu-btn:hover::after,
+.gf-soft-nav-btn:hover::after {
+  opacity: 0.78;
+}
+
+.gf-soft-menu-btn:active,
+.gf-soft-nav-btn:active {
+  color: #18181b;
+  transform: translate3d(0, 1.5px, 0) scale(0.968);
+  transition: transform 95ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.gf-soft-menu-btn:active > *,
+.gf-soft-nav-btn:active > * {
+  transform: scale(0.985);
+  transition: transform 95ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.gf-soft-menu-btn:active::before,
+.gf-soft-nav-btn:active::before {
+  opacity: 0;
+  transition: opacity 95ms ease;
+}
+
+.gf-soft-menu-btn:active::after,
+.gf-soft-nav-btn:active::after {
+  opacity: 1;
+  box-shadow:
+    inset 4px 5px 12px rgba(158, 157, 150, 0.36),
+    inset -3px -4px 9px rgba(255, 255, 255, 0.9);
+  transition:
+    opacity 95ms ease,
+    box-shadow 95ms ease;
+}
+
+.gf-soft-menu-btn-active,
+.gf-soft-nav-btn-active {
+  color: #18181b !important;
+  transform: translate3d(0, 0.5px, 0) scale(0.988);
+}
+
+.gf-soft-menu-btn-active::before,
+.gf-soft-nav-btn-active::before {
+  opacity: 0 !important;
+}
+
+.gf-soft-menu-btn-active::after,
+.gf-soft-nav-btn-active::after {
+  opacity: 1 !important;
+}
+
+.gf-soft-menu-btn-active:hover,
+.gf-soft-nav-btn-active:hover {
+  transform: translate3d(0, 0.5px, 0) scale(0.988);
+}
+
+.gf-soft-menu-btn-active:active,
+.gf-soft-nav-btn-active:active {
+  transform: translate3d(0, 1.5px, 0) scale(0.968);
+}
+
+@keyframes gfAvatarFloatRail {
+  0%,
+  100% {
+    transform: translate3d(0, 3px, 0);
+  }
+  50% {
+    transform: translate3d(0, -8px, 0);
+  }
+}
+
+.gf-avatar-float-rail {
+  animation: gfAvatarFloatRail 3.8s ease-in-out infinite;
+  will-change: transform;
 }
 
 /* Hero Gradient Cards matching Reference */
@@ -446,38 +572,39 @@
     box-shadow 65ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-/* ==================== High-Profile Top-Down Sculpted Keycaps ==================== */
+/* ==================== High-Profile Sculpted Keycaps (Enhanced High-Profile Geometry) ==================== */
 .gf-mech-key {
   --key-top: #faf8f3;
   --key-dish-light: #ffffff;
-  --key-dish-dark: #eee9df;
+  --key-dish-dark: #e6e0d4;
   --key-wall-top: #ffffff;
-  --key-wall-left: #ebe5da;
-  --key-wall-right: #dfd8cb;
-  --key-wall-bottom: #c9c0b0;
-  --key-base: #b1a796;
-  --key-specular: rgba(255, 255, 255, 0.92);
-  --key-rim-soft: rgba(255, 255, 255, 0.72);
-  --key-dish-shadow: rgba(24, 24, 27, 0.12);
+  --key-wall-left: #eae3d6;
+  --key-wall-right: #dad2c2;
+  --key-wall-bottom: #bfb4a0;
+  --key-base: #9c917e;
+  --key-specular: rgba(255, 255, 255, 0.96);
+  --key-rim-soft: rgba(255, 255, 255, 0.82);
+  --key-dish-shadow: rgba(24, 24, 27, 0.18);
   --key-fg: #18181b;
 
   position: relative;
   z-index: 1;
   border-style: solid;
-  border-width: 5px 7px 11px 7px;
+  border-width: 7px 9px 14px 9px;
   border-color: var(--key-wall-top) var(--key-wall-right) var(--key-wall-bottom)
     var(--key-wall-left);
-  border-radius: 11px;
+  border-radius: 13px;
   background-color: var(--key-top);
   color: var(--key-fg);
   box-shadow:
-    0 2px 0 0 var(--key-base),
-    0 4px 8px -2px rgba(24, 24, 27, 0.28),
-    0 1px 2px rgba(24, 24, 27, 0.16);
+    0 3.5px 0 0 var(--key-base),
+    0 7px 14px -2px rgba(24, 24, 27, 0.34),
+    0 2px 4px rgba(24, 24, 27, 0.2);
   transform: translate3d(0, 0, 0) scale(1);
   transition:
     transform 340ms cubic-bezier(0.22, 1.5, 0.36, 1),
     box-shadow 340ms cubic-bezier(0.22, 1.5, 0.36, 1),
+    border-width 220ms cubic-bezier(0.22, 1, 0.36, 1),
     filter 160ms ease;
   will-change: transform, box-shadow;
   user-select: none;
@@ -487,18 +614,18 @@
 .gf-mech-key::after {
   content: "";
   position: absolute;
-  inset: -5px -7px -11px -7px;
-  border-radius: 11px;
+  inset: -7px -9px -14px -9px;
+  border-radius: 13px;
   background: linear-gradient(
-    158deg,
-    rgba(255, 255, 255, 0.32) 0%,
-    rgba(255, 255, 255, 0.05) 36%,
-    rgba(0, 0, 0, 0) 60%,
-    rgba(0, 0, 0, 0.16) 100%
+    162deg,
+    rgba(255, 255, 255, 0.42) 0%,
+    rgba(255, 255, 255, 0.08) 34%,
+    rgba(0, 0, 0, 0.02) 62%,
+    rgba(0, 0, 0, 0.24) 100%
   );
   box-shadow:
-    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.55),
-    inset 0 -2px 3px rgba(0, 0, 0, 0.2);
+    inset 0 2px 2px rgba(255, 255, 255, 0.68),
+    inset 0 -3px 5px rgba(0, 0, 0, 0.26);
   pointer-events: none;
   z-index: 1;
 }
@@ -507,18 +634,18 @@
   content: "";
   position: absolute;
   inset: -1.5px;
-  border-radius: 7.5px;
+  border-radius: 8.5px;
   background: radial-gradient(
-    120% 95% at 50% 18%,
+    115% 92% at 50% 16%,
     var(--key-dish-light) 0%,
-    var(--key-top) 54%,
+    var(--key-top) 48%,
     var(--key-dish-dark) 100%
   );
   box-shadow:
     0 0 0 1px var(--key-rim-soft),
-    inset 0 2px 3px var(--key-specular),
-    inset 0 -2.5px 4px var(--key-dish-shadow),
-    0 2px 5px rgba(0, 0, 0, 0.16);
+    inset 0 3px 5px var(--key-specular),
+    inset 0 -4px 7px var(--key-dish-shadow),
+    0 3px 7px rgba(0, 0, 0, 0.22);
   pointer-events: none;
   z-index: 2;
 }
@@ -530,82 +657,88 @@
 
 .gf-mech-key:hover {
   z-index: 10;
-  filter: brightness(1.025);
-  transform: translate3d(0, -1px, 0) scale(1.012);
+  filter: brightness(1.03);
+  transform: translate3d(0, -1.5px, 0) scale(1.015);
   box-shadow:
-    0 3px 0 0 var(--key-base),
-    0 7px 12px -2px rgba(24, 24, 27, 0.32),
-    0 1.5px 3px rgba(24, 24, 27, 0.2);
+    0 4.5px 0 0 var(--key-base),
+    0 10px 18px -2px rgba(24, 24, 27, 0.38),
+    0 2.5px 5px rgba(24, 24, 27, 0.24);
 }
 
 .gf-mech-key:active {
   z-index: 10;
-  transform: translate3d(0, 2px, 0) scale(0.955);
+  border-width: 5px 7px 9px 7px;
+  transform: translate3d(0, 3.5px, 0) scale(0.952);
   box-shadow:
-    0 0.5px 0 0 var(--key-base),
-    0 1.5px 3px -1px rgba(24, 24, 27, 0.24);
+    0 1px 0 0 var(--key-base),
+    0 2px 5px -1px rgba(24, 24, 27, 0.28);
   transition:
     transform 55ms cubic-bezier(0.2, 0, 0, 1),
-    box-shadow 55ms cubic-bezier(0.2, 0, 0, 1);
+    box-shadow 55ms cubic-bezier(0.2, 0, 0, 1),
+    border-width 55ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.gf-mech-key:active::after {
+  inset: -5px -7px -9px -7px;
 }
 
 .gf-mech-key-op {
   --key-top: #cde3e8;
-  --key-dish-light: #e3f2f6;
-  --key-dish-dark: #bad5dc;
-  --key-wall-top: #e8f5f8;
-  --key-wall-left: #bdd7de;
-  --key-wall-right: #acc9d2;
-  --key-wall-bottom: #8fb3be;
-  --key-base: #7297a3;
-  --key-specular: rgba(255, 255, 255, 0.85);
-  --key-rim-soft: rgba(255, 255, 255, 0.65);
-  --key-dish-shadow: rgba(45, 18, 13, 0.12);
+  --key-dish-light: #e7f5f8;
+  --key-dish-dark: #b0ced6;
+  --key-wall-top: #eef8fa;
+  --key-wall-left: #b7d4dc;
+  --key-wall-right: #a3c3cd;
+  --key-wall-bottom: #83aab6;
+  --key-base: #628894;
+  --key-specular: rgba(255, 255, 255, 0.9);
+  --key-rim-soft: rgba(255, 255, 255, 0.72);
+  --key-dish-shadow: rgba(45, 18, 13, 0.16);
   --key-fg: #2d120d;
 }
 
 .gf-mech-key-delete {
   --key-top: #6b0b0c;
-  --key-dish-light: #891719;
-  --key-dish-dark: #540708;
-  --key-wall-top: #941e20;
-  --key-wall-left: #60090a;
-  --key-wall-right: #4f0607;
-  --key-wall-bottom: #3a0405;
-  --key-base: #240202;
-  --key-specular: rgba(255, 200, 195, 0.34);
-  --key-rim-soft: rgba(255, 175, 170, 0.24);
-  --key-dish-shadow: rgba(0, 0, 0, 0.38);
+  --key-dish-light: #91191b;
+  --key-dish-dark: #4c0506;
+  --key-wall-top: #9e2123;
+  --key-wall-left: #590809;
+  --key-wall-right: #470506;
+  --key-wall-bottom: #310304;
+  --key-base: #1c0102;
+  --key-specular: rgba(255, 205, 200, 0.38);
+  --key-rim-soft: rgba(255, 180, 175, 0.28);
+  --key-dish-shadow: rgba(0, 0, 0, 0.44);
   --key-fg: #fff8ca;
 }
 
 .gf-mech-key-date {
   --key-top: #54392d;
-  --key-dish-light: #6d4c3d;
-  --key-dish-dark: #422b21;
-  --key-wall-top: #775545;
-  --key-wall-left: #4b3227;
-  --key-wall-right: #3e281e;
-  --key-wall-bottom: #2d1c15;
-  --key-base: #1c100c;
-  --key-specular: rgba(255, 226, 210, 0.32);
-  --key-rim-soft: rgba(255, 220, 200, 0.22);
-  --key-dish-shadow: rgba(0, 0, 0, 0.34);
+  --key-dish-light: #745141;
+  --key-dish-dark: #3b261d;
+  --key-wall-top: #805b4a;
+  --key-wall-left: #462e24;
+  --key-wall-right: #37231b;
+  --key-wall-bottom: #251610;
+  --key-base: #150b07;
+  --key-specular: rgba(255, 228, 212, 0.36);
+  --key-rim-soft: rgba(255, 222, 204, 0.26);
+  --key-dish-shadow: rgba(0, 0, 0, 0.4);
   --key-fg: #cde3e8;
 }
 
 .gf-mech-key-confirm {
   --key-top: #ffeda8;
-  --key-dish-light: #fff7d1;
-  --key-dish-dark: #f6dc7f;
-  --key-wall-top: #fff9dc;
-  --key-wall-left: #f1d678;
-  --key-wall-right: #e4c55e;
-  --key-wall-bottom: #caa841;
-  --key-base: #a8892b;
-  --key-specular: rgba(255, 255, 240, 0.9);
-  --key-rim-soft: rgba(255, 252, 230, 0.72);
-  --key-dish-shadow: rgba(107, 11, 12, 0.14);
+  --key-dish-light: #fff9d8;
+  --key-dish-dark: #f2d46c;
+  --key-wall-top: #fffbe3;
+  --key-wall-left: #edd06c;
+  --key-wall-right: #debe52;
+  --key-wall-bottom: #c09e36;
+  --key-base: #9c7e22;
+  --key-specular: rgba(255, 255, 242, 0.95);
+  --key-rim-soft: rgba(255, 252, 232, 0.78);
+  --key-dish-shadow: rgba(107, 11, 12, 0.18);
   --key-fg: #6b0b0c;
 }
 

@@ -80,7 +80,7 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
   );
 
   useEffect(() => {
-    document.title = 'Solace.';
+    document.title = 'silkysolace.';
   }, []);
 
   const handleOpenAddModal = () => {
@@ -127,21 +127,24 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
     : '';
 
   return (
-    <div className="min-h-screen bg-[#F3F3F1] text-[#18181B] flex flex-col md:flex-row">
-      {/* Left Navigation (iPad Dark Capsule Rail + Desktop Full Sidebar) */}
-      <Sidebar
-        activeTab={activeTab}
-        onSelectTab={handleSelectTab}
-        onOpenAddModal={handleOpenAddModal}
-        onOpenAuthModal={() => setAuthViewOpen(true)}
-        isSignedIn={Boolean(authRecord)}
-        userEmail={authRecord?.email || null}
-      />
+    <div className="min-h-screen bg-[#F3F3F1] text-[#18181B] flex flex-col">
+      {/* ดันเนื้อหาด้านบนลงมาเท่าความสูงของ Mobile Freeze Header เพื่อไม่ให้บังเนื้อหาช่วงบนของทุกหน้า */}
+      <div className="h-[68px] shrink-0 md:hidden" aria-hidden="true" />
 
-      {/* Main Content Area */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        {/* ==================== iPad Top-Right Header (ปุ่มภาษาเล็ก + โลโก้ Solace. ขวาสุด, ซ่อนอีเมล) ==================== */}
-        <header className="hidden md:flex xl:hidden px-6 pt-5 pb-1 items-center justify-end gap-3 select-none">
+      {/* ==================== Top Bar สำหรับทั้งคอมพิวเตอร์และไอแพด (โลโก้ silkysolace. มุมซ้ายบน แยกอิสระจาก Sidebar) ==================== */}
+      <header className="hidden md:flex items-center justify-between px-6 xl:px-7 pt-5 pb-2 select-none">
+        {/* มุมซ้ายบน: โลโก้ silkysolace. แยกอิสระจาก Side Menu ทั้งบนคอมและไอแพด */}
+        <button
+          type="button"
+          onClick={() => handleSelectTab('overview')}
+          aria-label="silkysolace. Home"
+          className="inline-flex items-center cursor-pointer hover:opacity-85 transition"
+        >
+          <SolaceLogo size="md" />
+        </button>
+
+        {/* มุมขวาบนสำหรับ iPad (768px - 1279px): ปุ่มสลับภาษา ไทย / EN ขนาดเล็ก (ซ่อนอีเมล) */}
+        <div className="flex xl:hidden items-center">
           <div className="inline-flex items-center rounded-full bg-white p-0.5 ring-1 ring-[#18181B]/10 shadow-2xs">
             <button
               type="button"
@@ -166,150 +169,154 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
               EN
             </button>
           </div>
+        </div>
 
-          <button
-            type="button"
-            onClick={() => handleSelectTab('overview')}
-            aria-label="Solace Home"
-            className="inline-flex items-center cursor-pointer hover:opacity-85 transition"
-          >
-            <SolaceLogo size="md" />
-          </button>
-        </header>
-
-        {/* ==================== Desktop Top-Right Utility Strip (Cutout Avatar + Email) ==================== */}
-        <header className="hidden xl:flex px-8 pt-6 pb-1 items-center justify-end">
-          <div className="inline-flex items-center gap-1 select-none">
-            {activeCutoutAvatar && (
-              <button
-                type="button"
-                onClick={() => setAuthViewOpen((prev) => !prev)}
-                aria-label={topAccountLabel}
-                className="h-14 w-14 flex items-center justify-center shrink-0 bg-transparent hover:scale-105 transition cursor-pointer"
-              >
-                <img
-                  src={activeCutoutAvatar}
-                  alt={topAccountLabel}
-                  style={{
-                    animation: 'avatarFloatSmooth 3.8s ease-in-out infinite',
-                    willChange: 'transform',
-                  }}
-                  className="h-14 w-14 object-contain bg-transparent pointer-events-none drop-shadow-[0_8px_14px_rgba(24,24,27,0.2)]"
-                />
-              </button>
-            )}
-
+        {/* มุมขวาบนสำหรับ Desktop (≥ 1280px): Cutout Avatar PNG + อีเมล */}
+        <div className="hidden xl:flex items-center gap-1">
+          {activeCutoutAvatar && (
             <button
               type="button"
               onClick={() => setAuthViewOpen((prev) => !prev)}
-              className="group inline-flex items-center gap-2.5 rounded-full bg-[#F5F6FA] hover:bg-white px-4 py-2 text-xs text-[#18181B] ring-1 ring-[#18181B]/10 shadow-2xs transition cursor-pointer"
+              aria-label={topAccountLabel}
+              className="h-14 w-14 flex items-center justify-center shrink-0 bg-transparent hover:scale-105 transition cursor-pointer"
             >
-              <span className="truncate max-w-52 text-[#18181B]">
-                {topAccountLabel}
-              </span>
-              <svg
-                viewBox="0 0 20 20"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                className={`h-3.5 w-3.5 text-[#18181B]/75 transition-transform duration-200 shrink-0 ${
-                  authViewOpen ? 'rotate-180' : ''
-                }`}
-                aria-hidden="true"
-              >
-                <path
-                  d="M5.5 7.75 10 12.25l4.5-4.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
+              <img
+                src={activeCutoutAvatar}
+                alt={topAccountLabel}
+                style={{
+                  animation: 'avatarFloatSmooth 3.8s ease-in-out infinite',
+                  willChange: 'transform',
+                }}
+                className="h-14 w-14 object-contain bg-transparent pointer-events-none drop-shadow-[0_8px_14px_rgba(24,24,27,0.2)]"
+              />
             </button>
-          </div>
-        </header>
+          )}
 
-        {/* แถบแจ้งเตือนชัดเจนเมื่อ Logout / ยังไม่ได้เข้าสู่ระบบ */}
-        {!isAuthenticated && !authViewOpen && (
-          <div className="px-4 sm:px-6 xl:px-8 pt-2 max-w-[1400px] w-full mx-auto">
-            <div className="rounded-2xl bg-white ring-1 ring-[#18181B]/10 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="text-xs text-[#18181B]">
-                {lang === 'th'
-                  ? 'ยังไม่ทราบผู้ใช้งาน · ยังไม่ได้บันทึกข้อมูล (กรุณาเข้าสู่ระบบด้วย Google เพื่อโหลดและบันทึกข้อมูลของคุณ)'
-                  : 'Unknown User · Data not saved yet (Please sign in with Google to load and save your records)'}
-              </div>
+          <button
+            type="button"
+            onClick={() => setAuthViewOpen((prev) => !prev)}
+            className="group inline-flex items-center gap-2.5 rounded-full bg-[#F5F6FA] hover:bg-white px-4 py-2 text-xs text-[#18181B] ring-1 ring-[#18181B]/10 shadow-2xs transition cursor-pointer"
+          >
+            <span className="truncate max-w-52 text-[#18181B]">
+              {topAccountLabel}
+            </span>
+            <svg
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              className={`h-3.5 w-3.5 text-[#18181B]/75 transition-transform duration-200 shrink-0 ${
+                authViewOpen ? 'rotate-180' : ''
+              }`}
+              aria-hidden="true"
+            >
+              <path
+                d="M5.5 7.75 10 12.25l4.5-4.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
+        </div>
+      </header>
 
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={onStartGoogleOAuth}
-                  className="rounded-xl bg-[#18181B] hover:opacity-90 text-white px-3.5 py-1.5 text-xs flex items-center gap-1.5 transition cursor-pointer"
-                >
-                  <span>G</span>
-                  <span>
-                    {lang === 'th'
-                      ? 'เข้าสู่ระบบด้วย Google'
-                      : 'Sign in with Google'}
-                  </span>
-                </button>
+      {/* ==================== Body Row: Soft Surface Sidebar (ซ้าย) + Main Content (ขวา) ==================== */}
+      <div className="flex-1 flex flex-col md:flex-row min-w-0">
+        <Sidebar
+          activeTab={activeTab}
+          onSelectTab={handleSelectTab}
+          onOpenAddModal={handleOpenAddModal}
+          onOpenAuthModal={() => setAuthViewOpen(true)}
+          isSignedIn={Boolean(authRecord)}
+          userEmail={authRecord?.email || null}
+          cutoutAvatarUrl={activeCutoutAvatar}
+        />
+
+        <div className="flex-1 min-w-0 flex flex-col">
+          {/* แถบแจ้งเตือนชัดเจนเมื่อ Logout / ยังไม่ได้เข้าสู่ระบบ */}
+          {!isAuthenticated && !authViewOpen && (
+            <div className="px-4 sm:px-6 xl:px-8 pt-2 max-w-[1400px] w-full mx-auto">
+              <div className="rounded-2xl bg-white ring-1 ring-[#18181B]/10 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="text-xs text-[#18181B]">
+                  {lang === 'th'
+                    ? 'ยังไม่ทราบผู้ใช้งาน · ยังไม่ได้บันทึกข้อมูล (กรุณาเข้าสู่ระบบด้วย Google เพื่อโหลดและบันทึกข้อมูลของคุณ)'
+                    : 'Unknown User · Data not saved yet (Please sign in with Google to load and save your records)'}
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={onStartGoogleOAuth}
+                    className="rounded-xl bg-[#18181B] hover:opacity-90 text-white px-3.5 py-1.5 text-xs flex items-center gap-1.5 transition cursor-pointer"
+                  >
+                    <span>G</span>
+                    <span>
+                      {lang === 'th'
+                        ? 'เข้าสู่ระบบด้วย Google'
+                        : 'Sign in with Google'}
+                    </span>
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
 
-        <main className="flex-1 px-4 sm:px-6 xl:px-8 pt-3 xl:pt-2 pb-24 md:pb-8 max-w-[1400px] w-full mx-auto">
-          <PageTransition pageKey={authViewOpen ? 'auth' : activeTab}>
-            {authViewOpen ? (
-              <AuthPage
-                session={sessionForAuthPage}
-                onSignIn={onSignIn}
-                onSignOut={onSignOut}
-                onBackToApp={() => setAuthViewOpen(false)}
-              />
-            ) : (
-              <>
-                {activeTab === 'overview' && (
-                  <OverviewPage
-                    onOpenAddModal={handleOpenAddModal}
-                    onEditTransaction={handleEditTransaction}
-                    onNavigate={handleSelectTab}
-                  />
-                )}
+          <main className="flex-1 px-4 sm:px-6 xl:px-8 pt-2 md:pt-1 pb-2 md:pb-8 max-w-[1400px] w-full mx-auto">
+            <PageTransition pageKey={authViewOpen ? 'auth' : activeTab}>
+              {authViewOpen ? (
+                <AuthPage
+                  session={sessionForAuthPage}
+                  onSignIn={onSignIn}
+                  onSignOut={onSignOut}
+                  onBackToApp={() => setAuthViewOpen(false)}
+                />
+              ) : (
+                <>
+                  {activeTab === 'overview' && (
+                    <OverviewPage
+                      onOpenAddModal={handleOpenAddModal}
+                      onEditTransaction={handleEditTransaction}
+                      onNavigate={handleSelectTab}
+                    />
+                  )}
 
-                {activeTab === 'transactions' && (
-                  <TransactionsPage
-                    onOpenAddModal={handleOpenAddModal}
-                    onEditTransaction={handleEditTransaction}
-                  />
-                )}
+                  {activeTab === 'transactions' && (
+                    <TransactionsPage
+                      onOpenAddModal={handleOpenAddModal}
+                      onEditTransaction={handleEditTransaction}
+                    />
+                  )}
 
-                {activeTab === 'commitments' && <CommitmentsPage />}
+                  {activeTab === 'commitments' && <CommitmentsPage />}
 
-                {activeTab === 'budgets' && <BudgetsPage />}
+                  {activeTab === 'budgets' && <BudgetsPage />}
 
-                {activeTab === 'analytics' && (
-                  <AnalyticsPage onEditTransaction={handleEditTransaction} />
-                )}
+                  {activeTab === 'analytics' && (
+                    <AnalyticsPage onEditTransaction={handleEditTransaction} />
+                  )}
 
-                {activeTab === 'calendar' && (
-                  <CalendarPage
-                    onOpenAddModal={handleOpenAddModalForDate}
-                    onEditTransaction={handleEditTransaction}
-                  />
-                )}
+                  {activeTab === 'calendar' && (
+                    <CalendarPage
+                      onOpenAddModal={handleOpenAddModalForDate}
+                      onEditTransaction={handleEditTransaction}
+                    />
+                  )}
 
-                {activeTab === 'accounts' && <AccountsPage />}
+                  {activeTab === 'accounts' && <AccountsPage />}
 
-                {activeTab === 'settings' && <SettingsPage />}
+                  {activeTab === 'settings' && <SettingsPage />}
 
-                {activeTab === 'profile' && (
-                  <ProfilePage
-                    onOpenAuthModal={() => setAuthViewOpen(true)}
-                    onAvatarsChanged={onAvatarsChanged}
-                  />
-                )}
-              </>
-            )}
-          </PageTransition>
-        </main>
+                  {activeTab === 'profile' && (
+                    <ProfilePage
+                      onOpenAuthModal={() => setAuthViewOpen(true)}
+                      onAvatarsChanged={onAvatarsChanged}
+                    />
+                  )}
+                </>
+              )}
+            </PageTransition>
+          </main>
+        </div>
       </div>
 
       {/* Mobile Freeze Header + Soft Surface 5-Button Nav + Curved Arc Wheel Menu */}
@@ -320,7 +327,7 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
         avatarUrl={activeProfileAvatar}
       />
 
-      {/* Add / Edit Transaction Modal with Built-in Calculator */}
+      {/* Add / Edit Transaction Screen (Fullscreen on Mobile, Modal on iPad & Desktop) */}
       <TransactionModal
         open={modalOpen}
         editingTx={editingTx}

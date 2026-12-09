@@ -312,6 +312,15 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     }
   }, [type, open, editingTx, availableCategories, categoryId]);
 
+  useEffect(() => {
+    if (!open || typeof document === 'undefined') return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [open]);
+
   const monthCells = useMemo(
     () => buildMondayFirstMonthCells(calViewYear, calViewMonth),
     [calViewYear, calViewMonth]
@@ -492,19 +501,19 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const prevMin = stepMinute(draftTime.minute, -1);
   const nextMin = stepMinute(draftTime.minute, 1);
 
-  return (
+  const modalContent = (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-[150] flex flex-col md:items-center md:justify-center bg-[#F5F3EE] md:bg-black/40 md:backdrop-blur-xs p-0 md:p-4 md:overflow-y-auto"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
     >
       <div
-        className="w-full max-w-md rounded-[32px] bg-[#F5F3EE] ring-1 ring-[#18181B]/12 shadow-2xl flex flex-col justify-between overflow-hidden my-auto max-h-[94vh]"
+        className="w-full h-[100dvh] md:h-auto md:max-w-md rounded-none md:rounded-[32px] bg-[#F5F3EE] ring-0 md:ring-1 md:ring-[#18181B]/12 shadow-none md:shadow-2xl flex flex-col justify-between overflow-hidden md:my-auto md:max-h-[94vh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Bar */}
-        <div className="px-5 pt-4 pb-2 space-y-3 shrink-0">
+        <div className="px-4 md:px-5 pt-[max(1rem,env(safe-area-inset-top))] md:pt-4 pb-2 space-y-3 shrink-0">
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
@@ -566,7 +575,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           onClick={() => {
             if (tagsPopoverOpen) setTagsPopoverOpen(false);
           }}
-          className="px-5 py-2 overflow-y-auto flex-1 space-y-3"
+          className="px-4 md:px-5 py-2 overflow-y-auto flex-1 space-y-3"
         >
           {errorMsg && (
             <div className="rounded-2xl bg-rose-50 px-3.5 py-2 text-xs text-[#E11D48] ring-1 ring-rose-500/20">
@@ -720,7 +729,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         </div>
 
         {/* Bottom Dock + Floating Behavior Tags Popover */}
-        <div className="relative shrink-0 space-y-2 pt-1">
+        <div className="relative shrink-0 space-y-2 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] md:pb-0">
           {tagsPopoverOpen && (
             <div
               onClick={(e) => e.stopPropagation()}
@@ -925,7 +934,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             role="dialog"
             aria-modal="true"
             aria-label={lang === 'th' ? 'เลือกวันที่' : 'Select date'}
-            className="fixed inset-0 z-[140] flex items-center justify-center bg-black/35 backdrop-blur-[2px] p-4"
+            className="fixed inset-0 z-[160] flex items-center justify-center bg-black/35 backdrop-blur-[2px] p-4"
           >
             <div
               onClick={(e) => e.stopPropagation()}
@@ -1018,14 +1027,12 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 </span>
 
                 <div className="relative flex-1 max-w-[215px]">
-                  {/* แถบไฮไลต์ตรงกลาง */}
                   <div
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 h-8 rounded-xl bg-[#F3F3F1]"
                   />
 
                   <div className="relative z-10 grid grid-cols-3 text-center">
-                    {/* คอลัมน์ชั่วโมง (01 - 12) */}
                     <div
                       onWheel={(e) => {
                         e.preventDefault();
@@ -1066,7 +1073,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                       </button>
                     </div>
 
-                    {/* คอลัมน์นาที (00 - 59) */}
                     <div
                       onWheel={(e) => {
                         e.preventDefault();
@@ -1107,7 +1113,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                       </button>
                     </div>
 
-                    {/* คอลัมน์ AM / PM */}
                     <div
                       onWheel={(e) => {
                         e.preventDefault();
@@ -1196,7 +1201,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       {inspectReceiptUrl && (
         <div
           onClick={() => setInspectReceiptUrl(null)}
-          className="fixed inset-0 z-[150] flex items-center justify-center bg-black/75 p-4"
+          className="fixed inset-0 z-[165] flex items-center justify-center bg-black/75 p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1245,6 +1250,12 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       `}</style>
     </div>
   );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(modalContent, document.body);
+  }
+
+  return modalContent;
 };
 
 export default TransactionModal;

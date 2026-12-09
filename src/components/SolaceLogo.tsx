@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 
 interface SolaceLogoProps {
   variant?: 'full' | 'mark';
@@ -6,70 +6,68 @@ interface SolaceLogoProps {
   className?: string;
 }
 
+const LOGO_SRC = '/icons/silkysolace-logo.png';
+
 export const SolaceLogo: React.FC<SolaceLogoProps> = ({
   variant = 'full',
   size = 'md',
   className = '',
 }) => {
-  const textSizeClass =
-    size === 'sm'
-      ? 'text-[22px]'
-      : size === 'lg'
-        ? 'text-[30px]'
-        : 'text-[25px]';
+  const [imgError, setImgError] = useState<boolean>(false);
 
-  const markBoxClass =
+  // ครอปขอบว่างบน-ล่างของไฟล์สี่เหลี่ยมจัตุรัส เพื่อให้ตัวอักษร silkysolace. ใหญ่และคมชัด
+  const frameHeightClass =
     size === 'sm'
-      ? 'h-[19px] w-[32px]'
+      ? 'h-10'
       : size === 'lg'
-        ? 'h-[25px] w-[42px]'
-        : 'h-[21px] w-[36px]';
+        ? 'h-14'
+        : 'h-12';
+
+  const imgHeightClass =
+    size === 'sm'
+      ? 'h-[82px]'
+      : size === 'lg'
+        ? 'h-[126px]'
+        : 'h-[108px]';
+
+  const fallbackTextClass =
+    size === 'sm'
+      ? 'text-[28px]'
+      : size === 'lg'
+        ? 'text-[40px]'
+        : 'text-[34px]';
 
   if (variant === 'mark') {
     return (
       <span
         className={`inline-flex items-center justify-center select-none text-current ${className}`.trim()}
-        aria-label="Solace."
+        aria-label="silkysolace."
       >
-        <svg
-          viewBox="0 0 60 40"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="h-5 w-8 shrink-0 overflow-visible"
-        >
-          <line x1="2" y1="20" x2="19" y2="20" />
-          <path d="M38 4 C38 13.5 44.5 20 54 20 C44.5 20 38 26.5 38 36 C38 26.5 31.5 20 22 20 C31.5 20 38 13.5 38 4 Z" />
-        </svg>
+        <span className="gf-heading italic text-2xl leading-none">s.</span>
       </span>
     );
   }
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 select-none text-[#18181B] ${className}`.trim()}
-      aria-label="Solace."
+      className={`inline-flex items-center overflow-hidden select-none text-[#18181B] ${frameHeightClass} ${className}`.trim()}
+      aria-label="silkysolace."
     >
-      <span
-        className={`gf-heading italic tracking-[-0.02em] leading-none ${textSizeClass}`}
-      >
-        Solace.
-      </span>
-      <svg
-        viewBox="0 0 60 40"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-        className={`${markBoxClass} shrink-0 overflow-visible translate-y-[0.5px]`}
-      >
-        <line x1="1" y1="20" x2="19" y2="20" />
-        <path d="M38 4 C38 13.5 44.5 20 54 20 C44.5 20 38 26.5 38 36 C38 26.5 31.5 20 22 20 C31.5 20 38 13.5 38 4 Z" />
-      </svg>
+      {!imgError ? (
+        <img
+          src={LOGO_SRC}
+          alt="silkysolace."
+          onError={() => setImgError(true)}
+          draggable={false}
+          className={`${imgHeightClass} w-auto max-w-none object-contain mix-blend-multiply pointer-events-none`}
+        />
+      ) : (
+        <span
+          className={`gf-heading italic tracking-[-0.02em] leading-none ${fallbackTextClass}`}
+        >
+          silkysolace.
+        </span>
+      )}
     </span>
   );
 };
