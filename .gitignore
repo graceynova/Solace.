@@ -1,0 +1,19 @@
+# Dependencies & Build outputs
+node_modules
+dist
+dist-ssr
+*.local
+
+# Environment & Secret files (ห้ามอัปโหลดขึ้น GitHub)
+.env
+.env.*
+!.env.example
+client_secret_*.json
+
+# Editor & OS files
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?

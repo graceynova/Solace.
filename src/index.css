@@ -1,0 +1,629 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: "FC-Iconic";
+  src: url("/fonts/fc-iconic/FC-Iconic-Regular.ttf") format("truetype"),
+    url("/fonts/fc-iconic/FC-Iconic.ttf") format("truetype"),
+    url("/fonts/fc-iconic/FC-Iconic.otf") format("opentype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "FC-Iconic";
+  src: url("/fonts/fc-iconic/FC-Iconic-Regular.ttf") format("truetype"),
+    url("/fonts/fc-iconic/FC-Iconic.ttf") format("truetype"),
+    url("/fonts/fc-iconic/FC-Iconic.otf") format("opentype");
+  font-weight: 500 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Times New Normal";
+  src: url("/fonts/times-new-normal/Times%20New%20Normal.ttf") format("truetype"),
+    url("/fonts/times-new-normal/TimesNewNormal-Regular.ttf") format("truetype"),
+    local("Times New Roman");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@layer base {
+  :root {
+    --gf-bg-app: #f3f3f1;
+    --gf-bg-surface: #ffffff;
+    --gf-bg-subtle: #f7f7f6;
+    --gf-text-primary: #18181b;
+    --gf-text-secondary: #71717a;
+    --gf-border-hairline: rgba(24, 24, 27, 0.08);
+    --gf-bg-image: none;
+    --font-heading: "Times New Normal", "Times New Roman", Times, serif;
+    --font-body: "FC-Iconic", -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+
+  html {
+    font-size: 20px;
+    scroll-behavior: smooth;
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    font-family: var(--font-body);
+    font-weight: 400;
+    background-color: var(--gf-bg-app);
+    background-image: var(--gf-bg-image);
+    background-size: cover;
+    background-position: center;
+    background-attachment: fixed;
+    background-repeat: no-repeat;
+    color: var(--gf-text-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  html[lang="en"],
+  html[lang="en"] body,
+  html[lang="en"] #root,
+  html[lang="th"],
+  html[lang="th"] body,
+  html[lang="th"] #root,
+  :lang(en),
+  :lang(th) {
+    font-family: var(--font-body);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  .gf-heading,
+  .gf-heading-en,
+  .gf-heading-light {
+    font-family: var(--font-heading);
+  }
+
+  p,
+  span,
+  a,
+  li,
+  label,
+  button,
+  input,
+  select,
+  textarea {
+    font-family: var(--font-body);
+  }
+
+  .font-bold,
+  .font-extrabold,
+  .font-semibold {
+    font-weight: 400;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ขยายตัวอักษรในกราฟ SVG ทุกหน้าให้ใหญ่และอ่านง่ายขึ้น */
+  svg text {
+    font-size: 15px !important;
+  }
+}
+
+/* ใช้ฟอนต์หลักเดียวกันกับทั้งหน้าเว็บ (FC-Iconic) บน KPI Cards */
+.gf-kpi-dot-font,
+.gf-kpi-dot-font * {
+  font-family: var(--font-body) !important;
+  font-weight: 400 !important;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ยกระดับขนาดคลาสตัวอักษรให้เหมาะกับการใช้งานที่ Zoom 100% ทุกหน้า */
+.text-\[10px\],
+.text-\[11px\] {
+  font-size: 0.85rem !important;
+  line-height: 1.35 !important;
+}
+
+.text-xs {
+  font-size: 0.95rem !important;
+  line-height: 1.4 !important;
+}
+
+.text-sm {
+  font-size: 1.05rem !important;
+  line-height: 1.45 !important;
+}
+
+.text-base {
+  font-size: 1.15rem !important;
+  line-height: 1.5 !important;
+}
+
+.text-lg {
+  font-size: 1.3rem !important;
+  line-height: 1.45 !important;
+}
+
+.text-xl {
+  font-size: 1.45rem !important;
+  line-height: 1.4 !important;
+}
+
+.text-2xl {
+  font-size: 1.7rem !important;
+  line-height: 1.3 !important;
+}
+
+.text-3xl {
+  font-size: 2rem !important;
+  line-height: 1.25 !important;
+}
+
+/* Clean Minimal Card Surfaces matching Reference */
+.gf-frosted,
+.gf-frosted-bevel {
+  background-color: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow:
+    0 0 0 1px rgba(24, 24, 27, 0.06),
+    0 12px 30px -12px rgba(24, 24, 27, 0.1),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.95);
+}
+
+/* Frosted Acrylic KPI Card Surface */
+.gf-kpi-frosted {
+  background:
+    radial-gradient(120% 100% at 10% 8%, rgba(255, 255, 255, 0.78) 0%, transparent 58%),
+    rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    0 0 0 1px rgba(24, 24, 27, 0.06),
+    0 14px 32px -14px rgba(24, 24, 27, 0.14),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.96),
+    inset 0 -2px 6px rgba(24, 24, 27, 0.04);
+}
+
+.gf-frosted-subtle {
+  background-color: #f7f7f6;
+  border: 1px solid rgba(24, 24, 27, 0.06);
+  box-shadow: none;
+}
+
+.gf-emboss-pill {
+  background-color: #ffffff;
+  border: 1px solid rgba(24, 24, 27, 0.08);
+  box-shadow: 0 2px 8px -4px rgba(24, 24, 27, 0.06);
+}
+
+/* ==================== Mobile Freeze Header (สีพื้นเว็บตอนอยู่บนสุด -> Liquid Frosted Glass ตอน Scroll) ==================== */
+.gf-mobile-header-top {
+  background-color: #f3f3f1;
+  border-bottom: 1px solid transparent;
+  transition:
+    background-color 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    backdrop-filter 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.gf-mobile-header-scrolled {
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.74) 0%,
+      rgba(243, 243, 241, 0.62) 100%
+    );
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.75);
+  box-shadow:
+    0 10px 28px -14px rgba(24, 24, 27, 0.16),
+    0 1px 0 0 rgba(24, 24, 27, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  transition:
+    background-color 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    backdrop-filter 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ==================== Soft Surface Bottom Navigation (Reference: Soft · Subtle · Tactile) ==================== */
+.gf-soft-nav-pill {
+  background: linear-gradient(180deg, #fafaf8 0%, #f1f1ee 100%);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    0 16px 34px -12px rgba(24, 24, 27, 0.18),
+    0 4px 12px -2px rgba(24, 24, 27, 0.07),
+    0 0 0 1px rgba(24, 24, 27, 0.05),
+    inset 0 2px 2px rgba(255, 255, 255, 0.98),
+    inset 0 -2px 5px rgba(24, 24, 27, 0.045);
+}
+
+.gf-soft-nav-btn {
+  position: relative;
+  border-radius: 9999px;
+  color: #6e6e73;
+  background-color: transparent;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    transform 340ms cubic-bezier(0.22, 1.5, 0.36, 1),
+    background-color 240ms ease,
+    box-shadow 240ms ease,
+    color 200ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.gf-soft-nav-btn:active {
+  transform: translate3d(0, 1.5px, 0) scale(0.91);
+  background-color: #e7e7e3;
+  box-shadow:
+    inset 3px 3px 7px rgba(24, 24, 27, 0.12),
+    inset -3px -3px 7px rgba(255, 255, 255, 0.92);
+  transition:
+    transform 65ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 65ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.gf-soft-nav-btn-active {
+  color: #18181b;
+  background: linear-gradient(180deg, #eaeae6 0%, #f3f3f0 100%);
+  box-shadow:
+    inset 2.5px 2.5px 6px rgba(24, 24, 27, 0.09),
+    inset -2.5px -2.5px 6px rgba(255, 255, 255, 0.95),
+    0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+@keyframes gfSoftNavSpring {
+  0% {
+    transform: scale(1);
+  }
+  32% {
+    transform: scale(0.88);
+  }
+  70% {
+    transform: scale(1.05);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.gf-soft-nav-bounce {
+  animation: gfSoftNavSpring 360ms cubic-bezier(0.22, 1.5, 0.36, 1);
+}
+
+/* ==================== iPad Dark Capsule Sidebar Rail (Reference: IMG_7246) ==================== */
+.gf-ipad-capsule-rail {
+  background: linear-gradient(180deg, #1d1d21 0%, #141417 100%);
+  box-shadow:
+    0 20px 42px -14px rgba(24, 24, 27, 0.34),
+    0 4px 12px -2px rgba(24, 24, 27, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.gf-ipad-rail-item-active {
+  position: relative;
+  background-color: #f3f3f1;
+  color: #18181b;
+  box-shadow:
+    0 4px 12px -2px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+/* Hero Gradient Cards matching Reference */
+.gf-gradient-green-peach {
+  background: radial-gradient(
+      circle at 82% 24%,
+      rgba(234, 158, 72, 0.92) 0%,
+      rgba(234, 158, 72, 0.25) 48%,
+      transparent 75%
+    ),
+    radial-gradient(
+      circle at 18% 82%,
+      rgba(34, 154, 72, 0.95) 0%,
+      rgba(88, 196, 98, 0.72) 52%,
+      transparent 85%
+    ),
+    linear-gradient(145deg, #229a48 0%, #58c462 52%, #ea9e48 100%);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow:
+    0 12px 28px -10px rgba(34, 154, 72, 0.24),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.55);
+}
+
+.gf-gradient-peach-coral {
+  background: radial-gradient(
+      circle at 52% 45%,
+      rgba(242, 118, 42, 0.95) 0%,
+      rgba(235, 92, 68, 0.78) 46%,
+      transparent 76%
+    ),
+    radial-gradient(
+      circle at 88% 18%,
+      rgba(196, 206, 218, 0.85) 0%,
+      rgba(196, 206, 218, 0.18) 55%,
+      transparent 85%
+    ),
+    linear-gradient(135deg, #c4ceda 0%, #f2762a 55%, #e85c44 100%);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow:
+    0 12px 28px -10px rgba(242, 118, 42, 0.24),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.55);
+}
+
+.gf-gradient-rose-glow {
+  background: radial-gradient(
+      circle at 72% 44%,
+      rgba(244, 63, 122, 0.92) 0%,
+      rgba(255, 138, 160, 0.68) 46%,
+      rgba(255, 228, 234, 0.35) 75%,
+      transparent 100%
+    ),
+    #faf7f8;
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 12px 28px -10px rgba(244, 63, 122, 0.2);
+}
+
+/* Tactile 3D Extruded Pill Buttons */
+.gf-tactile-dark {
+  background-color: #18181b;
+  color: #ffffff;
+  box-shadow:
+    0 4px 0 0 #71717a,
+    0 8px 16px -4px rgba(24, 24, 27, 0.22),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.22);
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    transform 380ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 380ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 180ms ease;
+  will-change: transform, box-shadow;
+}
+
+.gf-tactile-dark:hover {
+  background-color: #27272a;
+  transform: translate3d(0, -3px, 0) scale(1.01);
+  box-shadow:
+    0 7px 0 0 #71717a,
+    0 14px 22px -4px rgba(24, 24, 27, 0.26),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.26);
+}
+
+.gf-tactile-dark:active {
+  transform: translate3d(0, 4px, 0) scale(0.985);
+  box-shadow:
+    0 0px 0 0 #71717a,
+    0 2px 6px -2px rgba(24, 24, 27, 0.18),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.12);
+  transition:
+    transform 65ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 65ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.gf-tactile-light {
+  background-color: #ffffff;
+  color: #18181b;
+  border: 1px solid rgba(24, 24, 27, 0.12);
+  box-shadow:
+    0 4px 0 0 #d4d4d8,
+    0 7px 14px -4px rgba(24, 24, 27, 0.1);
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    transform 380ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 380ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 180ms ease;
+  will-change: transform, box-shadow;
+}
+
+.gf-tactile-light:hover {
+  background-color: #fafafa;
+  transform: translate3d(0, -3px, 0) scale(1.01);
+  box-shadow:
+    0 7px 0 0 #d4d4d8,
+    0 12px 20px -4px rgba(24, 24, 27, 0.14);
+}
+
+.gf-tactile-light:active {
+  transform: translate3d(0, 4px, 0) scale(0.985);
+  box-shadow:
+    0 0px 0 0 #d4d4d8,
+    0 2px 6px -2px rgba(24, 24, 27, 0.08);
+  transition:
+    transform 65ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 65ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* ==================== High-Profile Top-Down Sculpted Keycaps ==================== */
+.gf-mech-key {
+  --key-top: #faf8f3;
+  --key-dish-light: #ffffff;
+  --key-dish-dark: #eee9df;
+  --key-wall-top: #ffffff;
+  --key-wall-left: #ebe5da;
+  --key-wall-right: #dfd8cb;
+  --key-wall-bottom: #c9c0b0;
+  --key-base: #b1a796;
+  --key-specular: rgba(255, 255, 255, 0.92);
+  --key-rim-soft: rgba(255, 255, 255, 0.72);
+  --key-dish-shadow: rgba(24, 24, 27, 0.12);
+  --key-fg: #18181b;
+
+  position: relative;
+  z-index: 1;
+  border-style: solid;
+  border-width: 5px 7px 11px 7px;
+  border-color: var(--key-wall-top) var(--key-wall-right) var(--key-wall-bottom)
+    var(--key-wall-left);
+  border-radius: 11px;
+  background-color: var(--key-top);
+  color: var(--key-fg);
+  box-shadow:
+    0 2px 0 0 var(--key-base),
+    0 4px 8px -2px rgba(24, 24, 27, 0.28),
+    0 1px 2px rgba(24, 24, 27, 0.16);
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    transform 340ms cubic-bezier(0.22, 1.5, 0.36, 1),
+    box-shadow 340ms cubic-bezier(0.22, 1.5, 0.36, 1),
+    filter 160ms ease;
+  will-change: transform, box-shadow;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.gf-mech-key::after {
+  content: "";
+  position: absolute;
+  inset: -5px -7px -11px -7px;
+  border-radius: 11px;
+  background: linear-gradient(
+    158deg,
+    rgba(255, 255, 255, 0.32) 0%,
+    rgba(255, 255, 255, 0.05) 36%,
+    rgba(0, 0, 0, 0) 60%,
+    rgba(0, 0, 0, 0.16) 100%
+  );
+  box-shadow:
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.55),
+    inset 0 -2px 3px rgba(0, 0, 0, 0.2);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.gf-mech-key::before {
+  content: "";
+  position: absolute;
+  inset: -1.5px;
+  border-radius: 7.5px;
+  background: radial-gradient(
+    120% 95% at 50% 18%,
+    var(--key-dish-light) 0%,
+    var(--key-top) 54%,
+    var(--key-dish-dark) 100%
+  );
+  box-shadow:
+    0 0 0 1px var(--key-rim-soft),
+    inset 0 2px 3px var(--key-specular),
+    inset 0 -2.5px 4px var(--key-dish-shadow),
+    0 2px 5px rgba(0, 0, 0, 0.16);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.gf-mech-key > * {
+  position: relative;
+  z-index: 3;
+}
+
+.gf-mech-key:hover {
+  z-index: 10;
+  filter: brightness(1.025);
+  transform: translate3d(0, -1px, 0) scale(1.012);
+  box-shadow:
+    0 3px 0 0 var(--key-base),
+    0 7px 12px -2px rgba(24, 24, 27, 0.32),
+    0 1.5px 3px rgba(24, 24, 27, 0.2);
+}
+
+.gf-mech-key:active {
+  z-index: 10;
+  transform: translate3d(0, 2px, 0) scale(0.955);
+  box-shadow:
+    0 0.5px 0 0 var(--key-base),
+    0 1.5px 3px -1px rgba(24, 24, 27, 0.24);
+  transition:
+    transform 55ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 55ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.gf-mech-key-op {
+  --key-top: #cde3e8;
+  --key-dish-light: #e3f2f6;
+  --key-dish-dark: #bad5dc;
+  --key-wall-top: #e8f5f8;
+  --key-wall-left: #bdd7de;
+  --key-wall-right: #acc9d2;
+  --key-wall-bottom: #8fb3be;
+  --key-base: #7297a3;
+  --key-specular: rgba(255, 255, 255, 0.85);
+  --key-rim-soft: rgba(255, 255, 255, 0.65);
+  --key-dish-shadow: rgba(45, 18, 13, 0.12);
+  --key-fg: #2d120d;
+}
+
+.gf-mech-key-delete {
+  --key-top: #6b0b0c;
+  --key-dish-light: #891719;
+  --key-dish-dark: #540708;
+  --key-wall-top: #941e20;
+  --key-wall-left: #60090a;
+  --key-wall-right: #4f0607;
+  --key-wall-bottom: #3a0405;
+  --key-base: #240202;
+  --key-specular: rgba(255, 200, 195, 0.34);
+  --key-rim-soft: rgba(255, 175, 170, 0.24);
+  --key-dish-shadow: rgba(0, 0, 0, 0.38);
+  --key-fg: #fff8ca;
+}
+
+.gf-mech-key-date {
+  --key-top: #54392d;
+  --key-dish-light: #6d4c3d;
+  --key-dish-dark: #422b21;
+  --key-wall-top: #775545;
+  --key-wall-left: #4b3227;
+  --key-wall-right: #3e281e;
+  --key-wall-bottom: #2d1c15;
+  --key-base: #1c100c;
+  --key-specular: rgba(255, 226, 210, 0.32);
+  --key-rim-soft: rgba(255, 220, 200, 0.22);
+  --key-dish-shadow: rgba(0, 0, 0, 0.34);
+  --key-fg: #cde3e8;
+}
+
+.gf-mech-key-confirm {
+  --key-top: #ffeda8;
+  --key-dish-light: #fff7d1;
+  --key-dish-dark: #f6dc7f;
+  --key-wall-top: #fff9dc;
+  --key-wall-left: #f1d678;
+  --key-wall-right: #e4c55e;
+  --key-wall-bottom: #caa841;
+  --key-base: #a8892b;
+  --key-specular: rgba(255, 255, 240, 0.9);
+  --key-rim-soft: rgba(255, 252, 230, 0.72);
+  --key-dish-shadow: rgba(107, 11, 12, 0.14);
+  --key-fg: #6b0b0c;
+}
+
+/* Mobile Scroll Smooth Glide Animation */
+@media (max-width: 767px) {
+  @keyframes gfMobileCardGlide {
+    0% {
+      opacity: 0;
+      transform: translate3d(0, 18px, 0) scale(0.985);
+    }
+    100% {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+  }
+
+  main section,
+  main > div > div > div {
+    animation: gfMobileCardGlide 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
