@@ -61,7 +61,6 @@ interface AppWorkspaceProps {
 const AppWorkspace: React.FC<AppWorkspaceProps> = ({
   authRecord,
   cutoutAvatars,
-  profileAvatars,
   onAvatarsChanged,
   onStartGoogleOAuth,
   onSignIn,
@@ -121,9 +120,8 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
       ? 'เข้าสู่ระบบ'
       : 'Sign in';
 
-  const activeCutoutAvatar = cutoutAvatars[activeProfile.id] || '';
-  const activeProfileAvatar = isAuthenticated
-    ? profileAvatars[activeProfile.id] || ''
+  const activeCutoutAvatar = isAuthenticated
+    ? cutoutAvatars[activeProfile.id] || ''
     : '';
 
   return (
@@ -319,12 +317,12 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* Mobile Freeze Header + Soft Surface 5-Button Nav + Curved Arc Wheel Menu */}
+      {/* Mobile Freeze Header + Full-Screen Curved Menu */}
       <MobileNav
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
         onOpenAddModal={handleOpenAddModal}
-        avatarUrl={activeProfileAvatar}
+        cutoutAvatarUrl={activeCutoutAvatar}
       />
 
       {/* Add / Edit Transaction Screen (Fullscreen on Mobile, Modal on iPad & Desktop) */}

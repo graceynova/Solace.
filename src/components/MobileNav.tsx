@@ -9,124 +9,57 @@ interface MobileNavProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
   onOpenAddModal: () => void;
-  avatarUrl?: string;
+  cutoutAvatarUrl?: string;
 }
 
 interface ArcMenuItem {
   id: NavTab;
   labelTh: string;
   labelEn: string;
-  descTh: string;
-  descEn: string;
 }
 
-const ARC_MENU_ITEMS: ArcMenuItem[] = [
+const ALL_ARC_MENU_ITEMS: ArcMenuItem[] = [
+  { id: 'overview', labelTh: 'ภาพรวม', labelEn: 'Overview' },
+  { id: 'transactions', labelTh: 'รายการธุรกรรม', labelEn: 'Transactions' },
   {
-    id: 'budgets',
-    labelTh: 'งบและเป้าหมาย',
-    labelEn: 'Budgets & Targets',
-    descTh: 'คุมงบรายเดือนและเป้าหมายการออม',
-    descEn: 'Monthly caps & savings targets',
+    id: 'commitments',
+    labelTh: 'หนี้สินและแผนรายจ่าย',
+    labelEn: 'Plans & Bills',
   },
-  {
-    id: 'analytics',
-    labelTh: 'วิเคราะห์การเงิน',
-    labelEn: 'Analytics',
-    descTh: 'กราฟแนวโน้มและสัดส่วนเชิงลึก',
-    descEn: 'Trends & spending breakdown',
-  },
-  {
-    id: 'calendar',
-    labelTh: 'ปฏิทินรายรับ-จ่าย',
-    labelEn: 'Calendar',
-    descTh: 'ดูรายการรายวันและวันที่ไม่มียอดจ่าย',
-    descEn: 'Daily log & no-spend streaks',
-  },
-  {
-    id: 'accounts',
-    labelTh: 'บัญชีและบัตร',
-    labelEn: 'Accounts & Cards',
-    descTh: 'จัดการยอดเงินและบัตรเครดิต/เดบิต',
-    descEn: 'Wallets, bank accounts & cards',
-  },
-  {
-    id: 'settings',
-    labelTh: 'ตั้งค่าระบบ',
-    labelEn: 'Settings',
-    descTh: 'หมวดหมู่ แท็ก สกุลเงิน และสำรองข้อมูล',
-    descEn: 'Categories, tags, rates & backup',
-  },
-  {
-    id: 'profile',
-    labelTh: 'โปรไฟล์',
-    labelEn: 'Profile',
-    descTh: 'สลับโปรไฟล์และอัปโหลดรูป Avatar',
-    descEn: 'Switch workspace & avatar',
-  },
+  { id: 'budgets', labelTh: 'งบและเป้าหมาย', labelEn: 'Budgets & Targets' },
+  { id: 'analytics', labelTh: 'วิเคราะห์การเงิน', labelEn: 'Analytics' },
+  { id: 'calendar', labelTh: 'ปฏิทินรายรับ-จ่าย', labelEn: 'Calendar' },
+  { id: 'accounts', labelTh: 'บัญชีและบัตร', labelEn: 'Accounts & Cards' },
+  { id: 'settings', labelTh: 'ตั้งค่าระบบ', labelEn: 'Settings' },
+  { id: 'profile', labelTh: 'โปรไฟล์', labelEn: 'Profile' },
 ];
-
-function renderPrimaryIcon(
-  id: 'overview' | 'transactions' | 'commitments',
-  active: boolean
-) {
-  const stroke = active ? '#18181B' : '#52525B';
-  const strokeWidth = active ? '2' : '1.75';
-
-  if (id === 'overview') {
-    return (
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke={stroke}
-        strokeWidth={strokeWidth}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className="w-[21px] h-[21px]"
-      >
-        <path d="M3.5 10.5L12 3.5l8.5 7" />
-        <path d="M5.5 9.5V19a1.5 1.5 0 0 0 1.5 1.5h10A1.5 1.5 0 0 0 18.5 19V9.5" />
-      </svg>
-    );
-  }
-
-  if (id === 'transactions') {
-    return (
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke={stroke}
-        strokeWidth={strokeWidth}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className="w-[21px] h-[21px]"
-      >
-        <path d="M4.5 7.5h15M15.5 4.5L18.5 7.5l-3 3" />
-        <path d="M19.5 16.5h-15M8.5 13.5l-3 3 3 3" />
-      </svg>
-    );
-  }
-
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke={stroke}
-      strokeWidth={strokeWidth}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="w-[21px] h-[21px]"
-    >
-      <rect x="4" y="4.5" width="16" height="15" rx="3" />
-      <path d="M8.5 9.5h7M8.5 14h4.5" />
-    </svg>
-  );
-}
 
 function renderArcIcon(id: NavTab, active: boolean) {
   const stroke = active ? '#FFFFFF' : '#18181B';
   const sw = '1.85';
 
   switch (id) {
+    case 'overview':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke={stroke} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
+          <path d="M3.5 10.5L12 3.5l8.5 7" />
+          <path d="M5.5 9.5V19a1.5 1.5 0 0 0 1.5 1.5h10A1.5 1.5 0 0 0 18.5 19V9.5" />
+        </svg>
+      );
+    case 'transactions':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke={stroke} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
+          <path d="M4.5 7.5h15M15.5 4.5L18.5 7.5l-3 3" />
+          <path d="M19.5 16.5h-15M8.5 13.5l-3 3 3 3" />
+        </svg>
+      );
+    case 'commitments':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke={stroke} strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
+          <rect x="4" y="4.5" width="16" height="15" rx="3" />
+          <path d="M8.5 9.5h7M8.5 14h4.5" />
+        </svg>
+      );
     case 'budgets':
       return (
         <svg viewBox="0 0 24 24" fill="none" stroke={stroke} strokeWidth={sw} className="w-5 h-5">
@@ -161,7 +94,7 @@ function renderArcIcon(id: NavTab, active: boolean) {
           <path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2M6 6l1.5 1.5M16.5 16.5L18 18M18 6l-1.5 1.5M7.5 16.5L6 18" />
         </svg>
       );
-    default:
+    case 'profile':
       return (
         <svg viewBox="0 0 24 24" fill="none" stroke={stroke} strokeWidth={sw} strokeLinecap="round" className="w-5 h-5">
           <circle cx="12" cy="8.5" r="3.5" />
@@ -175,7 +108,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
   activeTab,
   onSelectTab,
   onOpenAddModal,
-  avatarUrl,
+  cutoutAvatarUrl,
 }) => {
   const { activeProfile, setLanguage } = useFinance();
   const lang = activeProfile.language;
@@ -183,7 +116,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
   const [isScrolled, setIsScrolled] = useState<boolean>(false);
   const [arcMenuOpen, setArcMenuOpen] = useState<boolean>(false);
 
-  // ตำแหน่งล้อหมุนโค้งแนวตั้ง (Floating index 0 .. ARC_MENU_ITEMS.length - 1)
+  // ตำแหน่งล้อหมุนโค้งแนวตั้ง (Floating index 0 .. ALL_ARC_MENU_ITEMS.length - 1)
   const [wheelPos, setWheelPos] = useState<number>(0);
   const wheelDragStartYRef = useRef<number | null>(null);
   const wheelDragStartPosRef = useRef<number>(0);
@@ -199,33 +132,32 @@ export const MobileNav: React.FC<MobileNavProps> = ({
   }, []);
 
   useEffect(() => {
-    if (!arcMenuOpen) return;
-    const foundIdx = ARC_MENU_ITEMS.findIndex((item) => item.id === activeTab);
+    if (!arcMenuOpen || typeof document === 'undefined') return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const foundIdx = ALL_ARC_MENU_ITEMS.findIndex(
+      (item) => item.id === activeTab
+    );
     setWheelPos(foundIdx >= 0 ? foundIdx : 0);
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setArcMenuOpen(false);
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, [arcMenuOpen, activeTab]);
 
-  const handleTapPrimary = (tab: NavTab) => {
-    setArcMenuOpen(false);
-    onSelectTab(tab);
-  };
-
-  const handleTapAdd = () => {
+  const handleOpenAddFromCurve = () => {
     setArcMenuOpen(false);
     onOpenAddModal();
   };
 
-  const handleToggleMore = () => {
-    setArcMenuOpen((prev) => !prev);
-  };
-
   const clampWheel = (val: number) =>
-    Math.max(0, Math.min(ARC_MENU_ITEMS.length - 1, val));
+    Math.max(0, Math.min(ALL_ARC_MENU_ITEMS.length - 1, val));
 
   const handleArcPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     wheelDragStartYRef.current = e.clientY;
@@ -239,7 +171,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
     if (Math.abs(dy) > 6) {
       wheelDidDragRef.current = true;
     }
-    const nextPos = clampWheel(wheelDragStartPosRef.current - dy / 64);
+    const nextPos = clampWheel(wheelDragStartPosRef.current - dy / 62);
     setWheelPos(nextPos);
   };
 
@@ -262,19 +194,15 @@ export const MobileNav: React.FC<MobileNavProps> = ({
     .charAt(0)
     .toUpperCase();
 
-  const isExtraRouteActive = ARC_MENU_ITEMS.some(
-    (item) => item.id === activeTab
-  );
-
   const focusedArcIndex = Math.max(
     0,
-    Math.min(ARC_MENU_ITEMS.length - 1, Math.round(wheelPos))
+    Math.min(ALL_ARC_MENU_ITEMS.length - 1, Math.round(wheelPos))
   );
-  const focusedArcItem = ARC_MENU_ITEMS[focusedArcIndex];
+  const focusedArcItem = ALL_ARC_MENU_ITEMS[focusedArcIndex];
 
   return (
     <>
-      {/* 1. Mobile Freeze Header (แสดงทุกหน้า: โลโก้ silkysolace. ซ้ายบน + Profile Avatar ลอยขวาบน) */}
+      {/* 1. Mobile Freeze Header: ซ้ายโลโก้ silkysolace. | ขวา Avatar PNG ไดคัทลอย + ปุ่ม 3 ขีด (≡) ขวาสุด */}
       <header
         className={`fixed top-0 inset-x-0 z-40 flex md:hidden items-center justify-between px-4 h-[68px] ${
           isScrolled ? 'gf-mobile-header-scrolled' : 'gf-mobile-header-top'
@@ -282,133 +210,66 @@ export const MobileNav: React.FC<MobileNavProps> = ({
       >
         <button
           type="button"
-          onClick={() => handleTapPrimary('overview')}
+          onClick={() => {
+            setArcMenuOpen(false);
+            onSelectTab('overview');
+          }}
           aria-label="silkysolace. Home"
           className="inline-flex items-center cursor-pointer active:scale-95 transition"
         >
           <SolaceLogo size="sm" />
         </button>
 
-        <button
-          type="button"
-          onClick={() => handleTapPrimary('profile')}
-          aria-label={lang === 'th' ? 'โปรไฟล์' : 'Profile'}
-          className={`h-10 w-10 rounded-full bg-white ring-1 ring-[#18181B]/10 shadow-[0_6px_18px_-4px_rgba(24,24,27,0.18)] flex items-center justify-center overflow-hidden cursor-pointer transition active:scale-90 ${
-            activeTab === 'profile' ? 'ring-2 ring-[#18181B]' : ''
-          }`}
-        >
-          {avatarUrl ? (
-            <img
-              src={avatarUrl}
-              alt={activeProfile.name}
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <span className="text-sm text-[#18181B]">{profileInitial}</span>
-          )}
-        </button>
-      </header>
-
-      {/* 2. Mobile 3D Soft Matte Clay Bevel Bottom Navigation (ลอยชิดขอบล่างหน้าจอ) */}
-      <nav
-        aria-label="Mobile Navigation"
-        className="fixed bottom-[max(6px,env(safe-area-inset-bottom))] inset-x-0 z-40 flex md:hidden justify-center px-3 pointer-events-none"
-      >
-        <div className="pointer-events-auto w-full max-w-[384px] h-[62px] rounded-full gf-soft-nav-pill px-2 flex items-center justify-between gap-2">
-          {/* ปุ่มที่ 1: Overview */}
+        <div className="flex items-center gap-2 shrink-0">
+          {/* Avatar PNG ไดคัทลอยไร้กรอบวงกลม (กดไปหน้า Profile ได้) */}
           <button
             type="button"
-            onClick={() => handleTapPrimary('overview')}
-            aria-label={t(lang, 'overview')}
-            className={`flex-1 h-[46px] flex items-center justify-center cursor-pointer gf-soft-nav-btn ${
-              activeTab === 'overview' && !arcMenuOpen
-                ? 'gf-soft-nav-btn-active'
-                : ''
-            }`}
+            onClick={() => {
+              setArcMenuOpen(false);
+              onSelectTab('profile');
+            }}
+            aria-label={lang === 'th' ? 'โปรไฟล์' : 'Profile'}
+            className="h-11 w-11 flex items-center justify-center bg-transparent hover:scale-105 active:scale-95 transition cursor-pointer shrink-0"
           >
-            {renderPrimaryIcon(
-              'overview',
-              activeTab === 'overview' && !arcMenuOpen
+            {cutoutAvatarUrl ? (
+              <img
+                src={cutoutAvatarUrl}
+                alt={activeProfile.name}
+                className="gf-avatar-float-rail h-11 w-11 object-contain bg-transparent pointer-events-none drop-shadow-[0_8px_12px_rgba(24,24,27,0.2)]"
+              />
+            ) : (
+              <span className="gf-avatar-float-rail text-sm text-[#18181B]">
+                {profileInitial}
+              </span>
             )}
           </button>
 
-          {/* ปุ่มที่ 2: Transactions */}
+          {/* ปุ่ม 3 ขีด (≡) ขวาสุด เปิด Curved Menu */}
           <button
             type="button"
-            onClick={() => handleTapPrimary('transactions')}
-            aria-label={t(lang, 'transactions')}
-            className={`flex-1 h-[46px] flex items-center justify-center cursor-pointer gf-soft-nav-btn ${
-              activeTab === 'transactions' && !arcMenuOpen
-                ? 'gf-soft-nav-btn-active'
-                : ''
-            }`}
-          >
-            {renderPrimaryIcon(
-              'transactions',
-              activeTab === 'transactions' && !arcMenuOpen
-            )}
-          </button>
-
-          {/* ปุ่มที่ 3 (ตรงกลาง): + Add Transaction */}
-          <button
-            type="button"
-            onClick={handleTapAdd}
-            aria-label={t(lang, 'addTransaction')}
-            className="flex-1 h-[46px] flex items-center justify-center cursor-pointer gf-soft-nav-btn text-[#18181B]"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="#18181B"
-              strokeWidth="2.1"
-              strokeLinecap="round"
-              className="w-[22px] h-[22px]"
-            >
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-          </button>
-
-          {/* ปุ่มที่ 4: Plans & Bills (Commitments) */}
-          <button
-            type="button"
-            onClick={() => handleTapPrimary('commitments')}
-            aria-label={lang === 'th' ? 'หนี้สินและแผนรายจ่าย' : 'Plans & Bills'}
-            className={`flex-1 h-[46px] flex items-center justify-center cursor-pointer gf-soft-nav-btn ${
-              activeTab === 'commitments' && !arcMenuOpen
-                ? 'gf-soft-nav-btn-active'
-                : ''
-            }`}
-          >
-            {renderPrimaryIcon(
-              'commitments',
-              activeTab === 'commitments' && !arcMenuOpen
-            )}
-          </button>
-
-          {/* ปุ่มที่ 5 (ขวาสุด): ขีด 3 ขีด (≡) เปิดเมนูเพิ่มเติมแบบ Curved Wheel */}
-          <button
-            type="button"
-            onClick={handleToggleMore}
-            aria-label={lang === 'th' ? 'เมนูเพิ่มเติม' : 'More Menu'}
-            className={`flex-1 h-[46px] flex items-center justify-center cursor-pointer gf-soft-nav-btn ${
-              arcMenuOpen || isExtraRouteActive ? 'gf-soft-nav-btn-active' : ''
+            onClick={() => setArcMenuOpen((prev) => !prev)}
+            aria-label={lang === 'th' ? 'เปิดเมนูทั้งหมด' : 'Open Menu'}
+            className={`h-10 w-10 rounded-full flex items-center justify-center cursor-pointer transition active:scale-90 ${
+              arcMenuOpen
+                ? 'bg-[#18181B] text-white'
+                : 'bg-white text-[#18181B] ring-1 ring-[#18181B]/10 shadow-[0_6px_18px_-4px_rgba(24,24,27,0.14)]'
             }`}
           >
             <svg
               viewBox="0 0 24 24"
               fill="none"
-              stroke={arcMenuOpen || isExtraRouteActive ? '#18181B' : '#52525B'}
-              strokeWidth={arcMenuOpen || isExtraRouteActive ? '2.1' : '1.85'}
+              stroke="currentColor"
+              strokeWidth="2"
               strokeLinecap="round"
-              className="w-[21px] h-[21px]"
+              className="w-5 h-5"
             >
               <path d="M4.5 7.5h15M4.5 12h15M4.5 16.5h15" />
             </svg>
           </button>
         </div>
-      </nav>
+      </header>
 
-      {/* 3. Curved Arc Wheel More Menu (เมนูเพิ่มเติม + คำอธิบาย + ปุ่มภาษา ชิดมุมขวาบน) */}
+      {/* 2. Full-Screen Curved Menu (รวมทุกเมนูไว้ด้านขวา | ฝั่งซ้ายมี เมนูเพิ่มเติม + คำอธิบาย + เปลี่ยนภาษา + ปุ่ม Add Transaction แบบ Tactile) */}
       {arcMenuOpen &&
         typeof document !== 'undefined' &&
         createPortal(
@@ -435,7 +296,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
               className="pointer-events-none absolute inset-0 h-full w-full"
             >
               <path
-                d="M 358 210 Q 252 475 358 750"
+                d="M 358 80 Q 246 422 358 764"
                 fill="none"
                 stroke="#18181B"
                 strokeOpacity="0.16"
@@ -443,81 +304,98 @@ export const MobileNav: React.FC<MobileNavProps> = ({
               />
             </svg>
 
-            {/* Top Area: ซ้ายเป็นโลโก้ | มุมขวาบนเป็นปุ่มปิด + เมนูเพิ่มเติม + คำอธิบาย + ปุ่มภาษาชิดมุมขวาบน */}
-            <div className="relative z-20 flex items-start justify-between gap-3 px-5 pt-[max(1.15rem,env(safe-area-inset-top))]">
+            {/* Top Row: โลโก้ silkysolace. ซ้ายบน + ปุ่มปิด ✕ ขวาบน */}
+            <div className="relative z-20 flex items-center justify-between px-5 pt-[max(1.1rem,env(safe-area-inset-top))]">
               <SolaceLogo size="sm" />
+              <button
+                type="button"
+                onClick={() => setArcMenuOpen(false)}
+                aria-label="Close menu"
+                className="h-9 w-9 rounded-full bg-white ring-1 ring-[#18181B]/10 text-xs text-[#18181B] flex items-center justify-center cursor-pointer shadow-2xs"
+              >
+                ✕
+              </button>
+            </div>
 
-              {/* กลุ่มข้อมูลชิดมุมขวาบน */}
-              <div className="flex flex-col items-end text-right space-y-2 max-w-[225px]">
-                <button
-                  type="button"
-                  onClick={() => setArcMenuOpen(false)}
-                  aria-label="Close menu"
-                  className="h-9 w-9 rounded-full bg-white ring-1 ring-[#18181B]/10 text-xs text-[#18181B] flex items-center justify-center cursor-pointer shadow-2xs shrink-0"
-                >
-                  ✕
-                </button>
-
-                <div className="space-y-0.5 pt-0.5">
-                  <h2 className="text-xl text-[#18181B] leading-tight">
+            {/* Middle Area: ฝั่งซ้าย (เมนูเพิ่มเติม + คำอธิบาย + เปลี่ยนภาษา + ปุ่ม Add Transaction Tactile) | ฝั่งขวา (ล้อหมุนรวมทุกเมนู) */}
+            <div className="relative z-10 flex-1 flex items-center justify-between gap-2 px-5">
+              {/* ฝั่งซ้าย */}
+              <div className="max-w-[172px] space-y-4">
+                <div className="space-y-1.5">
+                  <h2 className="text-2xl text-[#18181B] leading-tight">
                     {lang === 'th' ? 'เมนูเพิ่มเติม' : 'More Menu'}
                   </h2>
-                  <p className="text-[11px] text-[#71717A] leading-snug">
+                  <p className="text-xs text-[#71717A] leading-relaxed">
                     {lang === 'th'
-                      ? 'เลื่อนขึ้น–ลงตามเส้นโค้งเพื่อเลือกหน้า'
-                      : 'Swipe along the curve to switch views'}
+                      ? 'เลื่อนขึ้น–ลงตามเส้นโค้งเพื่อเลือกหน้า หรือสลับภาษาและบันทึกรายการได้ทันที'
+                      : 'Swipe along the curve to pick a page, switch language, or add a transaction'}
                   </p>
                 </div>
 
-                {/* ปุ่มเปลี่ยนภาษาขนาดเล็ก ไทย / EN ชิดขวาบน */}
-                <div className="inline-flex items-center rounded-full bg-white p-0.5 ring-1 ring-[#18181B]/10 shadow-2xs">
+                {/* ปุ่มเปลี่ยนภาษาขนาดเล็ก ไทย / EN */}
+                <div className="space-y-1">
+                  <span className="block text-[10px] uppercase tracking-wider text-[#71717A]">
+                    {lang === 'th' ? 'ภาษา / Language' : 'Language'}
+                  </span>
+                  <div className="inline-flex items-center rounded-full bg-white p-0.5 ring-1 ring-[#18181B]/10 shadow-2xs">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setLanguage('th');
+                      }}
+                      className={`rounded-full px-3 py-1 text-[11px] transition cursor-pointer ${
+                        lang === 'th'
+                          ? 'bg-[#18181B] text-white'
+                          : 'text-[#71717A] hover:text-[#18181B]'
+                      }`}
+                    >
+                      ไทย
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setLanguage('en');
+                      }}
+                      className={`rounded-full px-3 py-1 text-[11px] transition cursor-pointer ${
+                        lang === 'en'
+                          ? 'bg-[#18181B] text-white'
+                          : 'text-[#71717A] hover:text-[#18181B]'
+                      }`}
+                    >
+                      EN
+                    </button>
+                  </div>
+                </div>
+
+                {/* ปุ่ม Add Transaction แบบ Tactile อยู่ฝั่งซ้ายใน Curved Menu */}
+                <div className="pt-1">
                   <button
                     type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setLanguage('th');
-                    }}
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] transition cursor-pointer ${
-                      lang === 'th'
-                        ? 'bg-[#18181B] text-white'
-                        : 'text-[#71717A] hover:text-[#18181B]'
-                    }`}
+                    onClick={handleOpenAddFromCurve}
+                    className="w-full rounded-full gf-tactile-dark px-4 py-2.5 text-xs flex items-center justify-center gap-2 cursor-pointer"
                   >
-                    ไทย
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setLanguage('en');
-                    }}
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] transition cursor-pointer ${
-                      lang === 'en'
-                        ? 'bg-[#18181B] text-white'
-                        : 'text-[#71717A] hover:text-[#18181B]'
-                    }`}
-                  >
-                    EN
+                    <span className="text-sm leading-none">+</span>
+                    <span>{t(lang, 'addTransaction')}</span>
                   </button>
                 </div>
               </div>
-            </div>
 
-            {/* Middle Area: ล้อหมุนโค้งแนวตั้งฝั่งขวา (จัดตำแหน่งใต้ส่วนหัวมุมขวาบนพอดี ไม่ชนกัน) */}
-            <div className="relative z-10 flex-1 flex items-center justify-end px-5">
-              <div className="relative h-[340px] w-full flex items-center justify-end">
-                {ARC_MENU_ITEMS.map((item, idx) => {
+              {/* ฝั่งขวา: ล้อหมุนโค้งแนวตั้งรวมทุกเมนู */}
+              <div className="relative h-[440px] flex-1 flex items-center justify-end">
+                {ALL_ARC_MENU_ITEMS.map((item, idx) => {
                   const offset = idx - wheelPos;
                   const absOff = Math.abs(offset);
-                  if (absOff > 2.8) return null;
+                  if (absOff > 3.2) return null;
 
-                  const yPx = offset * 64;
-                  const curveBendX = Math.pow(offset, 2) * 10;
+                  const yPx = offset * 66;
+                  const curveBendX = Math.pow(offset, 2) * 9.5;
                   const isFocused = absOff < 0.45;
                   const scale = isFocused
                     ? 1.05
                     : Math.max(0.84, 1 - absOff * 0.06);
-                  const opacity = Math.max(0.28, 1 - absOff * 0.25);
+                  const opacity = Math.max(0.28, 1 - absOff * 0.24);
 
                   return (
                     <button
@@ -542,7 +420,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                             ? 'none'
                             : 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease',
                       }}
-                      className="absolute right-1 flex items-center gap-3 cursor-pointer text-right"
+                      className="absolute right-1 flex items-center gap-2.5 cursor-pointer text-right"
                     >
                       <span
                         className={`text-xs sm:text-sm whitespace-nowrap transition-colors ${
@@ -555,17 +433,16 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                       <span
                         className={`flex items-center justify-center rounded-2xl transition-all ${
                           isFocused
-                            ? 'h-11 w-13 bg-[#18181B] text-white shadow-[0_10px_22px_-6px_rgba(24,24,27,0.35)]'
-                            : 'h-10 w-10 bg-white text-[#18181B] ring-1 ring-[#18181B]/10'
+                            ? 'h-11 w-12 bg-[#18181B] text-white shadow-[0_10px_22px_-6px_rgba(24,24,27,0.35)]'
+                            : 'h-9 w-9 bg-white text-[#18181B] ring-1 ring-[#18181B]/10'
                         }`}
                       >
                         {renderArcIcon(item.id, isFocused)}
                       </span>
 
-                      {/* ขีดบอกตำแหน่งบนเส้นโค้งเมื่อรายการนั้นอยู่ตรงกลาง */}
                       <span
                         aria-hidden="true"
-                        className={`h-1.5 w-3.5 rounded-full transition-opacity ${
+                        className={`h-1.5 w-3 rounded-full transition-opacity ${
                           isFocused
                             ? 'bg-[#18181B] opacity-100'
                             : 'opacity-0'
