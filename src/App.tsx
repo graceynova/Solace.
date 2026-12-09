@@ -313,6 +313,11 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
                 </>
               )}
             </PageTransition>
+
+            {/* Compact Mobile Footer: กระชับสั้นบรรทัดเดียว ไม่เหลือพื้นที่ว่างโล่งยาวด้านล่าง */}
+            <footer className="md:hidden pt-3 pb-1 text-center text-[11px] text-[#71717A] tabular-nums select-none">
+              <span>silkysolace. · © 2026</span>
+            </footer>
           </main>
         </div>
       </div>

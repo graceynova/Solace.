@@ -288,6 +288,10 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+.gf-soft-nav-btn {
+  border-radius: 999px;
+}
+
 .gf-soft-menu-btn > *,
 .gf-soft-nav-btn > * {
   position: relative;
@@ -742,7 +746,7 @@
   --key-fg: #6b0b0c;
 }
 
-/* Mobile Scroll Smooth Glide Animation */
+/* Mobile Scroll Smooth Glide & Compact Bottom Spacing (หลังเอา Bottom Nav ออก) */
 @media (max-width: 767px) {
   @keyframes gfMobileCardGlide {
     0% {
@@ -758,5 +762,14 @@
   main section,
   main > div > div > div {
     animation: gfMobileCardGlide 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  main,
+  main > div > div > div[class*="pb-"] {
+    padding-bottom: max(12px, env(safe-area-inset-bottom)) !important;
+  }
+
+  main > div > div > div[class*="mb-"] {
+    margin-bottom: 0 !important;
   }
 }
