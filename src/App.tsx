@@ -5,6 +5,7 @@ import { NavTab, Sidebar } from './components/Sidebar';
 import { SolaceLogo } from './components/SolaceLogo';
 import { StarCursorTrail } from './components/StarCursorTrail';
 import { TransactionModal } from './components/TransactionModal';
+import { WelcomeSplashModal } from './components/WelcomeSplashModal';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { AccountsPage } from './pages/AccountsPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
@@ -136,8 +137,8 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
 
   return (
     <div className="min-h-screen bg-[#F3F3F1] text-[#18181B] flex flex-col">
-      {/* ดันเนื้อหาด้านบนลงมาเท่าความสูงของ Mobile Freeze Header เพื่อไม่ให้บังเนื้อหาช่วงบนของทุกหน้า */}
-      <div className="h-[68px] shrink-0 md:hidden" aria-hidden="true" />
+      {/* ดันเนื้อหาด้านบนลงมาเท่าความสูงของ Mobile Freeze Header */}
+      <div className="h-[72px] shrink-0 md:hidden" aria-hidden="true" />
 
       {/* ==================== Top Bar สำหรับทั้งคอมพิวเตอร์และไอแพด ==================== */}
       <header className="hidden md:flex items-center justify-between px-6 xl:px-7 pt-5 pb-2 select-none">
@@ -240,7 +241,7 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
         />
 
         <div className="flex-1 min-w-0 flex flex-col">
-          {/* แถบแจ้งเตือนชัดเจนเมื่อ Logout / ยังไม่ได้เข้าสู่ระบบ */}
+          {/* แถบแจ้งเตือนเมื่อยังไม่ได้เข้าสู่ระบบ */}
           {!isAuthenticated && !authViewOpen && (
             <div className="px-4 sm:px-6 xl:px-8 pt-2 max-w-[1400px] w-full mx-auto">
               <div className="rounded-2xl bg-white ring-1 ring-[#18181B]/10 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -254,7 +255,7 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
                   <button
                     type="button"
                     onClick={() => setAuthViewOpen(true)}
-                    className="rounded-xl bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10 px-3.5 py-1.5 text-xs transition cursor-pointer"
+                    className="rounded-xl bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10 px-3.5 py-1.5 text-xs transition cursor-pointer whitespace-nowrap"
                   >
                     {lang === 'th' ? 'อีเมล / สมัครสมาชิก' : 'Email / Sign up'}
                   </button>
@@ -262,7 +263,7 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
                   <button
                     type="button"
                     onClick={onStartGoogleOAuth}
-                    className="rounded-xl bg-[#18181B] hover:opacity-90 text-white px-3.5 py-1.5 text-xs flex items-center gap-1.5 transition cursor-pointer"
+                    className="rounded-xl gf-tactile-dark text-white px-3.5 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                   >
                     <span>G</span>
                     <span>
@@ -349,7 +350,7 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
         cutoutAvatarUrl={activeCutoutAvatar}
       />
 
-      {/* Add / Edit Transaction Screen (Fullscreen on Mobile, Modal on iPad & Desktop) */}
+      {/* Add / Edit Transaction Screen */}
       <TransactionModal
         open={modalOpen}
         editingTx={editingTx}
@@ -504,7 +505,6 @@ export function App() {
         return;
       }
 
-      // เมื่อเชื่อมต่อ Supabase แล้ว onAuthStateChange จะอัปเดต authRecord พร้อม userId จริงให้อัตโนมัติ
       if (isSupabaseConfigured && supabase) {
         supabase.auth.getSession().then(({ data }) => {
           const user = data.session?.user;
@@ -557,6 +557,7 @@ export function App() {
 
   return (
     <FinanceProvider authUserId={authRecord?.userId ?? null}>
+      <WelcomeSplashModal />
       <StarCursorTrail />
       <AppWorkspace
         authRecord={authRecord}

@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { LanguageCode } from '../types/finance';
 
 export interface MinimalDatePickerProps {
@@ -212,11 +213,9 @@ export const MinimalDatePicker: React.FC<MinimalDatePickerProps> = ({
   placeholder,
   allowClear = false,
   clearLabel,
-  align = 'left',
   buttonClassName = '',
   ariaLabel,
 }) => {
-  const containerRef = useRef<HTMLDivElement | null>(null);
   const [open, setOpen] = useState(false);
 
   const today = useMemo(() => getTodayParts(), []);
@@ -244,25 +243,14 @@ export const MinimalDatePicker: React.FC<MinimalDatePickerProps> = ({
   useEffect(() => {
     if (!open) return;
 
-    const handleClickOutside = (e: MouseEvent) => {
-      if (
-        containerRef.current &&
-        !containerRef.current.contains(e.target as Node)
-      ) {
-        setOpen(false);
-      }
-    };
-
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setOpen(false);
       }
     };
 
-    document.addEventListener('mousedown', handleClickOutside);
     window.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [open]);
@@ -335,7 +323,7 @@ export const MinimalDatePicker: React.FC<MinimalDatePickerProps> = ({
   };
 
   return (
-    <div ref={containerRef} className="relative inline-block w-full">
+    <div className="relative inline-block w-full">
       {/* Trigger Button */}
       <button
         type="button"
@@ -382,173 +370,184 @@ export const MinimalDatePicker: React.FC<MinimalDatePickerProps> = ({
         </svg>
       </button>
 
-      {/* Mini Popover Calendar (z-[120] ให้อยู่เหนือการ์ดทุกชั้น) */}
-      {open && (
-        <div
-          className={`absolute z-[120] mt-1.5 w-52 rounded-2xl bg-white p-2.5 ring-1 ring-[#18181B]/10 shadow-[0_16px_36px_-12px_rgba(24,24,27,0.24)] space-y-1.5 select-none ${
-            align === 'right' ? 'right-0' : 'left-0'
-          }`}
-          style={{
-            animation: 'minimalCalPop 180ms cubic-bezier(0.22, 1, 0.36, 1) both',
-          }}
-        >
-          {/* Header: Month / Year + Nav Arrows */}
-          <div className="flex items-center justify-between gap-1">
-            <button
-              type="button"
-              onClick={handlePrev}
-              aria-label="Previous"
-              className="h-6 w-6 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] flex items-center justify-center text-[11px] transition cursor-pointer shrink-0"
+      {/* Centered Pop-up Calendar Modal (z-[9999] อยู่เหนือทุกการ์ดและ Modal) */}
+      {open &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => setOpen(false)}
+            role="dialog"
+            aria-modal="true"
+            aria-label={ariaLabel || displayLabel}
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 backdrop-blur-xs p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                animation:
+                  'minimalCalCenterPop 190ms cubic-bezier(0.22, 1, 0.36, 1) both',
+              }}
+              className="w-full max-w-[320px] rounded-[28px] bg-white p-4 ring-1 ring-[#18181B]/10 shadow-[0_24px_54px_-14px_rgba(24,24,27,0.3)] space-y-3 select-none"
             >
-              ←
-            </button>
+              {/* Header: Month / Year + Nav Arrows */}
+              <div className="flex items-center justify-between gap-1.5">
+                <button
+                  type="button"
+                  onClick={handlePrev}
+                  aria-label="Previous"
+                  className="h-8 w-8 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] flex items-center justify-center text-xs transition cursor-pointer shrink-0"
+                >
+                  ←
+                </button>
 
-            {mode === 'month' ? (
-              <span className="text-[11px] text-[#18181B] tabular-nums">
-                {viewYear}
-              </span>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setQuickMonthSelect((prev) => !prev)}
-                className="rounded-full px-2 py-0.5 text-[11px] text-[#18181B] hover:bg-[#F7F7F6] transition cursor-pointer tabular-nums truncate"
-              >
-                {quickMonthSelect
-                  ? String(viewYear)
-                  : `${fullMonths[viewMonth]} ${viewYear}`}
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={handleNext}
-              aria-label="Next"
-              className="h-6 w-6 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] flex items-center justify-center text-[11px] transition cursor-pointer shrink-0"
-            >
-              →
-            </button>
-          </div>
-
-          {/* Body: Month Grid or Mini Day Grid */}
-          {mode === 'month' || quickMonthSelect ? (
-            <div className="grid grid-cols-3 gap-1 pt-0.5">
-              {shortMonths.map((label, mIdx) => {
-                const candidateMonth = `${viewYear}-${pad2(mIdx + 1)}`;
-                const isSelected =
-                  mode === 'month'
-                    ? value === candidateMonth
-                    : parsedValue?.year === viewYear &&
-                      parsedValue?.month === mIdx;
-                const isCurrentMonth =
-                  today.year === viewYear && today.month === mIdx;
-
-                return (
-                  <button
-                    key={label}
-                    type="button"
-                    onClick={() => handlePickMonth(mIdx)}
-                    className={`rounded-lg py-1 text-[10px] transition cursor-pointer ${
-                      isSelected
-                        ? 'bg-[#18181B] text-white shadow-2xs'
-                        : isCurrentMonth
-                        ? 'bg-[#F7F7F6] text-[#18181B] ring-1 ring-[#18181B]/20'
-                        : 'text-[#52525B] hover:bg-[#F7F7F6] hover:text-[#18181B]'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="space-y-0.5">
-              {/* Weekday Headers */}
-              <div className="grid grid-cols-7 gap-0.5 text-center text-[9px] text-[#A1A1AA]">
-                {weekdays.map((wd, idx) => (
-                  <span key={`${wd}-${idx}`} className="py-0.5">
-                    {wd}
+                {mode === 'month' ? (
+                  <span className="text-sm text-[#18181B] tabular-nums">
+                    {viewYear}
                   </span>
-                ))}
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setQuickMonthSelect((prev) => !prev)}
+                    className="rounded-full px-3 py-1 text-xs text-[#18181B] hover:bg-[#F7F7F6] transition cursor-pointer tabular-nums truncate"
+                  >
+                    {quickMonthSelect
+                      ? String(viewYear)
+                      : `${fullMonths[viewMonth]} ${viewYear}`}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleNext}
+                  aria-label="Next"
+                  className="h-8 w-8 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] flex items-center justify-center text-xs transition cursor-pointer shrink-0"
+                >
+                  →
+                </button>
               </div>
 
-              {/* Days Grid */}
-              <div className="grid grid-cols-7 gap-0.5 text-center tabular-nums">
-                {monthGrid.map((cell) => {
-                  const isSelected = value === cell.iso;
-                  const isToday = cell.iso === todayIso;
+              {/* Body: Month Grid or Day Grid */}
+              {mode === 'month' || quickMonthSelect ? (
+                <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                  {shortMonths.map((label, mIdx) => {
+                    const candidateMonth = `${viewYear}-${pad2(mIdx + 1)}`;
+                    const isSelected =
+                      mode === 'month'
+                        ? value === candidateMonth
+                        : parsedValue?.year === viewYear &&
+                          parsedValue?.month === mIdx;
+                    const isCurrentMonth =
+                      today.year === viewYear && today.month === mIdx;
 
-                  return (
-                    <button
-                      key={cell.iso}
-                      type="button"
-                      onClick={() => handlePickDate(cell.iso)}
-                      className={`h-6 w-full rounded-md text-[10px] flex items-center justify-center transition cursor-pointer ${
-                        isSelected
-                          ? 'bg-[#18181B] text-white shadow-2xs'
-                          : isToday
-                          ? 'bg-[#F7F7F6] text-[#18181B] ring-1 ring-[#18181B]/25'
-                          : cell.inCurrentMonth
-                          ? 'text-[#18181B] hover:bg-[#F7F7F6]'
-                          : 'text-[#D4D4D8] hover:bg-[#F7F7F6] hover:text-[#71717A]'
-                      }`}
-                    >
-                      {cell.day}
-                    </button>
-                  );
-                })}
+                    return (
+                      <button
+                        key={label}
+                        type="button"
+                        onClick={() => handlePickMonth(mIdx)}
+                        className={`rounded-xl py-2 text-xs transition cursor-pointer ${
+                          isSelected
+                            ? 'bg-[#18181B] text-white shadow-2xs'
+                            : isCurrentMonth
+                            ? 'bg-[#F7F7F6] text-[#18181B] ring-1 ring-[#18181B]/20'
+                            : 'text-[#52525B] hover:bg-[#F7F7F6] hover:text-[#18181B]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {/* Weekday Headers */}
+                  <div className="grid grid-cols-7 gap-1 text-center text-[11px] text-[#A1A1AA]">
+                    {weekdays.map((wd, idx) => (
+                      <span key={`${wd}-${idx}`} className="py-0.5">
+                        {wd}
+                      </span>
+                    ))}
+                  </div>
+
+                  {/* Days Grid */}
+                  <div className="grid grid-cols-7 gap-1 text-center tabular-nums">
+                    {monthGrid.map((cell) => {
+                      const isSelected = value === cell.iso;
+                      const isToday = cell.iso === todayIso;
+
+                      return (
+                        <button
+                          key={cell.iso}
+                          type="button"
+                          onClick={() => handlePickDate(cell.iso)}
+                          className={`h-8 w-full rounded-xl text-xs flex items-center justify-center transition cursor-pointer ${
+                            isSelected
+                              ? 'bg-[#18181B] text-white shadow-2xs'
+                              : isToday
+                              ? 'bg-[#F7F7F6] text-[#18181B] ring-1 ring-[#18181B]/25'
+                              : cell.inCurrentMonth
+                              ? 'text-[#18181B] hover:bg-[#F7F7F6]'
+                              : 'text-[#D4D4D8] hover:bg-[#F7F7F6] hover:text-[#71717A]'
+                          }`}
+                        >
+                          {cell.day}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Footer Shortcuts */}
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#18181B]/8">
+                <button
+                  type="button"
+                  onClick={handleSelectToday}
+                  className="rounded-xl bg-[#F7F7F6] hover:bg-[#EFEFEE] px-3 py-1.5 text-[11px] text-[#18181B] transition cursor-pointer"
+                >
+                  {mode === 'month'
+                    ? lang === 'th'
+                      ? 'เดือนนี้'
+                      : 'This month'
+                    : lang === 'th'
+                    ? 'วันนี้'
+                    : 'Today'}
+                </button>
+
+                {allowClear ? (
+                  <button
+                    type="button"
+                    onClick={handleClear}
+                    className="rounded-xl px-3 py-1.5 text-[11px] text-[#71717A] hover:text-[#18181B] hover:bg-[#F7F7F6] transition cursor-pointer"
+                  >
+                    {clearLabel || (lang === 'th' ? 'ทั้งหมด (All)' : 'All')}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setOpen(false)}
+                    className="rounded-xl px-3 py-1.5 text-[11px] text-[#71717A] hover:text-[#18181B] hover:bg-[#F7F7F6] transition cursor-pointer"
+                  >
+                    {lang === 'th' ? 'ปิด' : 'Close'}
+                  </button>
+                )}
               </div>
             </div>
-          )}
 
-          {/* Footer Shortcuts */}
-          <div className="flex items-center justify-between gap-1 pt-1 border-t border-[#18181B]/8">
-            <button
-              type="button"
-              onClick={handleSelectToday}
-              className="rounded-md bg-[#F7F7F6] hover:bg-[#EFEFEE] px-2 py-0.5 text-[10px] text-[#18181B] transition cursor-pointer"
-            >
-              {mode === 'month'
-                ? lang === 'th'
-                  ? 'เดือนนี้'
-                  : 'This month'
-                : lang === 'th'
-                ? 'วันนี้'
-                : 'Today'}
-            </button>
-
-            {allowClear ? (
-              <button
-                type="button"
-                onClick={handleClear}
-                className="rounded-md px-2 py-0.5 text-[10px] text-[#71717A] hover:text-[#18181B] hover:bg-[#F7F7F6] transition cursor-pointer"
-              >
-                {clearLabel || (lang === 'th' ? 'ทั้งหมด (All)' : 'All')}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                className="rounded-md px-2 py-0.5 text-[10px] text-[#71717A] hover:text-[#18181B] hover:bg-[#F7F7F6] transition cursor-pointer"
-              >
-                {lang === 'th' ? 'ปิด' : 'Close'}
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      <style>{`
-        @keyframes minimalCalPop {
-          0% {
-            opacity: 0;
-            transform: translate3d(0, 6px, 0) scale(0.97);
-          }
-          100% {
-            opacity: 1;
-            transform: translate3d(0, 0, 0) scale(1);
-          }
-        }
-      `}</style>
+            <style>{`
+              @keyframes minimalCalCenterPop {
+                0% {
+                  opacity: 0;
+                  transform: translate3d(0, 10px, 0) scale(0.96);
+                }
+                100% {
+                  opacity: 1;
+                  transform: translate3d(0, 0, 0) scale(1);
+                }
+              }
+            `}</style>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

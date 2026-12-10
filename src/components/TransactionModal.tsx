@@ -2,31 +2,39 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useFinance } from '../store/financeStore';
 import { getTodayDateString } from '../store/seedData';
-import { FinanceTransaction, TransactionType } from '../types/finance';
-import { formatMoney } from '../utils/financeCalc';
+import {
+  FinanceCategory,
+  FinanceSubCategory,
+  FinanceTransaction,
+  LanguageCode,
+  TransactionType,
+} from '../types/finance';
+import { convertCurrencyAmount, formatMoney } from '../utils/financeCalc';
 import { t } from '../utils/i18n';
 import { AmountCalculator } from './AmountCalculator';
-import { CategoryIconBadge } from './CategoryIconBadge';
-import { DropdownSelect } from './DropdownSelect';
-import { TagBadgePill } from './TagBadgePill';
+import { CategoryManagerModal } from './CategoryManagerModal';
+import { ExchangeRateSettingsModal } from './ExchangeRateSettingsModal';
+import { MinimalDatePicker } from './MinimalDatePicker';
+import { TransactionAccountPickerModal } from './TransactionAccountPickerModal';
+import { TransactionTagPickerModal } from './TransactionTagPickerModal';
 
 export interface TransactionModalProps {
-  open: boolean;
+  open?: boolean;
+  isOpen?: boolean;
   editingTx?: FinanceTransaction | null;
+  editingTransaction?: FinanceTransaction | null;
   defaultDate?: string;
   onClose: () => void;
 }
 
-interface TimePickerState {
-  hour12: number; // 1..12
-  minute: number; // 0..59
-  period: 'AM' | 'PM';
-}
-
+const GRID_COLS = 4;
 const MAX_RECEIPT_IMAGES = 3;
-const MAX_RECEIPT_BYTES = 3 * 1024 * 1024;
+const MAX_RECEIPT_BYTES = 2 * 1024 * 1024;
 
-function getCategoryLabel(cat: any, lang: 'th' | 'en'): string {
+function getCategoryLabel(
+  cat: { name?: string; nameEn?: string; id?: string } | undefined,
+  lang: LanguageCode
+): string {
   if (!cat) return '';
   if (lang === 'en' && cat.nameEn && String(cat.nameEn).trim()) {
     return String(cat.nameEn).trim();
@@ -37,102 +45,40 @@ function getCategoryLabel(cat: any, lang: 'th' | 'en'): string {
   return String(cat.id || 'Category');
 }
 
-function getAccountBadgeText(name: string): string {
-  const clean = (name || '').trim();
-  if (!clean) return '💳';
-  if (/k-?plus|kbank|กสิกร/i.test(clean)) return 'K+';
-  if (/scb|ไทยพาณิชย์/i.test(clean)) return 'SCB';
-  if (/bbl|กรุงเทพ/i.test(clean)) return 'BBL';
-  if (/ktb|กรุงไทย/i.test(clean)) return 'KTB';
-  if (/cash|เงินสด/i.test(clean)) return '💵';
-  return clean.slice(0, 2).toUpperCase();
-}
-
-function pad2(n: number): string {
-  return String(n).padStart(2, '0');
-}
-
-function getInitialTimeState(rawTime?: string): TimePickerState {
-  if (rawTime && /^\d{1,2}:\d{2}/.test(rawTime)) {
-    const [hStr, mStr] = rawTime.split(':');
-    const h24 = Number(hStr);
-    const min = Number(mStr);
-    if (Number.isFinite(h24) && Number.isFinite(min)) {
-      const period: 'AM' | 'PM' = h24 >= 12 ? 'PM' : 'AM';
-      const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-      return {
-        hour12: h12,
-        minute: Math.max(0, Math.min(59, min)),
-        period,
-      };
-    }
-  }
-  const now = new Date();
-  const h24 = now.getHours();
-  const period: 'AM' | 'PM' = h24 >= 12 ? 'PM' : 'AM';
-  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-  return {
-    hour12: h12,
-    minute: now.getMinutes(),
-    period,
-  };
-}
-
-function formatTime24(tState: TimePickerState): string {
-  let h24 = tState.hour12 % 12;
-  if (tState.period === 'PM') h24 += 12;
-  return `${pad2(h24)}:${pad2(tState.minute)}`;
-}
-
-function stepHour12(current: number, delta: number): number {
-  const zeroBased = (((current - 1 + delta) % 12) + 12) % 12;
-  return zeroBased + 1;
-}
-
-function stepMinute(current: number, delta: number): number {
-  return (((current + delta) % 60) + 60) % 60;
-}
-
-// ตารางปฏิทินเรียงวันจันทร์ - อาทิตย์ (Mon - Sun) ตามแบบภาพ Reference
-function buildMondayFirstMonthCells(
-  year: number,
-  monthZeroBased: number
-): Array<{ iso: string | null; day: number | null }> {
-  const sundayFirstDow = new Date(year, monthZeroBased, 1).getDay(); // 0=Sun..6=Sat
-  const mondayFirstOffset = (sundayFirstDow + 6) % 7; // 0=Mon..6=Sun
-  const daysInMonth = new Date(year, monthZeroBased + 1, 0).getDate();
-
-  const cells: Array<{ iso: string | null; day: number | null }> = [];
-  for (let i = 0; i < mondayFirstOffset; i++) {
-    cells.push({ iso: null, day: null });
-  }
-  for (let d = 1; d <= daysInMonth; d++) {
-    cells.push({
-      iso: `${year}-${pad2(monthZeroBased + 1)}-${pad2(d)}`,
-      day: d,
-    });
-  }
-  return cells;
+function isImageIcon(val?: string): boolean {
+  if (!val || typeof val !== 'string') return false;
+  return (
+    val.startsWith('data:image/') ||
+    val.startsWith('http://') ||
+    val.startsWith('https://') ||
+    val.startsWith('/')
+  );
 }
 
 export const TransactionModal: React.FC<TransactionModalProps> = ({
   open,
+  isOpen,
   editingTx,
+  editingTransaction,
   defaultDate,
   onClose,
 }) => {
+  const modalVisible = Boolean(open ?? isOpen);
+  const targetTx = editingTx ?? editingTransaction ?? null;
+
   const {
     state,
     activeProfile,
+    switchProfile,
     addTransaction,
     updateTransaction,
     addTag,
+    setExchangeRate,
   } = useFinance();
 
   const lang = activeProfile.language;
   const locale = lang === 'th' ? 'th-TH' : 'en-US';
   const baseCurrency = activeProfile.baseCurrency;
-  const todayIso = getTodayDateString();
 
   const profileAccounts = useMemo(
     () =>
@@ -145,9 +91,14 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const profileTags = useMemo(
     () =>
       (state.tags || []).filter(
-        (tg: any) => !tg.profileId || tg.profileId === activeProfile.id
+        (tg) => tg.profileId === activeProfile.id || !tg.profileId
       ),
     [state.tags, activeProfile.id]
+  );
+
+  const currencies = useMemo(
+    () => Object.keys(state.exchangeRatesToTHB || { THB: 1 }),
+    [state.exchangeRatesToTHB]
   );
 
   const [type, setType] = useState<TransactionType>('expense');
@@ -155,202 +106,242 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [currency, setCurrency] = useState<string>(baseCurrency);
   const [accountId, setAccountId] = useState<string>('');
   const [toAccountId, setToAccountId] = useState<string>('');
-  const [doNotBindAccount, setDoNotBindAccount] = useState<boolean>(false);
   const [categoryId, setCategoryId] = useState<string>('');
+  const [subCategoryId, setSubCategoryId] = useState<string | undefined>(
+    undefined
+  );
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
-  const [newTagName, setNewTagName] = useState<string>('');
-  const [pendingSelectTagName, setPendingSelectTagName] = useState<
-    string | null
-  >(null);
-
-  const [date, setDate] = useState<string>(defaultDate || todayIso);
-  const [txTime, setTxTime] = useState<TimePickerState>(() =>
-    getInitialTimeState()
-  );
-
-  // สถานะของ Centered Select Date & Time Modal
-  const [dateModalOpen, setDateModalOpen] = useState<boolean>(false);
-  const [draftDate, setDraftDate] = useState<string>(defaultDate || todayIso);
-  const [draftTime, setDraftTime] = useState<TimePickerState>(() =>
-    getInitialTimeState()
-  );
-  const [calViewYear, setCalViewYear] = useState<number>(
-    () =>
-      Number((defaultDate || todayIso).slice(0, 4)) || new Date().getFullYear()
-  );
-  const [calViewMonth, setCalViewMonth] = useState<number>(
-    () => (Number((defaultDate || todayIso).slice(5, 7)) || 1) - 1
-  );
-
+  const [date, setDate] = useState<string>(defaultDate || getTodayDateString());
+  const [timeStr, setTimeStr] = useState<string>('');
   const [note, setNote] = useState<string>('');
   const [receiptImages, setReceiptImages] = useState<string[]>([]);
+
+  // Custom FX rate / actual charged base amount override for this transaction
+  const [customRateToBase, setCustomRateToBase] = useState<number | null>(null);
+  const [customBaseAmount, setCustomBaseAmount] = useState<number | null>(null);
+
+  // Sub-modals & Popovers
+  const [profileMenuOpen, setProfileMenuOpen] = useState<boolean>(false);
+  const [accountPickerTarget, setAccountPickerTarget] = useState<
+    'from' | 'to' | null
+  >(null);
+  const [tagPickerOpen, setTagPickerOpen] = useState<boolean>(false);
+  const [fxModalOpen, setFxModalOpen] = useState<boolean>(false);
+  const [datePickerOpen, setDatePickerOpen] = useState<boolean>(false);
+  const [categoryManagerOpen, setCategoryManagerOpen] =
+    useState<boolean>(false);
   const [inspectReceiptUrl, setInspectReceiptUrl] = useState<string | null>(
     null
   );
-  const [tagsPopoverOpen, setTagsPopoverOpen] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
 
+  // กรองเฉพาะหมวดหมู่ที่เปิดใช้งาน (inUse !== false) และเรียงตามลำดับที่ตั้งไว้
   const availableCategories = useMemo(() => {
-    const list = (state.categories || []).filter(
-      (c: any) => !c.profileId || c.profileId === activeProfile.id
-    );
+    const list = (state.categories || [])
+      .filter(
+        (c) =>
+          (c.profileId === activeProfile.id || !c.profileId) &&
+          c.inUse !== false
+      )
+      .sort((a, b) => {
+        const ao = typeof a.sortOrder === 'number' ? a.sortOrder : 9999;
+        const bo = typeof b.sortOrder === 'number' ? b.sortOrder : 9999;
+        return ao - bo;
+      });
+
     if (type === 'transfer') return list;
     const filtered = list.filter(
-      (c: any) => !c.type || c.type === type || c.type === 'both'
+      (c) => !c.type || c.type === type || c.type === 'both'
     );
     return filtered.length > 0 ? filtered : list;
   }, [state.categories, activeProfile.id, type]);
 
-  useEffect(() => {
-    if (!open) return;
-    setErrorMsg('');
-    setDateModalOpen(false);
-    setTagsPopoverOpen(false);
-    setInspectReceiptUrl(null);
-    setPendingSelectTagName(null);
+  // จัดกลุ่ม Subcategories ตาม parentCategoryId
+  const subCategoriesByParent = useMemo(() => {
+    const map: Record<string, FinanceSubCategory[]> = {};
+    for (const sub of state.subCategories || []) {
+      if (sub.profileId && sub.profileId !== activeProfile.id) continue;
+      if (!map[sub.parentCategoryId]) {
+        map[sub.parentCategoryId] = [];
+      }
+      map[sub.parentCategoryId].push(sub);
+    }
+    return map;
+  }, [state.subCategories, activeProfile.id]);
 
-    if (editingTx) {
-      const isUnbound =
-        editingTx.type !== 'transfer' && !editingTx.accountId;
-      setType(editingTx.type);
-      setAmountStr(String(editingTx.amount));
-      setCurrency(editingTx.currency);
-      setDoNotBindAccount(isUnbound);
-      setAccountId(editingTx.accountId || profileAccounts[0]?.id || '');
-      setToAccountId(
-        editingTx.toAccountId ||
-          profileAccounts.find((a) => a.id !== editingTx.accountId)?.id ||
-          profileAccounts[0]?.id ||
-          ''
-      );
-      setCategoryId(editingTx.categoryId);
-      setSelectedTagIds(editingTx.tagIds || []);
-      setDate(editingTx.date);
-      setDraftDate(editingTx.date);
-      const initTime = getInitialTimeState((editingTx as any).time);
-      setTxTime(initTime);
-      setDraftTime(initTime);
-      setCalViewYear(
-        Number(editingTx.date.slice(0, 4)) || new Date().getFullYear()
-      );
-      setCalViewMonth((Number(editingTx.date.slice(5, 7)) || 1) - 1);
-      setNote(editingTx.note || '');
-      setReceiptImages(
-        Array.isArray(editingTx.receiptImages)
-          ? editingTx.receiptImages.slice(0, MAX_RECEIPT_IMAGES)
-          : []
-      );
+  // แบ่งหมวดหมู่เป็นแถวละ 4 คอลัมน์ เพื่อกางแถบ Subcategory ใต้แถวของหมวดที่เลือกได้ทันที
+  const categoryRows = useMemo(() => {
+    const rows: FinanceCategory[][] = [];
+    for (let i = 0; i < availableCategories.length; i += GRID_COLS) {
+      rows.push(availableCategories.slice(i, i + GRID_COLS));
+    }
+    return rows;
+  }, [availableCategories]);
+
+  useEffect(() => {
+    if (!modalVisible) return;
+    setErrorMsg('');
+    setProfileMenuOpen(false);
+    setAccountPickerTarget(null);
+    setTagPickerOpen(false);
+    setFxModalOpen(false);
+    setDatePickerOpen(false);
+    setInspectReceiptUrl(null);
+
+    if (targetTx) {
+      setType(targetTx.type);
+      setAmountStr(String(targetTx.amount));
+      setCurrency(targetTx.currency);
+      setAccountId(targetTx.accountId || '');
+      setToAccountId(targetTx.toAccountId || '');
+      setCategoryId(targetTx.categoryId);
+      setSubCategoryId(targetTx.subCategoryId);
+      setSelectedTagIds(targetTx.tagIds || []);
+      setDate(targetTx.date);
+      setTimeStr(targetTx.time || '');
+      setNote(targetTx.note || '');
+      setReceiptImages(targetTx.receiptImages || []);
+
+      const isForeign =
+        targetTx.currency.toUpperCase() !== baseCurrency.toUpperCase();
+      if (isForeign && targetTx.exchangeRateToBase > 0) {
+        setCustomRateToBase(targetTx.exchangeRateToBase);
+        setCustomBaseAmount(
+          Number.isFinite(targetTx.baseAmount) ? targetTx.baseAmount : null
+        );
+      } else {
+        setCustomRateToBase(null);
+        setCustomBaseAmount(null);
+      }
     } else {
-      const initDate = defaultDate || getTodayDateString();
       const defaultAcc = profileAccounts[0]?.id || '';
       const secondAcc =
-        profileAccounts.find((a) => a.id !== defaultAcc)?.id || defaultAcc;
+        profileAccounts.find((a) => a.id !== defaultAcc)?.id || '';
       const defaultCat =
-        state.categories.find(
-          (c: any) => !c.type || c.type === 'expense' || c.type === 'both'
+        (state.categories || []).find(
+          (c) =>
+            (c.profileId === activeProfile.id || !c.profileId) &&
+            c.inUse !== false &&
+            (!c.type || c.type === 'expense' || c.type === 'both')
         )?.id ||
         state.categories[0]?.id ||
         '';
-      const initTime = getInitialTimeState();
 
       setType('expense');
       setAmountStr('');
-      setCurrency(baseCurrency);
-      setDoNotBindAccount(false);
+      setCurrency(profileAccounts[0]?.currency || baseCurrency);
       setAccountId(defaultAcc);
       setToAccountId(secondAcc);
       setCategoryId(defaultCat);
+      setSubCategoryId(undefined);
       setSelectedTagIds([]);
-      setDate(initDate);
-      setDraftDate(initDate);
-      setTxTime(initTime);
-      setDraftTime(initTime);
-      setCalViewYear(
-        Number(initDate.slice(0, 4)) || new Date().getFullYear()
-      );
-      setCalViewMonth((Number(initDate.slice(5, 7)) || 1) - 1);
+      setDate(defaultDate || getTodayDateString());
+      setTimeStr('');
       setNote('');
       setReceiptImages([]);
+      setCustomRateToBase(null);
+      setCustomBaseAmount(null);
     }
   }, [
-    open,
-    editingTx,
+    modalVisible,
+    targetTx,
     defaultDate,
     profileAccounts,
     state.categories,
+    activeProfile.id,
     baseCurrency,
   ]);
 
+  // เมื่อสลับแท็บ Expense / Income ให้เลือกหมวดแรกของฝั่งนั้นอัตโนมัติ (เฉพาะตอนสร้างรายการใหม่)
   useEffect(() => {
-    if (!pendingSelectTagName) return;
-    const found = profileTags.find(
-      (tg: any) =>
-        String(tg.name || '').trim().toLowerCase() ===
-        pendingSelectTagName.toLowerCase()
-    );
-    if (found) {
-      setSelectedTagIds((prev) =>
-        prev.includes(found.id) ? prev : [...prev, found.id]
-      );
-      setPendingSelectTagName(null);
-    }
-  }, [profileTags, pendingSelectTagName]);
-
-  useEffect(() => {
-    if (type === 'transfer') {
-      setDoNotBindAccount(false);
-    }
-  }, [type]);
-
-  useEffect(() => {
-    if (!open || editingTx || type === 'transfer') return;
+    if (!modalVisible || targetTx || type === 'transfer') return;
     if (
       availableCategories.length > 0 &&
-      !availableCategories.some((c: any) => c.id === categoryId)
+      !availableCategories.some((c) => c.id === categoryId)
     ) {
       setCategoryId(availableCategories[0].id);
+      setSubCategoryId(undefined);
     }
-  }, [type, open, editingTx, availableCategories, categoryId]);
+  }, [type, modalVisible, targetTx, availableCategories, categoryId]);
 
+  // ล็อกการเลื่อนหน้าเว็บด้านหลังขณะเปิด Modal เต็มจอ
   useEffect(() => {
-    if (!open || typeof document === 'undefined') return;
+    if (!modalVisible) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = prevOverflow;
     };
-  }, [open]);
+  }, [modalVisible]);
 
-  const monthCells = useMemo(
-    () => buildMondayFirstMonthCells(calViewYear, calViewMonth),
-    [calViewYear, calViewMonth]
+  if (!modalVisible) return null;
+
+  const numericAmount = Number(amountStr) || 0;
+  const isForeignCurrency =
+    currency.toUpperCase() !== baseCurrency.toUpperCase();
+
+  const defaultRateToBase = convertCurrencyAmount(
+    1,
+    currency,
+    baseCurrency,
+    state.exchangeRatesToTHB
   );
 
-  const calMonthTitle = useMemo(() => {
-    const d = new Date(calViewYear, calViewMonth, 1);
-    return d.toLocaleDateString(locale, { month: 'long', year: 'numeric' });
-  }, [calViewYear, calViewMonth, locale]);
+  const effectiveRateToBase =
+    isForeignCurrency && customRateToBase && customRateToBase > 0
+      ? customRateToBase
+      : defaultRateToBase;
 
-  if (!open) return null;
+  const convertedBaseAmount = !isForeignCurrency
+    ? numericAmount
+    : customBaseAmount !== null && customRateToBase !== null
+    ? customBaseAmount
+    : numericAmount * effectiveRateToBase;
 
-  const currencies = Object.keys(state.exchangeRatesToTHB);
-  const effectiveUnbound = type !== 'transfer' && doNotBindAccount;
+  const hasCustomFxOverride =
+    isForeignCurrency &&
+    customRateToBase !== null &&
+    Math.abs(customRateToBase - defaultRateToBase) > 0.00001;
 
-  const fromAccObj =
-    profileAccounts.find((a) => a.id === accountId) || profileAccounts[0];
-  const toAccObj =
-    profileAccounts.find((a) => a.id === toAccountId) ||
-    profileAccounts.find((a) => a.id !== fromAccObj?.id) ||
-    fromAccObj;
+  const selectedAccount = profileAccounts.find((a) => a.id === accountId);
+  const selectedToAccount = profileAccounts.find((a) => a.id === toAccountId);
 
-  const numericAmount = Number(amountStr);
-  const txRateToTHB = state.exchangeRatesToTHB[currency] ?? 1;
-  const baseRateToTHB = state.exchangeRatesToTHB[baseCurrency] ?? 1;
-  const exchangeRateToBase =
-    baseRateToTHB > 0 ? txRateToTHB / baseRateToTHB : 1;
-  const convertedBaseAmount = Number.isFinite(numericAmount)
-    ? numericAmount * exchangeRateToBase
-    : 0;
+  const handleAmountChange = (nextVal: string) => {
+    setAmountStr(nextVal);
+    if (errorMsg) setErrorMsg('');
+    if (customBaseAmount !== null) {
+      setCustomBaseAmount(null);
+    }
+  };
+
+  const handleCurrencyChange = (nextCurrency: string) => {
+    setCurrency(nextCurrency);
+    setCustomRateToBase(null);
+    setCustomBaseAmount(null);
+  };
+
+  const handleApplyFxRate = (
+    nextRate: number,
+    updateDefaultRate: boolean,
+    exactBaseAmount?: number
+  ) => {
+    if (!Number.isFinite(nextRate) || nextRate <= 0) return;
+    setCustomRateToBase(nextRate);
+    setCustomBaseAmount(
+      typeof exactBaseAmount === 'number' && Number.isFinite(exactBaseAmount)
+        ? exactBaseAmount
+        : null
+    );
+
+    if (updateDefaultRate && isForeignCurrency) {
+      const baseToThb =
+        state.exchangeRatesToTHB[baseCurrency.toUpperCase()] ?? 1;
+      const nextRateToThb = Number((nextRate * baseToThb).toFixed(6));
+      if (nextRateToThb > 0) {
+        setExchangeRate(currency.toUpperCase(), nextRateToThb);
+      }
+    }
+  };
 
   const toggleTag = (tagId: string) => {
     setSelectedTagIds((prev) =>
@@ -360,39 +351,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     );
   };
 
-  const handleCreateTag = () => {
-    const clean = newTagName.trim();
-    if (!clean) return;
-    addTag(clean);
-    setPendingSelectTagName(clean);
-    setNewTagName('');
-  };
-
-  const handleOpenCenteredDateModal = () => {
-    setTagsPopoverOpen(false);
-    const activeIso = date || todayIso;
-    const parts = activeIso.split('-').map(Number);
-    if (parts.length === 3 && parts[0] && parts[1]) {
-      setCalViewYear(parts[0]);
-      setCalViewMonth(parts[1] - 1);
-    }
-    setDraftDate(activeIso);
-    setDraftTime(txTime);
-    setDateModalOpen(true);
-  };
-
-  const handleStepCalMonth = (delta: number) => {
-    const next = new Date(calViewYear, calViewMonth + delta, 1);
-    setCalViewYear(next.getFullYear());
-    setCalViewMonth(next.getMonth());
-  };
-
-  const handleConfirmCenteredDate = () => {
-    setDate(draftDate || todayIso);
-    setTxTime(draftTime);
-    setDateModalOpen(false);
-  };
-
   const handleAddReceiptFiles = (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const remainingSlots = MAX_RECEIPT_IMAGES - receiptImages.length;
@@ -400,22 +358,16 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
     const selectedFiles = Array.from(files).slice(0, remainingSlots);
     selectedFiles.forEach((file) => {
-      if (!file.type.startsWith('image/')) return;
-      if (file.size > MAX_RECEIPT_BYTES) {
-        setErrorMsg(
-          lang === 'th'
-            ? 'ขนาดรูปบิลแต่ละรูปต้องไม่เกิน 3 MB ครับ'
-            : 'Each receipt image must be under 3 MB'
-        );
+      if (!file.type.startsWith('image/') || file.size > MAX_RECEIPT_BYTES) {
         return;
       }
       const reader = new FileReader();
       reader.onload = () => {
         if (typeof reader.result === 'string') {
           setReceiptImages((prev) =>
-            prev.length >= MAX_RECEIPT_IMAGES
-              ? prev
-              : [...prev, reader.result as string]
+            prev.length < MAX_RECEIPT_IMAGES
+              ? [...prev, reader.result as string]
+              : prev
           );
         }
       };
@@ -423,839 +375,630 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     });
   };
 
-  const handleRemoveReceiptImage = (idx: number) => {
-    setReceiptImages((prev) => prev.filter((_, i) => i !== idx));
+  const handleRemoveReceiptImage = (index: number) => {
+    setReceiptImages((prev) => prev.filter((_, idx) => idx !== index));
   };
 
-  const handleSwapTransferAccounts = () => {
-    if (!fromAccObj || !toAccObj) return;
-    const prevFrom = accountId;
-    setAccountId(toAccountId);
-    setToAccountId(prevFrom);
-  };
-
-  const handleSubmitConfirm = () => {
-    setErrorMsg('');
-
-    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+  const handleSubmitTransaction = () => {
+    if (numericAmount <= 0) {
       setErrorMsg(t(lang, 'invalidAmountError'));
       return;
     }
 
-    if (!effectiveUnbound && !accountId) {
-      setErrorMsg(
-        lang === 'th'
-          ? 'กรุณาเลือกบัญชี/กระเป๋าเงิน หรือติ๊กไม่ผูกบัญชีส่วนตัว'
-          : 'Please select an account or check "Do not bind personal account"'
-      );
-      return;
+    if (type === 'transfer') {
+      if (!accountId) {
+        setErrorMsg(t(lang, 'selectAccountError'));
+        return;
+      }
+      if (!toAccountId || toAccountId === accountId) {
+        setErrorMsg(t(lang, 'differentDestAccountError'));
+        return;
+      }
     }
 
-    if (type === 'transfer' && (!toAccountId || toAccountId === accountId)) {
-      setErrorMsg(
-        lang === 'th'
-          ? 'กรุณาเลือกบัญชีปลายทางที่ไม่ซ้ำกับบัญชีต้นทาง'
-          : 'Please select a different destination account'
-      );
-      return;
-    }
+    const fallbackCategoryId =
+      categoryId || availableCategories[0]?.id || state.categories[0]?.id || '';
 
-    const txInput: any = {
+    const payload = {
       type,
       amount: numericAmount,
       currency,
-      exchangeRateToBase,
-      accountId: effectiveUnbound ? '' : accountId,
+      exchangeRateToBase: isForeignCurrency ? effectiveRateToBase : 1,
+      accountId,
       toAccountId: type === 'transfer' ? toAccountId : undefined,
-      categoryId:
-        type === 'transfer'
-          ? ''
-          : categoryId || availableCategories[0]?.id || 'uncategorized',
+      categoryId: fallbackCategoryId,
+      subCategoryId: type === 'transfer' ? undefined : subCategoryId,
       tagIds: selectedTagIds,
       date: date || getTodayDateString(),
-      time: formatTime24(txTime),
+      time: timeStr.trim() || undefined,
       note: note.trim() || undefined,
       receiptImages: receiptImages.length > 0 ? receiptImages : undefined,
-      createdAt: editingTx?.createdAt || new Date().toISOString(),
     };
 
-    if (editingTx) {
-      updateTransaction(editingTx.id, {
-        ...txInput,
-        baseAmount: convertedBaseAmount,
-      });
+    if (targetTx) {
+      updateTransaction(targetTx.id, payload);
     } else {
-      addTransaction(txInput);
+      addTransaction(payload);
     }
 
     onClose();
   };
 
-  const weekdayHeadersMonFirst =
-    lang === 'th'
-      ? ['จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส', 'อา']
-      : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-
-  const prevHour12 = stepHour12(draftTime.hour12, -1);
-  const nextHour12 = stepHour12(draftTime.hour12, 1);
-  const prevMin = stepMinute(draftTime.minute, -1);
-  const nextMin = stepMinute(draftTime.minute, 1);
-
-  const modalContent = (
-    <div
-      className="fixed inset-0 z-[150] flex flex-col md:items-center md:justify-center bg-[#F5F3EE] md:bg-black/40 md:backdrop-blur-xs p-0 md:p-4 md:overflow-y-auto"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-    >
-      <div
-        className="w-full h-[100dvh] md:h-auto md:max-w-md rounded-none md:rounded-[32px] bg-[#F5F3EE] ring-0 md:ring-1 md:ring-[#18181B]/12 shadow-none md:shadow-2xl flex flex-col justify-between overflow-hidden md:my-auto md:max-h-[94vh]"
-        onClick={(e) => e.stopPropagation()}
+  const renderIconContent = (
+    iconValue: string | undefined,
+    label: string,
+    sizeClass = 'h-6 w-6 text-lg'
+  ) => {
+    if (isImageIcon(iconValue)) {
+      return (
+        <img
+          src={iconValue}
+          alt={label}
+          className="h-full w-full object-cover"
+        />
+      );
+    }
+    return (
+      <span
+        className={`${sizeClass} flex items-center justify-center leading-none`}
       >
-        {/* Top Bar */}
-        <div className="px-4 md:px-5 pt-[max(1rem,env(safe-area-inset-top))] md:pt-4 pb-2 space-y-3 shrink-0">
-          <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close"
-              className="h-8 w-8 rounded-full bg-white/80 hover:bg-white text-xs text-[#18181B] flex items-center justify-center cursor-pointer ring-1 ring-[#18181B]/8"
-            >
-              ✕
-            </button>
+        {iconValue && iconValue.trim() ? iconValue : '•'}
+      </span>
+    );
+  };
 
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-white/80 px-3 py-1 text-xs text-[#18181B] ring-1 ring-[#18181B]/8">
-              <span>📒</span>
-              <span className="truncate max-w-36">{activeProfile.name}</span>
-            </div>
-          </div>
-
-          {/* 3 Mode Tabs */}
-          <div className="grid grid-cols-3 text-center border-b border-[#18181B]/8">
-            {(['expense', 'income', 'transfer'] as TransactionType[]).map(
-              (txType) => {
-                const isActive = type === txType;
-                const label =
-                  txType === 'expense'
-                    ? lang === 'th'
-                      ? 'รายจ่าย'
-                      : 'Expenses'
-                    : txType === 'income'
-                      ? lang === 'th'
-                        ? 'รายรับ'
-                        : 'Income'
-                      : lang === 'th'
-                        ? 'โอนย้าย'
-                        : 'Transfer';
-
-                return (
-                  <button
-                    key={txType}
-                    type="button"
-                    onClick={() => setType(txType)}
-                    className={`relative pb-2.5 text-sm transition cursor-pointer ${
-                      isActive
-                        ? 'text-[#18181B]'
-                        : 'text-[#71717A] hover:text-[#18181B]'
-                    }`}
-                  >
-                    <span>{label}</span>
-                    {isActive && (
-                      <span className="absolute inset-x-6 bottom-0 h-[3px] rounded-full bg-[#18181B]" />
-                    )}
-                  </button>
-                );
-              }
-            )}
-          </div>
-        </div>
-
-        {/* Middle Content Area */}
+  return createPortal(
+    <>
+      <div
+        onClick={onClose}
+        role="dialog"
+        aria-modal="true"
+        aria-label={
+          targetTx
+            ? lang === 'th'
+              ? 'แก้ไขรายการ'
+              : 'Edit Transaction'
+            : t(lang, 'addTransaction')
+        }
+        className="fixed inset-0 z-[150] flex items-center justify-center bg-black/35 backdrop-blur-xs p-0 md:p-4"
+      >
+        {/* Full-screen on mobile (<768px), Rounded Pop-up on iPad/Desktop (>=768px) */}
         <div
-          onClick={() => {
-            if (tagsPopoverOpen) setTagsPopoverOpen(false);
-          }}
-          className="px-4 md:px-5 py-2 overflow-y-auto flex-1 space-y-3"
+          onClick={(e) => e.stopPropagation()}
+          className="w-full h-[100dvh] md:h-auto md:max-h-[92vh] md:max-w-lg rounded-none md:rounded-[30px] bg-white md:ring-1 md:ring-[#18181B]/10 md:shadow-2xl flex flex-col overflow-hidden"
         >
-          {errorMsg && (
-            <div className="rounded-2xl bg-rose-50 px-3.5 py-2 text-xs text-[#E11D48] ring-1 ring-rose-500/20">
-              {errorMsg}
-            </div>
-          )}
+          {/* ==================== 1. COMPACT TOP HEADER ==================== */}
+          <div className="shrink-0 bg-white/95 backdrop-blur-md px-4 sm:px-5 pt-3.5 pb-0 border-b border-[#18181B]/8">
+            <div className="flex items-center justify-between gap-2 pb-2.5">
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close"
+                className="h-8 w-8 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] flex items-center justify-center text-xs cursor-pointer shrink-0 transition"
+              >
+                ✕
+              </button>
 
-          {type === 'transfer' ? (
-            <div className="py-2 space-y-3">
-              <div className="rounded-3xl bg-white/90 p-4 sm:p-5 ring-1 ring-[#18181B]/8 shadow-2xs space-y-4">
-                <div className="grid grid-cols-11 items-center gap-2 text-center">
-                  <div className="col-span-5 flex flex-col items-center space-y-2">
-                    <span className="text-[11px] text-[#71717A]">
-                      {lang === 'th' ? 'บัญชีต้นทาง' : 'Payment account'}
-                    </span>
-
-                    <div
-                      style={{
-                        backgroundColor: fromAccObj?.accentColor || '#10B981',
-                      }}
-                      className="h-14 w-14 rounded-full text-white text-base flex items-center justify-center shadow-sm ring-4 ring-white"
-                    >
-                      {fromAccObj?.iconType === 'custom' &&
-                      fromAccObj?.iconValue ? (
-                        <img
-                          src={fromAccObj.iconValue}
-                          alt={fromAccObj.name}
-                          className="h-full w-full object-cover rounded-full"
-                        />
-                      ) : (
-                        <span>
-                          {getAccountBadgeText(fromAccObj?.name || '')}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="w-full">
-                      <DropdownSelect
-                        value={accountId}
-                        onChange={(val) => setAccountId(val)}
-                        ariaLabel="Payment account"
-                        options={profileAccounts.map((acc) => ({
-                          value: acc.id,
-                          label: acc.name,
-                        }))}
-                      />
-                    </div>
-
-                    <p className="text-xs text-[#71717A] tabular-nums">
-                      {fromAccObj
-                        ? formatMoney(
-                            fromAccObj.balance,
-                            fromAccObj.currency,
-                            locale
-                          )
-                        : '-'}
-                    </p>
-                  </div>
-
-                  <div className="col-span-1 flex items-center justify-center">
-                    <button
-                      type="button"
-                      onClick={handleSwapTransferAccounts}
-                      title={
-                        lang === 'th' ? 'สลับบัญชีต้นทาง-ปลายทาง' : 'Swap accounts'
-                      }
-                      className="h-9 w-9 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] flex items-center justify-center text-sm cursor-pointer ring-1 ring-[#18181B]/10"
-                    >
-                      ⇄
-                    </button>
-                  </div>
-
-                  <div className="col-span-5 flex flex-col items-center space-y-2">
-                    <span className="text-[11px] text-[#71717A]">
-                      {lang === 'th' ? 'บัญชีปลายทาง' : 'Receive account'}
-                    </span>
-
-                    <div
-                      style={{
-                        backgroundColor: toAccObj?.accentColor || '#0EA5E9',
-                      }}
-                      className="h-14 w-14 rounded-full text-white text-base flex items-center justify-center shadow-sm ring-4 ring-white"
-                    >
-                      {toAccObj?.iconType === 'custom' &&
-                      toAccObj?.iconValue ? (
-                        <img
-                          src={toAccObj.iconValue}
-                          alt={toAccObj.name}
-                          className="h-full w-full object-cover rounded-full"
-                        />
-                      ) : (
-                        <span>{getAccountBadgeText(toAccObj?.name || '')}</span>
-                      )}
-                    </div>
-
-                    <div className="w-full">
-                      <DropdownSelect
-                        value={toAccountId}
-                        onChange={(val) => setToAccountId(val)}
-                        ariaLabel="Receive account"
-                        options={profileAccounts.map((acc) => ({
-                          value: acc.id,
-                          label: acc.name,
-                        }))}
-                      />
-                    </div>
-
-                    <p className="text-xs text-[#71717A] tabular-nums">
-                      {toAccObj
-                        ? formatMoney(
-                            toAccObj.balance,
-                            toAccObj.currency,
-                            locale
-                          )
-                        : '-'}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="grid grid-cols-4 gap-2.5 py-1">
-              {availableCategories.map((cat: any) => {
-                const isSelected = categoryId === cat.id;
-                const label = getCategoryLabel(cat, lang);
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => setCategoryId(cat.id)}
-                    className={`rounded-2xl p-2 flex flex-col items-center gap-1.5 text-center transition cursor-pointer ${
-                      isSelected
-                        ? 'bg-white ring-2 ring-[#18181B] shadow-2xs'
-                        : 'hover:bg-white/60'
-                    }`}
-                  >
-                    <CategoryIconBadge
-                      iconValue={cat.iconValue}
-                      color={cat.color}
-                      label={label}
-                      size="md"
-                    />
-                    <span className="text-[11px] text-[#18181B] leading-tight line-clamp-2 w-full">
-                      {label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* Bottom Dock + Floating Behavior Tags Popover */}
-        <div className="relative shrink-0 space-y-2 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] md:pb-0">
-          {tagsPopoverOpen && (
-            <div
-              onClick={(e) => e.stopPropagation()}
-              style={{
-                animation:
-                  'txPopoverSlideUp 220ms cubic-bezier(0.22, 1, 0.36, 1) both',
-              }}
-              className="absolute inset-x-3 bottom-full mb-2 z-30 rounded-3xl bg-white p-4 ring-1 ring-[#18181B]/12 shadow-[0_20px_50px_-14px_rgba(24,24,27,0.28)] space-y-3"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <span className="text-xs text-[#18181B]">
-                    {lang === 'th'
-                      ? 'เลือก Behavior Tag'
-                      : 'Select Behavior Tags'}
-                  </span>
-                  {selectedTagIds.length > 0 && (
-                    <span className="ml-2 rounded-full bg-[#18181B] text-white px-2 py-0.5 text-[10px] tabular-nums">
-                      {selectedTagIds.length}
-                    </span>
-                  )}
-                </div>
+              {/* Compact Profile Pill */}
+              <div className="relative">
                 <button
                   type="button"
-                  onClick={() => setTagsPopoverOpen(false)}
-                  className="h-6 w-6 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[11px] text-[#18181B] flex items-center justify-center cursor-pointer"
-                >
-                  ✕
-                </button>
-              </div>
-
-              {profileTags.length === 0 ? (
-                <p className="text-xs text-[#71717A] py-1">
-                  {lang === 'th'
-                    ? 'ยังไม่มีแท็ก พิมพ์ชื่อแท็กด้านล่างเพื่อสร้างและเลือกได้เลย'
-                    : 'No tags yet. Create one below.'}
-                </p>
-              ) : (
-                <div className="flex flex-wrap gap-2 max-h-36 overflow-y-auto py-0.5">
-                  {profileTags.map((tg: any) => {
-                    const active = selectedTagIds.includes(tg.id);
-                    return (
-                      <button
-                        key={tg.id}
-                        type="button"
-                        onClick={() => toggleTag(tg.id)}
-                        className={`inline-flex items-center gap-1 rounded-full p-0.5 transition cursor-pointer ${
-                          active
-                            ? 'ring-2 ring-[#18181B] bg-[#18181B]/5 scale-[1.02]'
-                            : 'opacity-80 hover:opacity-100'
-                        }`}
-                      >
-                        <TagBadgePill
-                          name={active ? `✓ ${tg.name}` : tg.name}
-                          color={tg.color}
-                          compact
-                        />
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              <div className="flex items-center gap-1.5 pt-1 border-t border-[#18181B]/8">
-                <input
-                  type="text"
-                  value={newTagName}
-                  onChange={(e) => setNewTagName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleCreateTag();
+                  onClick={() => {
+                    if (state.profiles.length > 1) {
+                      setProfileMenuOpen((prev) => !prev);
                     }
                   }}
-                  placeholder={
-                    lang === 'th'
-                      ? 'สร้างแท็กใหม่ เช่น Impulse...'
-                      : 'New tag e.g. Impulse...'
-                  }
-                  className="flex-1 rounded-xl bg-[#F7F7F6] px-3 py-1.5 text-xs text-[#18181B] focus:bg-white focus:ring-1 focus:ring-[#18181B]/20 focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={handleCreateTag}
-                  className="rounded-xl bg-[#18181B] hover:opacity-90 text-white px-3 py-1.5 text-xs cursor-pointer shrink-0"
+                  className={`inline-flex items-center gap-1 rounded-full bg-[#F7F7F6] px-2.5 py-1 text-[11px] text-[#18181B] ring-1 ring-[#18181B]/8 max-w-[150px] ${
+                    state.profiles.length > 1
+                      ? 'hover:bg-[#EFEFEE] cursor-pointer'
+                      : 'cursor-default'
+                  }`}
                 >
-                  + {lang === 'th' ? 'เพิ่ม' : 'Add'}
+                  <span className="truncate">{activeProfile.name}</span>
+                  {state.profiles.length > 1 && (
+                    <span className="text-[9px] text-[#71717A] shrink-0">▾</span>
+                  )}
                 </button>
+
+                {profileMenuOpen && state.profiles.length > 1 && (
+                  <div className="absolute right-0 mt-1.5 z-30 w-44 rounded-2xl bg-white p-1.5 ring-1 ring-[#18181B]/12 shadow-xl space-y-0.5">
+                    {state.profiles.map((prof) => (
+                      <button
+                        key={prof.id}
+                        type="button"
+                        onClick={() => {
+                          switchProfile(prof.id);
+                          setProfileMenuOpen(false);
+                        }}
+                        className={`w-full rounded-xl px-3 py-1.5 text-left text-xs truncate transition cursor-pointer ${
+                          prof.id === activeProfile.id
+                            ? 'bg-[#18181B] text-white'
+                            : 'text-[#18181B] hover:bg-[#F7F7F6]'
+                        }`}
+                      >
+                        {prof.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
-          )}
 
-          {/* แถบเลือกบัญชี + ปุ่มแท็ก */}
-          <div className="px-4 flex flex-wrap items-center justify-between gap-2">
-            {type !== 'transfer' ? (
-              <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
-                {!effectiveUnbound ? (
-                  <div className="min-w-[140px] max-w-[200px]">
-                    <DropdownSelect
-                      value={accountId}
-                      onChange={(val) => setAccountId(val)}
-                      ariaLabel={t(lang, 'accountLabel')}
-                      options={profileAccounts.map((acc) => ({
-                        value: acc.id,
-                        label: acc.name,
-                      }))}
-                    />
-                  </div>
-                ) : (
-                  <span className="rounded-xl bg-white/85 px-3 py-1.5 text-xs text-[#71717A] ring-1 ring-[#18181B]/10">
-                    {lang === 'th'
-                      ? 'ไม่ผูกบัญชีส่วนตัว'
-                      : 'Unbound account'}
-                  </span>
-                )}
+            {/* Minimal Underline Type Tabs: Expense | Income | Transfer */}
+            <div className="grid grid-cols-3 gap-2">
+              {(['expense', 'income', 'transfer'] as TransactionType[]).map(
+                (itemType) => {
+                  const active = type === itemType;
+                  return (
+                    <button
+                      key={itemType}
+                      type="button"
+                      onClick={() => {
+                        setType(itemType);
+                        setErrorMsg('');
+                      }}
+                      className={`relative py-2 text-xs transition cursor-pointer ${
+                        active
+                          ? 'text-[#18181B]'
+                          : 'text-[#71717A] hover:text-[#18181B]'
+                      }`}
+                    >
+                      <span>{t(lang, itemType)}</span>
+                      {active && (
+                        <span className="absolute bottom-0 left-1/2 -translate-x-1/2 h-[2.5px] w-10 rounded-full bg-[#18181B]" />
+                      )}
+                    </button>
+                  );
+                }
+              )}
+            </div>
+          </div>
 
-                <label className="inline-flex items-center gap-1 text-[11px] text-[#52525B] cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={doNotBindAccount}
-                    onChange={(e) => setDoNotBindAccount(e.target.checked)}
-                    className="h-3.5 w-3.5 accent-[#18181B] cursor-pointer"
-                  />
-                  <span>{lang === 'th' ? 'ไม่ผูกบัญชี' : 'Do not bind'}</span>
-                </label>
-              </div>
-            ) : (
-              <div className="text-xs text-[#71717A]">
-                {lang === 'th' ? 'โอนย้ายระหว่างบัญชี' : 'Account transfer'}
+          {/* ==================== 2. SCROLLABLE CATEGORY GRID (FULL FOCUS) ==================== */}
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-5 py-3.5 space-y-3">
+            {errorMsg && (
+              <div className="rounded-2xl bg-rose-50 px-3.5 py-2 text-xs text-[#E11D48] ring-1 ring-rose-500/20">
+                {errorMsg}
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={() => setTagsPopoverOpen((prev) => !prev)}
-              aria-label="Behavior Tags"
-              className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs ring-1 transition cursor-pointer shrink-0 ${
-                selectedTagIds.length > 0 || tagsPopoverOpen
-                  ? 'bg-[#18181B] text-white ring-[#18181B]'
-                  : 'bg-white text-[#18181B] ring-[#18181B]/12 hover:bg-[#F7F7F6]'
-              }`}
-            >
-              <span>🏷️</span>
-              {selectedTagIds.length > 0 && (
-                <span className="tabular-nums">{selectedTagIds.length}</span>
-              )}
-            </button>
-          </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-[#71717A]">
+                {type === 'transfer'
+                  ? lang === 'th'
+                    ? 'หมวดหมู่การโอน (ไม่บังคับ)'
+                    : 'Transfer Category (Optional)'
+                  : t(lang, 'selectCategoryLabel')}
+              </span>
 
-          {selectedTagIds.length > 0 && (
-            <div className="px-4 flex flex-wrap gap-1.5">
-              {selectedTagIds.map((tId) => {
-                const tgObj = profileTags.find((item: any) => item.id === tId);
-                if (!tgObj) return null;
+              <button
+                type="button"
+                onClick={() => setCategoryManagerOpen(true)}
+                className="inline-flex items-center gap-1 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] px-2.5 py-1 text-[11px] text-[#18181B] ring-1 ring-[#18181B]/8 transition cursor-pointer"
+              >
+                <span>⚙</span>
+                <span>{lang === 'th' ? 'จัดการหมวดหมู่' : 'Manage'}</span>
+              </button>
+            </div>
+
+            <div className="space-y-2.5 pb-2">
+              {categoryRows.map((rowCats, rowIdx) => {
+                const selectedInThisRow = rowCats.find(
+                  (c) => c.id === categoryId
+                );
+                const rowSubs =
+                  type !== 'transfer' && selectedInThisRow
+                    ? subCategoriesByParent[selectedInThisRow.id] || []
+                    : [];
+
                 return (
-                  <TagBadgePill
-                    key={tgObj.id}
-                    name={tgObj.name}
-                    color={tgObj.color}
-                    compact
-                    onRemove={() => toggleTag(tgObj.id)}
-                  />
+                  <div key={`cat-row-${rowIdx}`} className="space-y-2">
+                    <div className="grid grid-cols-4 gap-x-2 gap-y-3">
+                      {rowCats.map((cat) => {
+                        const isSelected = categoryId === cat.id;
+                        const label = getCategoryLabel(cat, lang);
+                        const hasSubs =
+                          type !== 'transfer' &&
+                          (subCategoriesByParent[cat.id] || []).length > 0;
+
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => {
+                              setCategoryId(cat.id);
+                              if (categoryId !== cat.id) {
+                                setSubCategoryId(undefined);
+                              }
+                            }}
+                            className="group flex flex-col items-center text-center focus:outline-none cursor-pointer"
+                          >
+                            {/* Border เฉพาะกรอบไอคอนของหมวดที่เลือก (ไม่มี Outline ล้อมชื่อ) */}
+                            <div
+                              className={`relative h-12 w-12 rounded-2xl bg-[#F7F7F6] group-hover:bg-[#EFEFEE] overflow-hidden flex items-center justify-center transition ${
+                                isSelected
+                                  ? 'border-2 border-[#18181B] bg-white shadow-2xs'
+                                  : 'border border-[#18181B]/8'
+                              }`}
+                            >
+                              {renderIconContent(cat.iconValue, label)}
+
+                              {hasSubs && (
+                                <span
+                                  aria-hidden="true"
+                                  className="absolute bottom-1 right-1 h-1.5 w-1.5 rounded-full bg-[#18181B]/45"
+                                />
+                              )}
+                            </div>
+
+                            <span
+                              className={`mt-1.5 w-full px-0.5 text-[11px] leading-tight line-clamp-2 ${
+                                isSelected
+                                  ? 'text-[#18181B]'
+                                  : 'text-[#52525B]'
+                              }`}
+                            >
+                              {label}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* แถบเลือก Sub-categories ใต้แถวทันทีเมื่อหมวดที่เลือกมีหมวดย่อย */}
+                    {selectedInThisRow && rowSubs.length > 0 && (
+                      <div className="rounded-2xl bg-[#F7F7F6] p-2.5 ring-1 ring-[#18181B]/8 flex items-start gap-2.5 overflow-x-auto">
+                        <button
+                          type="button"
+                          onClick={() => setSubCategoryId(undefined)}
+                          className="flex flex-col items-center text-center w-14 shrink-0 cursor-pointer"
+                        >
+                          <div
+                            className={`h-10 w-10 rounded-xl bg-white overflow-hidden flex items-center justify-center transition ${
+                              !subCategoryId
+                                ? 'border-2 border-[#18181B]'
+                                : 'border border-[#18181B]/10'
+                            }`}
+                          >
+                            {renderIconContent(
+                              selectedInThisRow.iconValue,
+                              getCategoryLabel(selectedInThisRow, lang),
+                              'h-5 w-5 text-base'
+                            )}
+                          </div>
+                          <span className="mt-1 w-full text-[10px] leading-tight text-[#18181B] truncate">
+                            {lang === 'th' ? 'ทั่วไป' : 'General'}
+                          </span>
+                        </button>
+
+                        {rowSubs.map((sub) => {
+                          const subSelected = subCategoryId === sub.id;
+                          const subLabel = getCategoryLabel(sub, lang);
+                          return (
+                            <button
+                              key={sub.id}
+                              type="button"
+                              onClick={() => setSubCategoryId(sub.id)}
+                              className="flex flex-col items-center text-center w-14 shrink-0 cursor-pointer"
+                            >
+                              <div
+                                className={`h-10 w-10 rounded-xl bg-white overflow-hidden flex items-center justify-center transition ${
+                                  subSelected
+                                    ? 'border-2 border-[#18181B]'
+                                    : 'border border-[#18181B]/10'
+                                }`}
+                              >
+                                {renderIconContent(
+                                  sub.iconValue || selectedInThisRow.iconValue,
+                                  subLabel,
+                                  'h-5 w-5 text-base'
+                                )}
+                              </div>
+                              <span
+                                className={`mt-1 w-full text-[10px] leading-tight line-clamp-1 ${
+                                  subSelected
+                                    ? 'text-[#18181B]'
+                                    : 'text-[#52525B]'
+                                }`}
+                              >
+                                {subLabel}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </div>
-          )}
+          </div>
 
-          {currency !== baseCurrency &&
-            Number.isFinite(numericAmount) &&
-            numericAmount > 0 && (
-              <p className="px-5 text-[11px] text-[#71717A] tabular-nums text-right">
-                ≈ {formatMoney(convertedBaseAmount, baseCurrency, locale)}
-              </p>
-            )}
+          {/* ==================== 3. FLOATING QUICK-ACTION BAR (เหนือเครื่องคิดเลข) ==================== */}
+          <div className="shrink-0 bg-white px-3.5 sm:px-4 pt-2 pb-2.5 border-t border-[#18181B]/6">
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+              {/* Account Selector Pill(s) */}
+              {type === 'transfer' ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setAccountPickerTarget('from')}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] px-3 py-1.5 text-xs text-[#18181B] ring-1 ring-[#18181B]/10 transition cursor-pointer shrink-0 max-w-[155px]"
+                  >
+                    <span className="text-[11px] text-[#71717A] shrink-0">
+                      {lang === 'th' ? 'จาก' : 'From'}
+                    </span>
+                    <span className="truncate">
+                      {selectedAccount
+                        ? selectedAccount.name
+                        : lang === 'th'
+                        ? 'เลือกบัญชี'
+                        : 'Select'}
+                    </span>
+                  </button>
 
-          <AmountCalculator
-            value={amountStr}
-            onChange={(nextVal) => setAmountStr(nextVal)}
-            currency={currency}
-            availableCurrencies={currencies}
-            onChangeCurrency={(nextCur) => setCurrency(nextCur)}
-            note={note}
-            onChangeNote={setNote}
-            date={date}
-            onOpenDatePicker={handleOpenCenteredDateModal}
-            receiptImages={receiptImages}
-            onAddReceiptFiles={handleAddReceiptFiles}
-            onRemoveReceiptImage={handleRemoveReceiptImage}
-            onInspectReceiptImage={(url) => setInspectReceiptUrl(url)}
-            onSubmitConfirm={handleSubmitConfirm}
-            lang={lang}
-          />
+                  <span className="text-xs text-[#A1A1AA] shrink-0">→</span>
+
+                  <button
+                    type="button"
+                    onClick={() => setAccountPickerTarget('to')}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] px-3 py-1.5 text-xs text-[#18181B] ring-1 ring-[#18181B]/10 transition cursor-pointer shrink-0 max-w-[155px]"
+                  >
+                    <span className="text-[11px] text-[#71717A] shrink-0">
+                      {lang === 'th' ? 'ไป' : 'To'}
+                    </span>
+                    <span className="truncate">
+                      {selectedToAccount
+                        ? selectedToAccount.name
+                        : lang === 'th'
+                        ? 'เลือกบัญชี'
+                        : 'Select'}
+                    </span>
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setAccountPickerTarget('from')}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] px-3 py-1.5 text-xs text-[#18181B] ring-1 ring-[#18181B]/10 transition cursor-pointer shrink-0 max-w-[180px]"
+                >
+                  <span className="text-xs leading-none shrink-0">💳</span>
+                  <span className="truncate">
+                    {selectedAccount
+                      ? selectedAccount.name
+                      : lang === 'th'
+                      ? 'ไม่ผูกบัญชี'
+                      : 'Unbound'}
+                  </span>
+                  <span className="text-[10px] text-[#71717A] shrink-0">▾</span>
+                </button>
+              )}
+
+              {/* Behavior Tag Picker Pill */}
+              <button
+                type="button"
+                onClick={() => setTagPickerOpen(true)}
+                aria-label={lang === 'th' ? 'เลือกแท็ก' : 'Select Tags'}
+                className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs transition cursor-pointer shrink-0 ${
+                  selectedTagIds.length > 0
+                    ? 'bg-[#18181B] text-white'
+                    : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10'
+                }`}
+              >
+                <span>#</span>
+                <span>
+                  {selectedTagIds.length > 0
+                    ? `${selectedTagIds.length}`
+                    : lang === 'th'
+                    ? 'แท็ก'
+                    : 'Tag'}
+                </span>
+              </button>
+
+              {/* FX Conversion Pill (ช่องเล็กๆ แสดงยอดแปลงเป็นเงินบาท + กดแก้ยอดตัดจริงได้) */}
+              {isForeignCurrency && (
+                <button
+                  type="button"
+                  onClick={() => setFxModalOpen(true)}
+                  title={
+                    lang === 'th'
+                      ? 'แตะเพื่อปรับเรทหรือแก้ยอดเงินที่ถูกตัดจริง'
+                      : 'Tap to adjust exchange rate or actual charged amount'
+                  }
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs tabular-nums transition cursor-pointer shrink-0 ${
+                    hasCustomFxOverride
+                      ? 'bg-[#18181B] text-white'
+                      : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/12'
+                  }`}
+                >
+                  {numericAmount > 0 ? (
+                    <span>
+                      ≈ {formatMoney(convertedBaseAmount, baseCurrency, locale)}
+                    </span>
+                  ) : (
+                    <span>
+                      1 {currency} = {Number(effectiveRateToBase.toFixed(2))}{' '}
+                      {baseCurrency}
+                    </span>
+                  )}
+                  <span className="text-[10px] opacity-75">✎</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* ==================== 4. STICKY BOTTOM CALCULATOR (ไม่แก้ไข UI เดิม) ==================== */}
+          <div className="shrink-0">
+            <AmountCalculator
+              value={amountStr}
+              onChange={handleAmountChange}
+              currency={currency}
+              availableCurrencies={currencies}
+              onChangeCurrency={handleCurrencyChange}
+              note={note}
+              onChangeNote={setNote}
+              date={date}
+              onOpenDatePicker={() => setDatePickerOpen(true)}
+              receiptImages={receiptImages}
+              onAddReceiptFiles={handleAddReceiptFiles}
+              onRemoveReceiptImage={handleRemoveReceiptImage}
+              onInspectReceiptImage={(url) => setInspectReceiptUrl(url)}
+              onSubmitConfirm={handleSubmitTransaction}
+              lang={lang}
+            />
+          </div>
         </div>
       </div>
 
-      {/* Pop-up เลือกวันที่และเวลา (Select date + Time) ตรงกลางหน้าจอตามแบบ Reference */}
-      {dateModalOpen &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            onClick={() => setDateModalOpen(false)}
-            role="dialog"
-            aria-modal="true"
-            aria-label={lang === 'th' ? 'เลือกวันที่' : 'Select date'}
-            className="fixed inset-0 z-[160] flex items-center justify-center bg-black/35 backdrop-blur-[2px] p-4"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              style={{
-                animation:
-                  'txCenterDatePop 220ms cubic-bezier(0.22, 1, 0.36, 1) both',
-              }}
-              className="w-full max-w-[340px] rounded-[28px] bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/10 shadow-[0_24px_60px_-16px_rgba(24,24,27,0.28)] space-y-5 select-none"
-            >
-              {/* หัวข้อ Select date */}
-              <div className="text-center">
-                <h3 className="text-base text-[#18181B]">
-                  {lang === 'th' ? 'เลือกวันที่' : 'Select date'}
-                </h3>
-              </div>
+      {/* Sub-Modal 1: Account Picker (with Unbound option) */}
+      <TransactionAccountPickerModal
+        open={accountPickerTarget !== null}
+        accounts={profileAccounts}
+        selectedAccountId={
+          accountPickerTarget === 'to' ? toAccountId : accountId
+        }
+        disabledAccountId={
+          type === 'transfer'
+            ? accountPickerTarget === 'to'
+              ? accountId
+              : toAccountId
+            : undefined
+        }
+        allowUnbound={type !== 'transfer'}
+        title={
+          type === 'transfer'
+            ? accountPickerTarget === 'to'
+              ? t(lang, 'toAccountLabel')
+              : t(lang, 'fromAccountLabel')
+            : t(lang, 'accountLabel')
+        }
+        lang={lang}
+        onSelect={(nextId) => {
+          if (accountPickerTarget === 'to') {
+            setToAccountId(nextId);
+          } else {
+            setAccountId(nextId);
+            const found = profileAccounts.find((a) => a.id === nextId);
+            if (found && !isForeignCurrency) {
+              setCurrency(found.currency);
+            }
+          }
+          if (errorMsg) setErrorMsg('');
+        }}
+        onClose={() => setAccountPickerTarget(null)}
+      />
 
-              {/* แถบเปลี่ยนเดือน */}
-              <div className="flex items-center justify-center gap-5">
-                <button
-                  type="button"
-                  onClick={() => handleStepCalMonth(-1)}
-                  aria-label="Previous month"
-                  className="h-7 w-7 rounded-full bg-[#18181B] hover:bg-[#27272A] text-white flex items-center justify-center text-xs transition cursor-pointer shrink-0"
-                >
-                  ‹
-                </button>
+      {/* Sub-Modal 2: Behavior Tag Picker (+ Add a tag popup) */}
+      <TransactionTagPickerModal
+        open={tagPickerOpen}
+        tags={profileTags}
+        selectedTagIds={selectedTagIds}
+        lang={lang}
+        onToggleTag={toggleTag}
+        onClearTags={() => setSelectedTagIds([])}
+        onAddTag={(name) => addTag(name)}
+        onClose={() => setTagPickerOpen(false)}
+      />
 
-                <span className="text-sm text-[#18181B] tabular-nums min-w-[140px] text-center">
-                  {calMonthTitle}
-                </span>
+      {/* Sub-Modal 3: Exchange Rate Settings (แก้ยอดตัดจริงเป็นสกุลเงินหลักโดยไม่กระทบยอดที่จ่าย) */}
+      <ExchangeRateSettingsModal
+        open={fxModalOpen}
+        amount={numericAmount}
+        currency={currency}
+        baseCurrency={baseCurrency}
+        currentRate={effectiveRateToBase}
+        defaultRate={defaultRateToBase}
+        lang={lang}
+        onApply={handleApplyFxRate}
+        onClose={() => setFxModalOpen(false)}
+      />
 
-                <button
-                  type="button"
-                  onClick={() => handleStepCalMonth(1)}
-                  aria-label="Next month"
-                  className="h-7 w-7 rounded-full bg-[#18181B] hover:bg-[#27272A] text-white flex items-center justify-center text-xs transition cursor-pointer shrink-0"
-                >
-                  ›
-                </button>
-              </div>
-
-              {/* ตารางปฏิทิน Mon - Sun */}
-              <div className="space-y-2 tabular-nums">
-                <div className="grid grid-cols-7 gap-1 text-center text-[11px] text-[#71717A]">
-                  {weekdayHeadersMonFirst.map((wd) => (
-                    <span key={wd} className="py-0.5">
-                      {wd}
-                    </span>
-                  ))}
-                </div>
-
-                <div className="grid grid-cols-7 gap-y-1.5 gap-x-1 text-center">
-                  {monthCells.map((cell, idx) => {
-                    if (!cell.day || !cell.iso) {
-                      return (
-                        <div
-                          key={`blank-${idx}`}
-                          className="h-9 w-9 mx-auto"
-                        />
-                      );
-                    }
-
-                    const isSelected = cell.iso === draftDate;
-                    const isToday = cell.iso === todayIso;
-
-                    return (
-                      <button
-                        key={cell.iso}
-                        type="button"
-                        onClick={() => setDraftDate(cell.iso!)}
-                        className={`h-9 w-9 mx-auto rounded-full text-xs flex items-center justify-center transition cursor-pointer ${
-                          isSelected
-                            ? 'ring-2 ring-[#18181B] text-[#18181B] bg-[#F7F7F6]'
-                            : isToday
-                              ? 'text-[#18181B] bg-[#F3F3F1] hover:bg-[#EAEAE7]'
-                              : 'text-[#71717A] hover:bg-[#F7F7F6] hover:text-[#18181B]'
-                        }`}
-                      >
-                        {cell.day}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* ส่วนเลือกเวลา Time (ชั่วโมง : นาที AM/PM) */}
-              <div className="pt-1 flex items-center justify-between gap-3 tabular-nums">
-                <span className="text-sm text-[#18181B] shrink-0">
-                  {lang === 'th' ? 'เวลา' : 'Time'}
-                </span>
-
-                <div className="relative flex-1 max-w-[215px]">
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 h-8 rounded-xl bg-[#F3F3F1]"
-                  />
-
-                  <div className="relative z-10 grid grid-cols-3 text-center">
-                    <div
-                      onWheel={(e) => {
-                        e.preventDefault();
-                        const delta = e.deltaY > 0 ? 1 : -1;
-                        setDraftTime((prev) => ({
-                          ...prev,
-                          hour12: stepHour12(prev.hour12, delta),
-                        }));
-                      }}
-                      className="flex flex-col items-center"
-                    >
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDraftTime((prev) => ({
-                            ...prev,
-                            hour12: prevHour12,
-                          }))
-                        }
-                        className="h-5 text-[11px] text-[#A1A1AA] hover:text-[#52525B] cursor-pointer"
-                      >
-                        {pad2(prevHour12)}
-                      </button>
-                      <span className="h-8 flex items-center justify-center text-sm text-[#18181B]">
-                        {pad2(draftTime.hour12)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDraftTime((prev) => ({
-                            ...prev,
-                            hour12: nextHour12,
-                          }))
-                        }
-                        className="h-5 text-[11px] text-[#A1A1AA] hover:text-[#52525B] cursor-pointer"
-                      >
-                        {pad2(nextHour12)}
-                      </button>
-                    </div>
-
-                    <div
-                      onWheel={(e) => {
-                        e.preventDefault();
-                        const delta = e.deltaY > 0 ? 1 : -1;
-                        setDraftTime((prev) => ({
-                          ...prev,
-                          minute: stepMinute(prev.minute, delta),
-                        }));
-                      }}
-                      className="flex flex-col items-center"
-                    >
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDraftTime((prev) => ({
-                            ...prev,
-                            minute: prevMin,
-                          }))
-                        }
-                        className="h-5 text-[11px] text-[#A1A1AA] hover:text-[#52525B] cursor-pointer"
-                      >
-                        {pad2(prevMin)}
-                      </button>
-                      <span className="h-8 flex items-center justify-center text-sm text-[#18181B]">
-                        {pad2(draftTime.minute)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDraftTime((prev) => ({
-                            ...prev,
-                            minute: nextMin,
-                          }))
-                        }
-                        className="h-5 text-[11px] text-[#A1A1AA] hover:text-[#52525B] cursor-pointer"
-                      >
-                        {pad2(nextMin)}
-                      </button>
-                    </div>
-
-                    <div
-                      onWheel={(e) => {
-                        e.preventDefault();
-                        setDraftTime((prev) => ({
-                          ...prev,
-                          period: prev.period === 'AM' ? 'PM' : 'AM',
-                        }));
-                      }}
-                      className="flex flex-col items-center"
-                    >
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDraftTime((prev) => ({
-                            ...prev,
-                            period: 'AM',
-                          }))
-                        }
-                        className={`h-5 text-[11px] cursor-pointer ${
-                          draftTime.period === 'PM'
-                            ? 'text-[#A1A1AA] hover:text-[#52525B]'
-                            : 'opacity-0 pointer-events-none'
-                        }`}
-                      >
-                        AM
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDraftTime((prev) => ({
-                            ...prev,
-                            period: prev.period === 'AM' ? 'PM' : 'AM',
-                          }))
-                        }
-                        className="h-8 flex items-center justify-center text-sm text-[#18181B] cursor-pointer"
-                      >
-                        {draftTime.period}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDraftTime((prev) => ({
-                            ...prev,
-                            period: 'PM',
-                          }))
-                        }
-                        className={`h-5 text-[11px] cursor-pointer ${
-                          draftTime.period === 'AM'
-                            ? 'text-[#A1A1AA] hover:text-[#52525B]'
-                            : 'opacity-0 pointer-events-none'
-                        }`}
-                      >
-                        PM
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* แถบล่าง: ปุ่ม ✕ ยกเลิก และ ปุ่ม ✓ ยืนยัน */}
-              <div className="flex items-center justify-between pt-1">
-                <button
-                  type="button"
-                  onClick={() => setDateModalOpen(false)}
-                  aria-label="Cancel date selection"
-                  className="h-9 w-9 rounded-full hover:bg-[#F7F7F6] text-[#18181B] text-base flex items-center justify-center transition cursor-pointer"
-                >
-                  ✕
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleConfirmCenteredDate}
-                  aria-label="Confirm date selection"
-                  className="h-9 w-9 rounded-full hover:bg-[#F7F7F6] text-[#18181B] text-base flex items-center justify-center transition cursor-pointer"
-                >
-                  ✓
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
-
-      {/* Pop-up ขยายดูรูปบิลเมื่อแตะที่รูปตัวอย่างขนาดเล็ก */}
-      {inspectReceiptUrl && (
+      {/* Sub-Modal 4: Date & Time Picker */}
+      {datePickerOpen && (
         <div
-          onClick={() => setInspectReceiptUrl(null)}
-          className="fixed inset-0 z-[165] flex items-center justify-center bg-black/75 p-4"
+          onClick={() => setDatePickerOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[170] flex items-end md:items-center justify-center bg-black/35 backdrop-blur-xs p-0 md:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative max-w-lg w-full rounded-3xl bg-white p-3 space-y-2"
+            className="w-full md:max-w-sm rounded-t-[30px] md:rounded-[30px] bg-white p-5 ring-1 ring-[#18181B]/10 shadow-2xl space-y-4"
           >
-            <img
-              src={inspectReceiptUrl}
-              alt="Receipt Full Preview"
-              className="w-full max-h-[75vh] object-contain rounded-2xl"
-            />
-            <div className="flex justify-end">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-base text-[#18181B]">
+                {lang === 'th' ? 'วันที่และเวลา' : 'Date & Time'}
+              </h3>
               <button
                 type="button"
-                onClick={() => setInspectReceiptUrl(null)}
-                className="rounded-xl gf-tactile-dark px-4 py-1.5 text-xs cursor-pointer"
+                onClick={() => setDatePickerOpen(false)}
+                className="h-8 w-8 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-xs text-[#18181B] flex items-center justify-center cursor-pointer"
               >
-                {lang === 'th' ? 'ปิดรูปภาพ' : 'Close'}
+                ✕
               </button>
             </div>
+
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <label className="text-xs text-[#71717A]">
+                  {t(lang, 'dateLabel')}
+                </label>
+                <MinimalDatePicker
+                  value={date}
+                  onChange={(nextDate) => {
+                    if (nextDate) setDate(nextDate);
+                  }}
+                  lang={lang}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs text-[#71717A]">
+                  {lang === 'th' ? 'เวลา (ไม่บังคับ)' : 'Time (Optional)'}
+                </label>
+                <input
+                  type="time"
+                  value={timeStr}
+                  onChange={(e) => setTimeStr(e.target.value)}
+                  className="w-full rounded-2xl bg-[#F7F7F6] px-3.5 py-2 text-xs text-[#18181B] ring-1 ring-[#18181B]/10 focus:bg-white focus:outline-none tabular-nums"
+                />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setDatePickerOpen(false)}
+              className="w-full rounded-2xl bg-[#18181B] hover:opacity-90 text-white py-2.5 text-xs cursor-pointer transition"
+            >
+              {lang === 'th' ? 'ตกลง' : 'Done'}
+            </button>
           </div>
         </div>
       )}
 
-      <style>{`
-        @keyframes txPopoverSlideUp {
-          0% {
-            opacity: 0;
-            transform: translate3d(0, 10px, 0) scale(0.97);
-          }
-          100% {
-            opacity: 1;
-            transform: translate3d(0, 0, 0) scale(1);
-          }
-        }
+      {/* Sub-Modal 5: Category Manager */}
+      <CategoryManagerModal
+        open={categoryManagerOpen}
+        initialSide={type === 'income' ? 'income' : 'expense'}
+        onClose={() => setCategoryManagerOpen(false)}
+      />
 
-        @keyframes txCenterDatePop {
-          0% {
-            opacity: 0;
-            transform: translate3d(0, 8px, 0) scale(0.95);
-          }
-          100% {
-            opacity: 1;
-            transform: translate3d(0, 0, 0) scale(1);
-          }
-        }
-      `}</style>
-    </div>
+      {/* Full-size Receipt Image Preview */}
+      {inspectReceiptUrl && (
+        <div
+          onClick={() => setInspectReceiptUrl(null)}
+          className="fixed inset-0 z-[185] flex items-center justify-center bg-black/75 p-4"
+        >
+          <img
+            src={inspectReceiptUrl}
+            alt="Receipt preview"
+            className="max-h-[85vh] max-w-[92vw] rounded-2xl object-contain shadow-2xl"
+          />
+        </div>
+      )}
+    </>,
+    document.body
   );
-
-  if (typeof document !== 'undefined') {
-    return createPortal(modalContent, document.body);
-  }
-
-  return modalContent;
 };
 
 export default TransactionModal;

@@ -202,9 +202,9 @@ export const MobileNav: React.FC<MobileNavProps> = ({
 
   return (
     <>
-      {/* 1. Mobile Freeze Header: ซ้ายโลโก้ silkysolace. | ขวา Avatar PNG ไดคัทลอย + ปุ่ม 3 ขีด (≡) ขวาสุด */}
+      {/* 1. Mobile Freeze Header: ซ้ายโลโก้ silkysolace. ขนาดใหญ่คมชัด | ขวา Avatar PNG ไดคัทลอย + ปุ่ม 3 ขีด (≡) */}
       <header
-        className={`fixed top-0 inset-x-0 z-40 flex md:hidden items-center justify-between px-4 h-[68px] ${
+        className={`fixed top-0 inset-x-0 z-40 flex md:hidden items-center justify-between px-4 h-[72px] ${
           isScrolled ? 'gf-mobile-header-scrolled' : 'gf-mobile-header-top'
         }`}
       >
@@ -215,12 +215,12 @@ export const MobileNav: React.FC<MobileNavProps> = ({
             onSelectTab('overview');
           }}
           aria-label="silkysolace. Home"
-          className="inline-flex items-center cursor-pointer active:scale-95 transition"
+          className="inline-flex items-center cursor-pointer active:scale-95 transition origin-left scale-[1.06]"
         >
-          <SolaceLogo size="sm" />
+          <SolaceLogo size="lg" />
         </button>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2.5 shrink-0">
           {/* Avatar PNG ไดคัทลอยไร้กรอบวงกลม (กดไปหน้า Profile ได้) */}
           <button
             type="button"
@@ -269,7 +269,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
         </div>
       </header>
 
-      {/* 2. Full-Screen Curved Menu (รวมทุกเมนูไว้ด้านขวา | ฝั่งซ้ายมี เมนูเพิ่มเติม + คำอธิบาย + เปลี่ยนภาษา + ปุ่ม Add Transaction แบบ Tactile) */}
+      {/* 2. Full-Screen Curved Menu */}
       {arcMenuOpen &&
         typeof document !== 'undefined' &&
         createPortal(
@@ -306,7 +306,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
 
             {/* Top Row: โลโก้ silkysolace. ซ้ายบน + ปุ่มปิด ✕ ขวาบน */}
             <div className="relative z-20 flex items-center justify-between px-5 pt-[max(1.1rem,env(safe-area-inset-top))]">
-              <SolaceLogo size="sm" />
+              <SolaceLogo size="lg" />
               <button
                 type="button"
                 onClick={() => setArcMenuOpen(false)}
@@ -317,7 +317,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
               </button>
             </div>
 
-            {/* Middle Area: ฝั่งซ้าย (เมนูเพิ่มเติม + คำอธิบาย + เปลี่ยนภาษา + ปุ่ม Add Transaction Tactile) | ฝั่งขวา (ล้อหมุนรวมทุกเมนู) */}
+            {/* Middle Area */}
             <div className="relative z-10 flex-1 flex items-center justify-between gap-2 px-5">
               {/* ฝั่งซ้าย */}
               <div className="max-w-[172px] space-y-4">
@@ -454,7 +454,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
               </div>
             </div>
 
-            {/* Bottom Action Pill: เปิดหน้าที่เลือกอยู่บนล้อโค้ง */}
+            {/* Bottom Action Pill */}
             <div className="relative z-20 px-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-2">
               <button
                 type="button"

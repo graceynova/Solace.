@@ -13,6 +13,7 @@ import {
 } from '../../utils/chartColors';
 import { formatMoney } from '../../utils/financeCalc';
 import { CategoryIconBadge } from '../CategoryIconBadge';
+import { ChartFullViewModal, ChartInspectItem } from '../charts/ChartFullViewModal';
 
 interface AnalyticsChartsProps {
   lang: LanguageCode;
@@ -56,6 +57,8 @@ interface AnalyticsChartsProps {
   accounts: FinanceAccount[];
   onSelectTransaction?: (tx: FinanceTransaction) => void;
 }
+
+type FullViewChartKind = 'bar' | 'trend' | 'donut' | null;
 
 const TREND_COLOR_SWATCHES = [
   '#18181B',
@@ -199,13 +202,12 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
   const [hoveredBarIdx, setHoveredBarIdx] = useState<number | null>(null);
   const [hoveredTrendIdx, setHoveredTrendIdx] = useState<number | null>(null);
   const [hoveredSliceKey, setHoveredSliceKey] = useState<string | null>(null);
+  const [fullViewChart, setFullViewChart] = useState<FullViewChartKind>(null);
 
-  // ตัวสลับดู Top 10 ระหว่าง Expenses และ Income
   const [rankingType, setRankingType] = useState<'expense' | 'income'>(
     'expense'
   );
 
-  // ระบบ Custom Color Picker สำหรับ Income vs Expense, Cumulative Net Trend และ Category Breakdown
   const [barPickerOpen, setBarPickerOpen] = useState<boolean>(false);
   const [barColors, setBarColors] = useState<{
     income: string;
@@ -292,7 +294,6 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
     return maxVal > 0 ? maxVal : 1;
   }, [monthlyBars]);
 
-  // คำนวณตำแหน่งแนวนอน (%) ของ Floating Tooltip บนกราฟ Income vs Expense
   const hoveredBarTooltipMeta = useMemo(() => {
     if (hoveredBarIdx === null || !monthlyBars[hoveredBarIdx]) return null;
     const item = monthlyBars[hoveredBarIdx];
@@ -376,7 +377,6 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
     return { width, height, coords, linePath, areaPath, zeroY, minVal, maxVal };
   }, [trendPoints, trendMode]);
 
-  // 2D Thick-Ring Rounded Donut Geometry
   const donutGeometry = useMemo(() => {
     const total = categorySlices.reduce((s, item) => s + item.amount, 0);
     const cx = 100;
@@ -445,7 +445,6 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
     );
   }, [hoveredSliceKey, donutGeometry.segments]);
 
-  // คำนวณรายการ Bill Amount Ranking TOP 10 (สลับดู Expenses / Income ได้)
   const billRankingTop10 = useMemo(() => {
     const catMap = new Map<
       string,
@@ -494,6 +493,491 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
     customByCat,
   ]);
 
+  const fullViewInspectItems = useMemo<ChartInspectItem[]>(() => {
+    if (fullViewChart === 'bar') {
+      return monthlyBars.map((b, idx) => {
+        const netVal =
+          typeof b.net === 'number' ? b.net : b.income - b.expense;
+        return {
+          id: b.yearMonth || b.month || `bar-${idx}`,
+          label: b.shortLabel || b.month || b.label,
+          valueText: formatMoney(netVal, currency, locale),
+          subText: `${lang === 'th' ? 'รับ' : 'In'} ${formatMoney(
+            b.income,
+            currency,
+            locale
+          )} · ${lang === 'th' ? 'จ่าย' : 'Out'} ${formatMoney(
+            b.expense,
+            currency,
+            locale
+          )}`,
+          color: netVal >= 0 ? barColors.income : barColors.expense,
+        };
+      });
+    }
+    if (fullViewChart === 'trend') {
+      return trendPoints.map((pt, idx) => ({
+        id: pt.date || pt.day || `pt-${idx}`,
+        label: pt.label,
+        valueText: formatMoney(pt.value, currency, locale),
+        color: trendLineColor,
+      }));
+    }
+    if (fullViewChart === 'donut') {
+      return donutGeometry.segments.map((seg) => ({
+        id: seg.key,
+        label: seg.name,
+        valueText: formatMoney(seg.amount, currency, locale),
+        subText: `${seg.sharePct}%`,
+        color: seg.color,
+      }));
+    }
+    return [];
+  }, [
+    fullViewChart,
+    monthlyBars,
+    trendPoints,
+    donutGeometry.segments,
+    currency,
+    locale,
+    lang,
+    barColors.income,
+    barColors.expense,
+    trendLineColor,
+  ]);
+
+  const renderBarStage = () => (
+    <div
+      onMouseLeave={() => setHoveredBarIdx(null)}
+      className="relative pt-4 select-none"
+    >
+      <div
+        aria-hidden="true"
+        style={{
+          left: hoveredBarTooltipMeta ? `${hoveredBarTooltipMeta.leftPct}%` : '50%',
+          opacity: hoveredBarTooltipMeta ? 1 : 0,
+          transform: hoveredBarTooltipMeta
+            ? 'translate3d(-50%, 0, 0) scale(1)'
+            : 'translate3d(-50%, 6px, 0) scale(0.96)',
+          transition:
+            'left 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1)',
+        }}
+        className="pointer-events-none absolute -top-2 z-20 min-w-[205px] rounded-2xl bg-white/92 backdrop-blur-md px-3.5 py-2.5 ring-1 ring-[#18181B]/12 shadow-[0_14px_32px_-12px_rgba(24,24,27,0.22)] tabular-nums"
+      >
+        {hoveredBarTooltipMeta && (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-3 border-b border-[#18181B]/8 pb-1">
+              <span className="text-xs text-[#18181B]">
+                {hoveredBarTooltipMeta.item.label}
+              </span>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] ${
+                  hoveredBarTooltipMeta.netVal >= 0
+                    ? 'bg-emerald-50 text-[#15803D]'
+                    : 'bg-rose-50 text-[#BE123C]'
+                }`}
+              >
+                {hoveredBarTooltipMeta.netVal >= 0 ? '+' : '-'}
+                {formatMoney(
+                  Math.abs(hoveredBarTooltipMeta.netVal),
+                  currency,
+                  locale
+                )}
+              </span>
+            </div>
+
+            <div className="space-y-1 text-[11px]">
+              <div className="flex items-center justify-between gap-4">
+                <span className="inline-flex items-center gap-1.5 text-[#71717A]">
+                  <span
+                    style={{ backgroundColor: barColors.income }}
+                    className="h-2 w-2 rounded-full"
+                  />
+                  <span>{lang === 'th' ? 'รายรับ' : 'Income'}</span>
+                </span>
+                <span style={{ color: barColors.income }}>
+                  +
+                  {formatMoney(
+                    hoveredBarTooltipMeta.item.income,
+                    currency,
+                    locale
+                  )}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-4">
+                <span className="inline-flex items-center gap-1.5 text-[#71717A]">
+                  <span
+                    style={{ backgroundColor: barColors.expense }}
+                    className="h-2 w-2 rounded-full"
+                  />
+                  <span>{lang === 'th' ? 'รายจ่าย' : 'Expense'}</span>
+                </span>
+                <span style={{ color: barColors.expense }}>
+                  -
+                  {formatMoney(
+                    hoveredBarTooltipMeta.item.expense,
+                    currency,
+                    locale
+                  )}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="h-52 flex items-end justify-between gap-1 sm:gap-2 border-b border-[#18181B]/10 pb-2 tabular-nums">
+        {monthlyBars.map((pt, idx) => {
+          const barKey = pt.yearMonth || pt.month || `bar-${idx}`;
+          const incPct = Math.max(
+            2,
+            Math.round((pt.income / maxBarValue) * 100)
+          );
+          const expPct = Math.max(
+            2,
+            Math.round((pt.expense / maxBarValue) * 100)
+          );
+          const isHovered = hoveredBarIdx === idx;
+          const isDimmed = hoveredBarIdx !== null && !isHovered;
+
+          return (
+            <div
+              key={barKey}
+              onMouseEnter={() => setHoveredBarIdx(idx)}
+              onClick={() =>
+                setHoveredBarIdx((prev) => (prev === idx ? null : idx))
+              }
+              className={`flex-1 h-full rounded-xl px-0.5 pt-2 flex flex-col justify-end items-center cursor-pointer transition-colors duration-200 ${
+                isHovered ? 'bg-[#18181B]/[0.05]' : 'bg-transparent'
+              }`}
+            >
+              <div className="w-full h-full flex items-end justify-center gap-0.5 sm:gap-1">
+                <div
+                  style={{
+                    height: `${pt.income > 0 ? incPct : 0}%`,
+                    backgroundColor: barColors.income,
+                    opacity: isDimmed ? 0.38 : 1,
+                    transform: isHovered ? 'scaleX(1.12)' : 'scaleX(1)',
+                  }}
+                  className="w-2 sm:w-2.5 rounded-t-md transition-all duration-200 ease-out"
+                />
+                <div
+                  style={{
+                    height: `${pt.expense > 0 ? expPct : 0}%`,
+                    backgroundColor: barColors.expense,
+                    opacity: isDimmed ? 0.38 : 1,
+                    transform: isHovered ? 'scaleX(1.12)' : 'scaleX(1)',
+                  }}
+                  className="w-2 sm:w-2.5 rounded-t-md transition-all duration-200 ease-out"
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="flex items-center justify-between gap-1 sm:gap-2 pt-2 text-[10px] text-[#71717A] tabular-nums">
+        {monthlyBars.map((pt, idx) => {
+          const barKey = pt.yearMonth || pt.month || `bar-lbl-${idx}`;
+          const displayShort =
+            pt.shortLabel || pt.month || pt.label.slice(0, 3);
+          return (
+            <div
+              key={barKey}
+              className={`flex-1 text-center truncate transition-colors duration-150 ${
+                hoveredBarIdx === idx ? 'text-[#18181B]' : ''
+              }`}
+            >
+              {displayShort}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  const renderTrendStage = () => (
+    <div
+      onMouseLeave={() => setHoveredTrendIdx(null)}
+      className="relative w-full overflow-visible select-none"
+    >
+      {hoveredTrendIdx !== null && trendSvg.coords[hoveredTrendIdx] && (
+        <div
+          style={{
+            left: `${trendSvg.coords[hoveredTrendIdx].xPct}%`,
+            transform: 'translate3d(-50%, 0, 0)',
+            transition: 'left 160ms cubic-bezier(0.22, 1, 0.36, 1)',
+          }}
+          className="pointer-events-none absolute -top-2 z-20 rounded-2xl bg-white/92 backdrop-blur-md ring-1 ring-[#18181B]/12 shadow-[0_12px_28px_-10px_rgba(24,24,27,0.2)] px-3 py-1.5 text-xs flex items-center gap-2.5 whitespace-nowrap tabular-nums"
+        >
+          <span
+            style={{ backgroundColor: trendLineColor }}
+            className="h-2 w-2 rounded-full shrink-0"
+          />
+          <span className="text-[#71717A]">
+            {trendSvg.coords[hoveredTrendIdx].point.label}
+          </span>
+          <span className="text-[#18181B]">
+            {formatMoney(
+              trendSvg.coords[hoveredTrendIdx].point.value,
+              currency,
+              locale
+            )}
+          </span>
+        </div>
+      )}
+
+      <div className="w-full overflow-hidden">
+        <svg
+          viewBox={`0 0 ${trendSvg.width} ${trendSvg.height}`}
+          className="w-full h-56 select-none tabular-nums"
+        >
+          <defs>
+            <linearGradient
+              id="analyticsTrendCustomFill"
+              x1="0"
+              y1="0"
+              x2="0"
+              y2="1"
+            >
+              <stop
+                offset="0%"
+                stopColor={trendLineColor}
+                stopOpacity="0.22"
+              />
+              <stop
+                offset="100%"
+                stopColor={trendLineColor}
+                stopOpacity="0.01"
+              />
+            </linearGradient>
+          </defs>
+
+          <line
+            x1={48}
+            y1={trendSvg.zeroY}
+            x2={trendSvg.width - 16}
+            y2={trendSvg.zeroY}
+            stroke="#18181B"
+            strokeOpacity="0.14"
+            strokeDasharray="4 4"
+          />
+
+          {hoveredTrendIdx !== null && trendSvg.coords[hoveredTrendIdx] && (
+            <line
+              x1={trendSvg.coords[hoveredTrendIdx].x}
+              y1={14}
+              x2={trendSvg.coords[hoveredTrendIdx].x}
+              y2={trendSvg.height - 24}
+              stroke={trendLineColor}
+              strokeOpacity="0.28"
+              strokeDasharray="3 3"
+            />
+          )}
+
+          <text
+            x={42}
+            y={24}
+            textAnchor="end"
+            className="fill-[#71717A] text-[10px]"
+          >
+            {formatCompactAxis(trendSvg.maxVal, currency)}
+          </text>
+          <text
+            x={42}
+            y={trendSvg.height - 32}
+            textAnchor="end"
+            className="fill-[#71717A] text-[10px]"
+          >
+            {formatCompactAxis(trendSvg.minVal, currency)}
+          </text>
+
+          {trendSvg.areaPath && (
+            <path
+              d={trendSvg.areaPath}
+              fill="url(#analyticsTrendCustomFill)"
+            />
+          )}
+          {trendSvg.linePath && (
+            <path
+              d={trendSvg.linePath}
+              fill="none"
+              stroke={trendLineColor}
+              strokeWidth="2.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          )}
+
+          {trendSvg.coords.map((c, idx) => {
+            const ptId = c.point.date || c.point.day || `pt-${idx}`;
+            const isHovered = hoveredTrendIdx === idx;
+            const showLabel =
+              trendSvg.coords.length <= 10 ||
+              idx === 0 ||
+              idx === trendSvg.coords.length - 1 ||
+              idx % Math.ceil(trendSvg.coords.length / 6) === 0;
+
+            return (
+              <g key={ptId}>
+                {showLabel && (
+                  <text
+                    x={c.x}
+                    y={trendSvg.height - 8}
+                    textAnchor="middle"
+                    className="fill-[#71717A] text-[10px]"
+                  >
+                    {c.point.label}
+                  </text>
+                )}
+                <circle
+                  cx={c.x}
+                  cy={c.y}
+                  r={14}
+                  fill="transparent"
+                  className="cursor-pointer"
+                  onMouseEnter={() => setHoveredTrendIdx(idx)}
+                  onClick={() =>
+                    setHoveredTrendIdx((prev) => (prev === idx ? null : idx))
+                  }
+                />
+                <circle
+                  cx={c.x}
+                  cy={c.y}
+                  r={isHovered ? 5.5 : 3.2}
+                  fill={isHovered ? trendLineColor : '#FFFFFF'}
+                  stroke={trendLineColor}
+                  strokeWidth="2.2"
+                  className="pointer-events-none transition-all duration-150"
+                />
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+    </div>
+  );
+
+  const renderDonutStage = () => (
+    <div className="flex-1 flex flex-col justify-start gap-4 min-h-0">
+      <div className="flex justify-center pt-1 shrink-0">
+        <div className="relative h-44 w-44 flex items-center justify-center tabular-nums">
+          <svg
+            viewBox="0 0 200 200"
+            className="h-full w-full overflow-visible"
+          >
+            {donutGeometry.segments.map((seg) => {
+              const isActive =
+                hoveredSliceKey === seg.key || drillCategoryId === seg.key;
+              return (
+                <g
+                  key={seg.key}
+                  onMouseEnter={() => setHoveredSliceKey(seg.key)}
+                  onMouseLeave={() => setHoveredSliceKey(null)}
+                  onClick={() => {
+                    setHoveredSliceKey(seg.key);
+                    onSelectDrillCategory(
+                      drillCategoryId === seg.key ? null : seg.key
+                    );
+                  }}
+                  style={{
+                    transform: isActive ? 'scale(1.035)' : 'scale(1)',
+                    transformOrigin: '100px 100px',
+                    transition:
+                      'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+                  }}
+                  className="cursor-pointer"
+                >
+                  <path
+                    d={seg.pathD}
+                    fill={seg.color}
+                    opacity={hoveredSliceKey && !isActive ? 0.72 : 1}
+                  />
+                  {seg.showInsidePct && (
+                    <text
+                      x={seg.labelPos.x}
+                      y={seg.labelPos.y}
+                      textAnchor="middle"
+                      dominantBaseline="central"
+                      fill={seg.insideTextColor}
+                      style={{ fontSize: '12px' }}
+                      className="pointer-events-none select-none tabular-nums"
+                    >
+                      {seg.sharePct}%
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+          </svg>
+
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-6">
+            <span className="text-[10px] text-[#71717A] truncate max-w-[92px]">
+              {activeDonutSlice
+                ? activeDonutSlice.name
+                : lang === 'th'
+                  ? 'รวมทั้งหมด'
+                  : 'Total'}
+            </span>
+            <span className="text-sm text-[#18181B] mt-0.5 truncate max-w-[100px]">
+              {formatMoney(
+                activeDonutSlice
+                  ? activeDonutSlice.amount
+                  : donutGeometry.total,
+                currency,
+                locale
+              )}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-1.5 max-h-[146px] overflow-y-auto pr-1 tabular-nums">
+        {donutGeometry.segments.map((seg) => {
+          const isDrilled = drillCategoryId === seg.key;
+          return (
+            <button
+              key={seg.key}
+              type="button"
+              onClick={() => {
+                setHoveredSliceKey(seg.key);
+                onSelectDrillCategory(isDrilled ? null : seg.key);
+              }}
+              onMouseEnter={() => setHoveredSliceKey(seg.key)}
+              onMouseLeave={() => setHoveredSliceKey(null)}
+              className={`w-full flex items-center justify-between gap-2 rounded-2xl px-3 py-2 text-xs transition cursor-pointer shrink-0 ${
+                isDrilled
+                  ? 'bg-[#18181B] text-white'
+                  : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B]'
+              }`}
+            >
+              <span className="inline-flex items-center gap-2 min-w-0 flex-1">
+                <CategoryIconBadge
+                  iconValue={seg.icon}
+                  color={seg.color}
+                  label={seg.name}
+                  size="sm"
+                />
+                <span className="truncate">{seg.name}</span>
+                <span
+                  className={`text-[11px] shrink-0 ${
+                    isDrilled ? 'text-white/75' : 'text-[#71717A]'
+                  }`}
+                >
+                  {seg.sharePct}%
+                </span>
+              </span>
+              <span className="shrink-0">
+                {formatMoney(seg.amount, currency, locale)}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+
   return (
     <div className="space-y-5">
       {/* แถวกราฟที่ 1: Grouped Bar Chart (Income vs Expense) + Smooth Trend Line Chart (Cumulative Net Trend) */}
@@ -514,12 +998,20 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setFullViewChart('bar')}
+                className="rounded-xl bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10 px-2.5 py-1 text-xs transition cursor-pointer whitespace-nowrap"
+              >
+                ⛶ Full View
+              </button>
+
               <button
                 type="button"
                 onClick={() => setBarPickerOpen((prev) => !prev)}
                 aria-label="Pick Income vs Expense colors"
-                className={`rounded-xl px-2.5 py-1 text-xs transition cursor-pointer ring-1 ${
+                className={`rounded-xl px-2.5 py-1 text-xs transition cursor-pointer ring-1 whitespace-nowrap ${
                   barPickerOpen
                     ? 'bg-[#18181B] text-white ring-[#18181B]'
                     : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-[#18181B]/10'
@@ -547,32 +1039,45 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
             </div>
           </div>
 
+          {/* Circular Color Preview Picker */}
           {barPickerOpen && (
             <div className="rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/8 p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div className="flex flex-wrap items-center gap-3">
-                <label className="inline-flex items-center gap-2 rounded-xl bg-white px-2.5 py-1.5 ring-1 ring-[#18181B]/8 cursor-pointer">
-                  <input
-                    type="color"
-                    value={barColors.income}
-                    onChange={(e) =>
-                      handleUpdateBarColor('income', e.target.value)
-                    }
-                    className="h-5 w-5 rounded border-0 bg-transparent cursor-pointer p-0"
-                  />
+              <div className="flex flex-wrap items-center gap-2.5">
+                <label className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1.5 ring-1 ring-[#18181B]/10 cursor-pointer">
+                  <span className="relative h-5 w-5 rounded-full overflow-hidden ring-1 ring-[#18181B]/20 shrink-0 shadow-2xs">
+                    <input
+                      type="color"
+                      value={barColors.income}
+                      onChange={(e) =>
+                        handleUpdateBarColor('income', e.target.value)
+                      }
+                      className="absolute inset-0 opacity-0 cursor-pointer"
+                    />
+                    <span
+                      style={{ backgroundColor: barColors.income }}
+                      className="block h-full w-full rounded-full"
+                    />
+                  </span>
                   <span className="text-[#18181B]">
                     {lang === 'th' ? 'สีรายรับ' : 'Income'}
                   </span>
                 </label>
 
-                <label className="inline-flex items-center gap-2 rounded-xl bg-white px-2.5 py-1.5 ring-1 ring-[#18181B]/8 cursor-pointer">
-                  <input
-                    type="color"
-                    value={barColors.expense}
-                    onChange={(e) =>
-                      handleUpdateBarColor('expense', e.target.value)
-                    }
-                    className="h-5 w-5 rounded border-0 bg-transparent cursor-pointer p-0"
-                  />
+                <label className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1.5 ring-1 ring-[#18181B]/10 cursor-pointer">
+                  <span className="relative h-5 w-5 rounded-full overflow-hidden ring-1 ring-[#18181B]/20 shrink-0 shadow-2xs">
+                    <input
+                      type="color"
+                      value={barColors.expense}
+                      onChange={(e) =>
+                        handleUpdateBarColor('expense', e.target.value)
+                      }
+                      className="absolute inset-0 opacity-0 cursor-pointer"
+                    />
+                    <span
+                      style={{ backgroundColor: barColors.expense }}
+                      className="block h-full w-full rounded-full"
+                    />
+                  </span>
                   <span className="text-[#18181B]">
                     {lang === 'th' ? 'สีรายจ่าย' : 'Expense'}
                   </span>
@@ -593,170 +1098,23 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
             <span className="inline-flex items-center gap-1.5">
               <span
                 style={{ backgroundColor: barColors.income }}
-                className="h-2.5 w-2.5 rounded-xs"
+                className="h-2.5 w-2.5 rounded-full"
               />
               <span>{lang === 'th' ? 'รายรับ' : 'Income'}</span>
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span
                 style={{ backgroundColor: barColors.expense }}
-                className="h-2.5 w-2.5 rounded-xs"
+                className="h-2.5 w-2.5 rounded-full"
               />
               <span>{lang === 'th' ? 'รายจ่าย' : 'Expense'}</span>
             </span>
           </div>
 
-          {/* พื้นที่กราฟความสูงคงที่ + Floating Frosted Tooltip */}
-          <div
-            onMouseLeave={() => setHoveredBarIdx(null)}
-            className="relative pt-4 select-none"
-          >
-            <div
-              aria-hidden="true"
-              style={{
-                left: hoveredBarTooltipMeta
-                  ? `${hoveredBarTooltipMeta.leftPct}%`
-                  : '50%',
-                opacity: hoveredBarTooltipMeta ? 1 : 0,
-                transform: hoveredBarTooltipMeta
-                  ? 'translate3d(-50%, 0, 0) scale(1)'
-                  : 'translate3d(-50%, 6px, 0) scale(0.96)',
-                transition:
-                  'left 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1)',
-              }}
-              className="pointer-events-none absolute -top-2 z-20 min-w-[205px] rounded-2xl bg-white/92 backdrop-blur-md px-3.5 py-2.5 ring-1 ring-[#18181B]/12 shadow-[0_14px_32px_-12px_rgba(24,24,27,0.22)] tabular-nums"
-            >
-              {hoveredBarTooltipMeta && (
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-3 border-b border-[#18181B]/8 pb-1">
-                    <span className="text-xs text-[#18181B]">
-                      {hoveredBarTooltipMeta.item.label}
-                    </span>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] ${
-                        hoveredBarTooltipMeta.netVal >= 0
-                          ? 'bg-emerald-50 text-[#15803D]'
-                          : 'bg-rose-50 text-[#BE123C]'
-                      }`}
-                    >
-                      {hoveredBarTooltipMeta.netVal >= 0 ? '+' : '-'}
-                      {formatMoney(
-                        Math.abs(hoveredBarTooltipMeta.netVal),
-                        currency,
-                        locale
-                      )}
-                    </span>
-                  </div>
-
-                  <div className="space-y-1 text-[11px]">
-                    <div className="flex items-center justify-between gap-4">
-                      <span className="inline-flex items-center gap-1.5 text-[#71717A]">
-                        <span
-                          style={{ backgroundColor: barColors.income }}
-                          className="h-2 w-2 rounded-full"
-                        />
-                        <span>{lang === 'th' ? 'รายรับ' : 'Income'}</span>
-                      </span>
-                      <span style={{ color: barColors.income }}>
-                        +
-                        {formatMoney(
-                          hoveredBarTooltipMeta.item.income,
-                          currency,
-                          locale
-                        )}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-4">
-                      <span className="inline-flex items-center gap-1.5 text-[#71717A]">
-                        <span
-                          style={{ backgroundColor: barColors.expense }}
-                          className="h-2 w-2 rounded-full"
-                        />
-                        <span>{lang === 'th' ? 'รายจ่าย' : 'Expense'}</span>
-                      </span>
-                      <span style={{ color: barColors.expense }}>
-                        -
-                        {formatMoney(
-                          hoveredBarTooltipMeta.item.expense,
-                          currency,
-                          locale
-                        )}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="h-52 flex items-end justify-between gap-1 sm:gap-2 border-b border-[#18181B]/10 pb-2 tabular-nums">
-              {monthlyBars.map((pt, idx) => {
-                const barKey = pt.yearMonth || pt.month || `bar-${idx}`;
-                const incPct = Math.max(
-                  2,
-                  Math.round((pt.income / maxBarValue) * 100)
-                );
-                const expPct = Math.max(
-                  2,
-                  Math.round((pt.expense / maxBarValue) * 100)
-                );
-                const isHovered = hoveredBarIdx === idx;
-                const isDimmed = hoveredBarIdx !== null && !isHovered;
-
-                return (
-                  <div
-                    key={barKey}
-                    onMouseEnter={() => setHoveredBarIdx(idx)}
-                    className={`flex-1 h-full rounded-xl px-0.5 pt-2 flex flex-col justify-end items-center cursor-pointer transition-colors duration-200 ${
-                      isHovered ? 'bg-[#18181B]/[0.04]' : 'bg-transparent'
-                    }`}
-                  >
-                    <div className="w-full h-full flex items-end justify-center gap-0.5 sm:gap-1">
-                      <div
-                        style={{
-                          height: `${pt.income > 0 ? incPct : 0}%`,
-                          backgroundColor: barColors.income,
-                          opacity: isDimmed ? 0.38 : 1,
-                          transform: isHovered ? 'scaleX(1.12)' : 'scaleX(1)',
-                        }}
-                        className="w-2 sm:w-2.5 rounded-t-md transition-all duration-200 ease-out"
-                      />
-                      <div
-                        style={{
-                          height: `${pt.expense > 0 ? expPct : 0}%`,
-                          backgroundColor: barColors.expense,
-                          opacity: isDimmed ? 0.38 : 1,
-                          transform: isHovered ? 'scaleX(1.12)' : 'scaleX(1)',
-                        }}
-                        className="w-2 sm:w-2.5 rounded-t-md transition-all duration-200 ease-out"
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="flex items-center justify-between gap-1 sm:gap-2 pt-2 text-[10px] text-[#71717A] tabular-nums">
-              {monthlyBars.map((pt, idx) => {
-                const barKey = pt.yearMonth || pt.month || `bar-lbl-${idx}`;
-                const displayShort =
-                  pt.shortLabel || pt.month || pt.label.slice(0, 3);
-                return (
-                  <div
-                    key={barKey}
-                    className={`flex-1 text-center truncate transition-colors duration-150 ${
-                      hoveredBarIdx === idx ? 'text-[#18181B]' : ''
-                    }`}
-                  >
-                    {displayShort}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+          {renderBarStage()}
         </section>
 
-        {/* Smooth Line / Area Trend Chart: Cumulative Net Trend + Custom Color Picker */}
+        {/* Smooth Line / Area Trend Chart: Cumulative Net Trend + Circular Color Picker */}
         <section className="md:col-span-6 rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 flex flex-col justify-between space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -771,17 +1129,25 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
               </h2>
               <p className="text-xs text-[#71717A]">
                 {lang === 'th'
-                  ? 'เลื่อนชี้กราฟเพื่อดูตัวเลขรายจุด'
-                  : 'Hover data points for exact values'}
+                  ? 'แตะหรือชี้กราฟเพื่อดูตัวเลขรายจุด'
+                  : 'Tap or hover data points for exact values'}
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setFullViewChart('trend')}
+                className="rounded-xl bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10 px-2.5 py-1 text-xs transition cursor-pointer whitespace-nowrap"
+              >
+                ⛶ Full View
+              </button>
+
               <button
                 type="button"
                 onClick={() => setTrendPickerOpen((prev) => !prev)}
                 aria-label="Pick Cumulative Net Trend color"
-                className={`rounded-xl px-2.5 py-1 text-xs transition cursor-pointer ring-1 ${
+                className={`rounded-xl px-2.5 py-1 text-xs transition cursor-pointer ring-1 whitespace-nowrap ${
                   trendPickerOpen
                     ? 'bg-[#18181B] text-white ring-[#18181B]'
                     : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-[#18181B]/10'
@@ -819,14 +1185,20 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
 
           {trendPickerOpen && (
             <div className="rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/8 p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="inline-flex items-center gap-2 rounded-xl bg-white px-2.5 py-1.5 ring-1 ring-[#18181B]/8 cursor-pointer">
-                  <input
-                    type="color"
-                    value={trendLineColor}
-                    onChange={(e) => handleUpdateTrendColor(e.target.value)}
-                    className="h-5 w-5 rounded border-0 bg-transparent cursor-pointer p-0"
-                  />
+              <div className="flex flex-wrap items-center gap-2.5">
+                <label className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1.5 ring-1 ring-[#18181B]/10 cursor-pointer">
+                  <span className="relative h-5 w-5 rounded-full overflow-hidden ring-1 ring-[#18181B]/20 shrink-0 shadow-2xs">
+                    <input
+                      type="color"
+                      value={trendLineColor}
+                      onChange={(e) => handleUpdateTrendColor(e.target.value)}
+                      className="absolute inset-0 opacity-0 cursor-pointer"
+                    />
+                    <span
+                      style={{ backgroundColor: trendLineColor }}
+                      className="block h-full w-full rounded-full"
+                    />
+                  </span>
                   <span className="text-[#18181B]">
                     {lang === 'th' ? 'สีเส้นกราฟ' : 'Line Color'}
                   </span>
@@ -860,166 +1232,11 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
             </div>
           )}
 
-          {/* พื้นที่กราฟเส้น + Floating Tooltip */}
-          <div
-            onMouseLeave={() => setHoveredTrendIdx(null)}
-            className="relative w-full overflow-visible select-none"
-          >
-            {hoveredTrendIdx !== null && trendSvg.coords[hoveredTrendIdx] && (
-              <div
-                style={{
-                  left: `${trendSvg.coords[hoveredTrendIdx].xPct}%`,
-                  transform: 'translate3d(-50%, 0, 0)',
-                  transition: 'left 160ms cubic-bezier(0.22, 1, 0.36, 1)',
-                }}
-                className="pointer-events-none absolute -top-2 z-20 rounded-2xl bg-white/92 backdrop-blur-md ring-1 ring-[#18181B]/12 shadow-[0_12px_28px_-10px_rgba(24,24,27,0.2)] px-3 py-1.5 text-xs flex items-center gap-2.5 whitespace-nowrap tabular-nums"
-              >
-                <span
-                  style={{ backgroundColor: trendLineColor }}
-                  className="h-2 w-2 rounded-full shrink-0"
-                />
-                <span className="text-[#71717A]">
-                  {trendSvg.coords[hoveredTrendIdx].point.label}
-                </span>
-                <span className="text-[#18181B]">
-                  {formatMoney(
-                    trendSvg.coords[hoveredTrendIdx].point.value,
-                    currency,
-                    locale
-                  )}
-                </span>
-              </div>
-            )}
-
-            <div className="w-full overflow-hidden">
-              <svg
-                viewBox={`0 0 ${trendSvg.width} ${trendSvg.height}`}
-                className="w-full h-56 select-none tabular-nums"
-              >
-                <defs>
-                  <linearGradient
-                    id="analyticsTrendCustomFill"
-                    x1="0"
-                    y1="0"
-                    x2="0"
-                    y2="1"
-                  >
-                    <stop
-                      offset="0%"
-                      stopColor={trendLineColor}
-                      stopOpacity="0.22"
-                    />
-                    <stop
-                      offset="100%"
-                      stopColor={trendLineColor}
-                      stopOpacity="0.01"
-                    />
-                  </linearGradient>
-                </defs>
-
-                <line
-                  x1={48}
-                  y1={trendSvg.zeroY}
-                  x2={trendSvg.width - 16}
-                  y2={trendSvg.zeroY}
-                  stroke="#18181B"
-                  strokeOpacity="0.14"
-                  strokeDasharray="4 4"
-                />
-
-                {hoveredTrendIdx !== null && trendSvg.coords[hoveredTrendIdx] && (
-                  <line
-                    x1={trendSvg.coords[hoveredTrendIdx].x}
-                    y1={14}
-                    x2={trendSvg.coords[hoveredTrendIdx].x}
-                    y2={trendSvg.height - 24}
-                    stroke={trendLineColor}
-                    strokeOpacity="0.28"
-                    strokeDasharray="3 3"
-                  />
-                )}
-
-                <text
-                  x={42}
-                  y={24}
-                  textAnchor="end"
-                  className="fill-[#71717A] text-[10px]"
-                >
-                  {formatCompactAxis(trendSvg.maxVal, currency)}
-                </text>
-                <text
-                  x={42}
-                  y={trendSvg.height - 32}
-                  textAnchor="end"
-                  className="fill-[#71717A] text-[10px]"
-                >
-                  {formatCompactAxis(trendSvg.minVal, currency)}
-                </text>
-
-                {trendSvg.areaPath && (
-                  <path
-                    d={trendSvg.areaPath}
-                    fill="url(#analyticsTrendCustomFill)"
-                  />
-                )}
-                {trendSvg.linePath && (
-                  <path
-                    d={trendSvg.linePath}
-                    fill="none"
-                    stroke={trendLineColor}
-                    strokeWidth="2.6"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                )}
-
-                {trendSvg.coords.map((c, idx) => {
-                  const isHovered = hoveredTrendIdx === idx;
-                  const showLabel =
-                    trendSvg.coords.length <= 10 ||
-                    idx === 0 ||
-                    idx === trendSvg.coords.length - 1 ||
-                    idx % Math.ceil(trendSvg.coords.length / 6) === 0;
-
-                  return (
-                    <g key={`${c.point.date || c.point.day || 'pt'}-${idx}`}>
-                      {showLabel && (
-                        <text
-                          x={c.x}
-                          y={trendSvg.height - 8}
-                          textAnchor="middle"
-                          className="fill-[#71717A] text-[10px]"
-                        >
-                          {c.point.label}
-                        </text>
-                      )}
-                      <circle
-                        cx={c.x}
-                        cy={c.y}
-                        r={12}
-                        fill="transparent"
-                        className="cursor-pointer"
-                        onMouseEnter={() => setHoveredTrendIdx(idx)}
-                      />
-                      <circle
-                        cx={c.x}
-                        cy={c.y}
-                        r={isHovered ? 5.5 : 3.2}
-                        fill={isHovered ? trendLineColor : '#FFFFFF'}
-                        stroke={trendLineColor}
-                        strokeWidth="2.2"
-                        className="pointer-events-none transition-all duration-150"
-                      />
-                    </g>
-                  );
-                })}
-              </svg>
-            </div>
-          </div>
+          {renderTrendStage()}
         </section>
       </div>
 
-      {/* แถวกราฟที่ 2: Category Breakdown & Bill Amount Ranking TOP 10 (ขนาดความสูงเท่ากันทั้งคอมและ iPad, Content ชิดบน Top Alignment) */}
+      {/* แถวกราฟที่ 2: Category Breakdown & Bill Amount Ranking TOP 10 */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-stretch">
         {/* Category Breakdown */}
         <section className="md:col-span-5 rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 flex flex-col justify-start space-y-4">
@@ -1030,12 +1247,20 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
               </h2>
               <p className="text-xs text-[#71717A]">
                 {lang === 'th'
-                  ? 'คลิกชิ้นกราฟเพื่อกรองรายการด้านขวา'
-                  : 'Click a slice to filter ranking'}
+                  ? 'แตะชิ้นกราฟเพื่อดูรายละเอียดหรือกรองรายการ'
+                  : 'Tap a slice to inspect or filter ranking'}
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setFullViewChart('donut')}
+                className="rounded-xl bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10 px-2.5 py-1 text-xs transition cursor-pointer whitespace-nowrap"
+              >
+                ⛶ Full View
+              </button>
+
               {donutGeometry.segments.length > 0 && (
                 <button
                   type="button"
@@ -1103,16 +1328,22 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                 {donutGeometry.segments.slice(0, 8).map((seg) => (
                   <label
                     key={seg.key}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-white px-2 py-1 ring-1 ring-[#18181B]/8 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 ring-1 ring-[#18181B]/10 cursor-pointer"
                   >
-                    <input
-                      type="color"
-                      value={seg.color}
-                      onChange={(e) =>
-                        handleUpdateSliceColor(seg.key, e.target.value)
-                      }
-                      className="h-4 w-4 rounded border-0 bg-transparent cursor-pointer p-0"
-                    />
+                    <span className="relative h-4 w-4 rounded-full overflow-hidden ring-1 ring-[#18181B]/20 shrink-0 shadow-2xs">
+                      <input
+                        type="color"
+                        value={seg.color}
+                        onChange={(e) =>
+                          handleUpdateSliceColor(seg.key, e.target.value)
+                        }
+                        className="absolute inset-0 opacity-0 cursor-pointer"
+                      />
+                      <span
+                        style={{ backgroundColor: seg.color }}
+                        className="block h-full w-full rounded-full"
+                      />
+                    </span>
                     <span className="truncate max-w-[90px] text-[#18181B]">
                       {seg.name}
                     </span>
@@ -1129,129 +1360,11 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                 : 'No data in this period'}
             </div>
           ) : (
-            <div className="flex-1 flex flex-col justify-start gap-4 min-h-0">
-              {/* 2D Thick-Ring Rounded Donut Pie Chart */}
-              <div className="flex justify-center pt-1 shrink-0">
-                <div className="relative h-44 w-44 flex items-center justify-center tabular-nums">
-                  <svg
-                    viewBox="0 0 200 200"
-                    className="h-full w-full overflow-visible"
-                  >
-                    {donutGeometry.segments.map((seg) => {
-                      const isActive =
-                        hoveredSliceKey === seg.key ||
-                        drillCategoryId === seg.key;
-                      return (
-                        <g
-                          key={seg.key}
-                          onMouseEnter={() => setHoveredSliceKey(seg.key)}
-                          onMouseLeave={() => setHoveredSliceKey(null)}
-                          onClick={() =>
-                            onSelectDrillCategory(
-                              drillCategoryId === seg.key ? null : seg.key
-                            )
-                          }
-                          style={{
-                            transform: isActive ? 'scale(1.035)' : 'scale(1)',
-                            transformOrigin: '100px 100px',
-                            transition:
-                              'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
-                          }}
-                          className="cursor-pointer"
-                        >
-                          <path
-                            d={seg.pathD}
-                            fill={seg.color}
-                            opacity={
-                              hoveredSliceKey && !isActive ? 0.72 : 1
-                            }
-                          />
-                          {seg.showInsidePct && (
-                            <text
-                              x={seg.labelPos.x}
-                              y={seg.labelPos.y}
-                              textAnchor="middle"
-                              dominantBaseline="central"
-                              fill={seg.insideTextColor}
-                              style={{ fontSize: '12px' }}
-                              className="pointer-events-none select-none tabular-nums"
-                            >
-                              {seg.sharePct}%
-                            </text>
-                          )}
-                        </g>
-                      );
-                    })}
-                  </svg>
-
-                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-6">
-                    <span className="text-[10px] text-[#71717A] truncate max-w-[92px]">
-                      {activeDonutSlice
-                        ? activeDonutSlice.name
-                        : lang === 'th'
-                          ? 'รวมทั้งหมด'
-                          : 'Total'}
-                    </span>
-                    <span className="text-sm text-[#18181B] mt-0.5 truncate max-w-[100px]">
-                      {formatMoney(
-                        activeDonutSlice
-                          ? activeDonutSlice.amount
-                          : donutGeometry.total,
-                        currency,
-                        locale
-                      )}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* รายการหมวดหมู่ใต้โดนัท */}
-              <div className="flex flex-col gap-1.5 max-h-[146px] overflow-y-auto pr-1 tabular-nums">
-                {donutGeometry.segments.map((seg) => {
-                  const isDrilled = drillCategoryId === seg.key;
-                  return (
-                    <button
-                      key={seg.key}
-                      type="button"
-                      onClick={() =>
-                        onSelectDrillCategory(isDrilled ? null : seg.key)
-                      }
-                      onMouseEnter={() => setHoveredSliceKey(seg.key)}
-                      onMouseLeave={() => setHoveredSliceKey(null)}
-                      className={`w-full flex items-center justify-between gap-2 rounded-2xl px-3 py-2 text-xs transition cursor-pointer shrink-0 ${
-                        isDrilled
-                          ? 'bg-[#18181B] text-white'
-                          : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B]'
-                      }`}
-                    >
-                      <span className="inline-flex items-center gap-2 min-w-0 flex-1">
-                        <CategoryIconBadge
-                          iconValue={seg.icon}
-                          color={seg.color}
-                          label={seg.name}
-                          size="sm"
-                        />
-                        <span className="truncate">{seg.name}</span>
-                        <span
-                          className={`text-[11px] shrink-0 ${
-                            isDrilled ? 'text-white/75' : 'text-[#71717A]'
-                          }`}
-                        >
-                          {seg.sharePct}%
-                        </span>
-                      </span>
-                      <span className="shrink-0">
-                        {formatMoney(seg.amount, currency, locale)}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            renderDonutStage()
           )}
         </section>
 
-        {/* Bill Amount Ranking TOP 10 (จัดวาง Content แบบ Top Alignment ชิดบนเสมอ + โชว์ 5 รายการและเลื่อนดูอันดับที่ 6–10) */}
+        {/* Bill Amount Ranking TOP 10 */}
         <section className="md:col-span-7 rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 flex flex-col justify-start space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
             <div>
@@ -1280,7 +1393,6 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                 </button>
               )}
 
-              {/* ปุ่มสลับ Expenses ⇄ Income */}
               <button
                 type="button"
                 onClick={() =>
@@ -1309,7 +1421,6 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                   : 'No income records in this period'}
             </div>
           ) : (
-            /* ความสูงพอดีเป๊ะสำหรับ 5 รายการ (5 × 66px = 330px) ชิดด้านบนเสมอ และเลื่อนดูอันดับ 6-10 ได้ */
             <div
               className={`${
                 billRankingTop10.length >= 5 ? 'h-[330px]' : 'max-h-[330px]'
@@ -1370,6 +1481,75 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
           )}
         </section>
       </div>
+
+      {/* Full View Modal for Mobile & iPad */}
+      <ChartFullViewModal
+        open={fullViewChart !== null}
+        title={
+          fullViewChart === 'bar'
+            ? lang === 'th'
+              ? 'รายรับเทียบรายจ่ายรายเดือน (Full View)'
+              : 'Income vs Expense (Full View)'
+            : fullViewChart === 'trend'
+              ? trendMode === 'cumulative_savings'
+                ? lang === 'th'
+                  ? 'แนวโน้มเงินออมสุทธิสะสม (Full View)'
+                  : 'Cumulative Net Trend (Full View)'
+                : lang === 'th'
+                  ? 'แนวโน้มรายจ่ายรายวัน (Full View)'
+                  : 'Daily Expense Trend (Full View)'
+              : lang === 'th'
+                ? 'สัดส่วนตามหมวดหมู่ (Full View)'
+                : 'Category Breakdown (Full View)'
+        }
+        lang={lang}
+        inspectItems={fullViewInspectItems}
+        selectedInspectId={
+          fullViewChart === 'bar'
+            ? hoveredBarIdx !== null && monthlyBars[hoveredBarIdx]
+              ? monthlyBars[hoveredBarIdx].yearMonth ||
+                monthlyBars[hoveredBarIdx].month ||
+                `bar-${hoveredBarIdx}`
+              : null
+            : fullViewChart === 'trend'
+              ? hoveredTrendIdx !== null && trendPoints[hoveredTrendIdx]
+                ? trendPoints[hoveredTrendIdx].date ||
+                  trendPoints[hoveredTrendIdx].day ||
+                  `pt-${hoveredTrendIdx}`
+                : null
+              : hoveredSliceKey
+        }
+        onSelectInspectId={(id) => {
+          if (fullViewChart === 'bar') {
+            if (!id) {
+              setHoveredBarIdx(null);
+            } else {
+              const found = monthlyBars.findIndex(
+                (b, i) => (b.yearMonth || b.month || `bar-${i}`) === id
+              );
+              setHoveredBarIdx(found >= 0 ? found : null);
+            }
+          } else if (fullViewChart === 'trend') {
+            if (!id) {
+              setHoveredTrendIdx(null);
+            } else {
+              const found = trendPoints.findIndex(
+                (p, i) => (p.date || p.day || `pt-${i}`) === id
+              );
+              setHoveredTrendIdx(found >= 0 ? found : null);
+            }
+          } else {
+            setHoveredSliceKey(id);
+          }
+        }}
+        onClose={() => setFullViewChart(null)}
+      >
+        <div className="rounded-3xl bg-white p-4 sm:p-6 ring-1 ring-[#18181B]/8">
+          {fullViewChart === 'bar' && renderBarStage()}
+          {fullViewChart === 'trend' && renderTrendStage()}
+          {fullViewChart === 'donut' && renderDonutStage()}
+        </div>
+      </ChartFullViewModal>
     </div>
   );
 };

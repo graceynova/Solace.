@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFinance } from '../store/financeStore';
 import { convertCurrencyAmount, formatMoney } from '../utils/financeCalc';
+import { ChartFullViewModal, ChartInspectItem } from './charts/ChartFullViewModal';
 import { DropdownSelect } from './DropdownSelect';
 
 interface AccountRevenuePie3DProps {
@@ -27,6 +28,83 @@ interface ComputedSliceGeometry extends SliceDatum {
   midAngle: number;
   explodeAngle: number;
   sliceBevelSize: number;
+}
+
+interface SavedPie3DDefaultConfig {
+  roughness: number;
+  metalness: number;
+  innerRadiusRatio: number;
+  extrudeDepth: number;
+  bevelSize: number;
+  flatShading: boolean;
+  customColorsById: Record<string, string>;
+}
+
+const PIE_3D_DEFAULT_STORAGE_KEY = 'silkysolace_pie3d_default_v1';
+
+const FACTORY_3D_DEFAULTS: SavedPie3DDefaultConfig = {
+  roughness: 0.34,
+  metalness: 0.12,
+  innerRadiusRatio: 0.48,
+  extrudeDepth: 0.52,
+  bevelSize: 0.045,
+  flatShading: false,
+  customColorsById: {},
+};
+
+function loadSavedPie3DDefault(profileId: string): SavedPie3DDefaultConfig {
+  if (typeof window === 'undefined') return FACTORY_3D_DEFAULTS;
+  try {
+    const raw = window.localStorage.getItem(
+      `${PIE_3D_DEFAULT_STORAGE_KEY}_${profileId}`
+    );
+    if (!raw) return FACTORY_3D_DEFAULTS;
+    const parsed = JSON.parse(raw) as Partial<SavedPie3DDefaultConfig>;
+    return {
+      roughness:
+        typeof parsed.roughness === 'number'
+          ? parsed.roughness
+          : FACTORY_3D_DEFAULTS.roughness,
+      metalness:
+        typeof parsed.metalness === 'number'
+          ? parsed.metalness
+          : FACTORY_3D_DEFAULTS.metalness,
+      innerRadiusRatio:
+        typeof parsed.innerRadiusRatio === 'number'
+          ? parsed.innerRadiusRatio
+          : FACTORY_3D_DEFAULTS.innerRadiusRatio,
+      extrudeDepth:
+        typeof parsed.extrudeDepth === 'number'
+          ? parsed.extrudeDepth
+          : FACTORY_3D_DEFAULTS.extrudeDepth,
+      bevelSize:
+        typeof parsed.bevelSize === 'number'
+          ? parsed.bevelSize
+          : FACTORY_3D_DEFAULTS.bevelSize,
+      flatShading: Boolean(parsed.flatShading),
+      customColorsById:
+        parsed.customColorsById && typeof parsed.customColorsById === 'object'
+          ? parsed.customColorsById
+          : {},
+    };
+  } catch {
+    return FACTORY_3D_DEFAULTS;
+  }
+}
+
+function persistPie3DDefault(
+  profileId: string,
+  cfg: SavedPie3DDefaultConfig
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      `${PIE_3D_DEFAULT_STORAGE_KEY}_${profileId}`,
+      JSON.stringify(cfg)
+    );
+  } catch {
+    // ignore storage errors
+  }
 }
 
 const DEFAULT_SLICE_PALETTE = [
@@ -118,11 +196,6 @@ function createSliceShape(
   return shape;
 }
 
-/**
- * คำนวณมุมของแต่ละชิ้น:
- * - ปกติ (ไม่ Explode): วางชิดกันแบบพอดี มีช่องไฟบางๆ และกันขอบ Bevel ของชิ้นเล็กไม่ให้ชนกัน
- * - ตอน Explode All: กระจายมุมของแต่ละชิ้นให้มีช่องว่างเล็กๆ คั่นทุกชิ้นแม้เป็นชิ้นเล็ก
- */
 function buildSeparatedSliceLayouts(
   slices: SliceDatum[],
   outerRadius: number,
@@ -145,11 +218,8 @@ function buildSeparatedSliceLayouts(
     ];
   }
 
-  // ช่องไฟบางๆ ตอนวางชิดกัน (~0.8° ต่อรอยต่อ)
   const gapAngle = Math.min(0.014, (Math.PI * 2 * 0.08) / count);
   const totalAvailableSweep = Math.max(0.5, Math.PI * 2 - gapAngle * count);
-
-  // กำหนดมุมขั้นต่ำให้ชิ้นเล็กมองเห็นขอบได้ชัดโดยไม่เสียสัดส่วนของชิ้นใหญ่
   const minDisplaySweep = Math.min(0.08, (totalAvailableSweep / count) * 0.48);
 
   const rawWeights = slices.map((s) => Math.max(0, s.amount));
@@ -193,7 +263,6 @@ function buildSeparatedSliceLayouts(
     const startAngle = cursor - sweep;
     const midAngle = (startAngle + endAngle) / 2;
 
-    // ปรับ Bevel ของชิ้นเล็กให้พอดีกับความกว้างวงในเพื่อไม่ให้ขอบนูนล้นไปทับชิ้นข้างเคียง
     const innerArcLength = effectiveInnerR * sweep;
     const maxSafeBevel = Math.max(0.006, innerArcLength * 0.22);
     const sliceBevelSize = Math.min(baseBevelSize, maxSafeBevel);
@@ -210,7 +279,6 @@ function buildSeparatedSliceLayouts(
     cursor = startAngle - gapAngle;
   }
 
-  // กระจายทิศทางพุ่งออกตอน Explode All เพื่อให้ชิ้นเล็กที่อยู่ติดกันมีช่องว่างเล็กๆ คั่นกัน
   const minAngularSpacing = 0.2;
   const explodeAngles = results.map((r) => r.midAngle);
 
@@ -262,18 +330,48 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
   const [explodeAll, setExplodeAll] = useState<boolean>(false);
   const [pauseRotation, setPauseRotation] = useState<boolean>(false);
   const [showConsole, setShowConsole] = useState<boolean>(false);
+  const [fullViewOpen, setFullViewOpen] = useState<boolean>(false);
   const [resetViewSignal, setResetViewSignal] = useState<number>(0);
+  const [savedNotice, setSavedNotice] = useState<boolean>(false);
+
+  const initialDefaultCfg = useMemo(
+    () => loadSavedPie3DDefault(activeProfile.id),
+    [activeProfile.id]
+  );
 
   // พารามิเตอร์ Material & Geometry
-  const [roughness, setRoughness] = useState<number>(0.34);
-  const [metalness, setMetalness] = useState<number>(0.12);
-  const [innerRadiusRatio, setInnerRadiusRatio] = useState<number>(0.48);
-  const [extrudeDepth, setExtrudeDepth] = useState<number>(0.52);
-  const [bevelSize, setBevelSize] = useState<number>(0.045);
-  const [flatShading, setFlatShading] = useState<boolean>(false);
+  const [roughness, setRoughness] = useState<number>(
+    initialDefaultCfg.roughness
+  );
+  const [metalness, setMetalness] = useState<number>(
+    initialDefaultCfg.metalness
+  );
+  const [innerRadiusRatio, setInnerRadiusRatio] = useState<number>(
+    initialDefaultCfg.innerRadiusRatio
+  );
+  const [extrudeDepth, setExtrudeDepth] = useState<number>(
+    initialDefaultCfg.extrudeDepth
+  );
+  const [bevelSize, setBevelSize] = useState<number>(
+    initialDefaultCfg.bevelSize
+  );
+  const [flatShading, setFlatShading] = useState<boolean>(
+    initialDefaultCfg.flatShading
+  );
   const [customColorsById, setCustomColorsById] = useState<
     Record<string, string>
-  >({});
+  >(initialDefaultCfg.customColorsById);
+
+  useEffect(() => {
+    const cfg = loadSavedPie3DDefault(activeProfile.id);
+    setRoughness(cfg.roughness);
+    setMetalness(cfg.metalness);
+    setInnerRadiusRatio(cfg.innerRadiusRatio);
+    setExtrudeDepth(cfg.extrudeDepth);
+    setBevelSize(cfg.bevelSize);
+    setFlatShading(cfg.flatShading);
+    setCustomColorsById(cfg.customColorsById);
+  }, [activeProfile.id]);
 
   const [hoveredSliceId, setHoveredSliceId] = useState<string | null>(null);
 
@@ -438,15 +536,28 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
+    // คืนระบบเงา 3D (Shadow Map)
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    const ambientLight = new THREE.AmbientLight(0xffffff, 1.35);
+    const ambientLight = new THREE.AmbientLight(0xffffff, 1.3);
     scene.add(ambientLight);
 
     const keyLight = new THREE.DirectionalLight(0xffffff, 1.45);
     keyLight.position.set(4.5, 7.5, 6.5);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.width = 1024;
+    keyLight.shadow.mapSize.height = 1024;
+    keyLight.shadow.camera.near = 1;
+    keyLight.shadow.camera.far = 25;
+    keyLight.shadow.camera.left = -4.5;
+    keyLight.shadow.camera.right = 4.5;
+    keyLight.shadow.camera.top = 4.5;
+    keyLight.shadow.camera.bottom = -4.5;
+    keyLight.shadow.bias = -0.0005;
     scene.add(keyLight);
 
     const rimLight = new THREE.DirectionalLight(0xf8fafc, 0.75);
@@ -455,6 +566,14 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
 
     const pivotGroup = new THREE.Group();
     scene.add(pivotGroup);
+
+    // แผ่นรับเงาตกกระทบใต้ชิ้นโดนัท 3D
+    const shadowPlaneGeo = new THREE.CircleGeometry(3.2, 48);
+    const shadowPlaneMat = new THREE.ShadowMaterial({ opacity: 0.18 });
+    const shadowPlane = new THREE.Mesh(shadowPlaneGeo, shadowPlaneMat);
+    shadowPlane.position.set(0, 0, -extrudeDepth / 2 - 0.18);
+    shadowPlane.receiveShadow = true;
+    pivotGroup.add(shadowPlane);
 
     const outerRadius = 1.78;
     const innerRadius = donutMode ? outerRadius * innerRadiusRatio : 0;
@@ -466,11 +585,10 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
       bevelSize
     );
 
-    const createdGeometries: THREE.BufferGeometry[] = [];
-    const createdMaterials: THREE.Material[] = [];
+    const createdGeometries: THREE.BufferGeometry[] = [shadowPlaneGeo];
+    const createdMaterials: THREE.Material[] = [shadowPlaneMat];
     const createdMeshes: THREE.Mesh[] = [];
 
-    // ระยะพุ่งออกเมื่อกด Explode All เท่านั้น ส่วนสถานะปกติจะวางชิดกัน (0)
     const explodeDistance = computedLayouts.length > 1 ? 0.34 : 0;
 
     computedLayouts.forEach((item) => {
@@ -505,6 +623,8 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
       createdMaterials.push(material);
 
       const mesh = new THREE.Mesh(geometry, material);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
 
       const baseDir = new THREE.Vector3(
         Math.cos(item.midAngle),
@@ -536,11 +656,13 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2(-99, -99);
     let isDragging = false;
+    let pointerDownMoved = false;
     let prevX = 0;
     let prevY = 0;
 
     const handlePointerDown = (e: PointerEvent) => {
       isDragging = true;
+      pointerDownMoved = false;
       prevX = e.clientX;
       prevY = e.clientY;
     };
@@ -555,6 +677,9 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
       if (isDragging) {
         const dx = e.clientX - prevX;
         const dy = e.clientY - prevY;
+        if (Math.hypot(dx, dy) > 4) {
+          pointerDownMoved = true;
+        }
         prevX = e.clientX;
         prevY = e.clientY;
         orbitStateRef.current.targetRotY += dx * 0.0085;
@@ -566,15 +691,20 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
     };
 
     const handlePointerUp = () => {
+      if (!pointerDownMoved) {
+        raycaster.setFromCamera(pointerNdc, camera);
+        const hits = raycaster.intersectObjects(createdMeshes, false);
+        if (hits.length > 0) {
+          const hitId = hits[0].object.userData.sliceId as string;
+          setHoveredSliceId((prev) => (prev === hitId ? null : hitId));
+        }
+      }
       isDragging = false;
     };
 
     const handlePointerLeave = () => {
       isDragging = false;
       pointerNdc.set(-99, -99);
-      if (hoveredIdRef.current !== null) {
-        setHoveredSliceId(null);
-      }
     };
 
     const handleWheel = (e: WheelEvent) => {
@@ -691,6 +821,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
     roughness,
     metalness,
     flatShading,
+    fullViewOpen,
   ]);
 
   const hoveredSlice = useMemo(
@@ -698,17 +829,151 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
     [slices, hoveredSliceId]
   );
 
+  const inspectItems = useMemo<ChartInspectItem[]>(
+    () =>
+      slices.map((s) => ({
+        id: s.id,
+        label: s.label,
+        valueText: formatMoney(s.amount, baseCurrency, locale),
+        subText: `${s.percent.toFixed(1)}%`,
+        color: s.color,
+      })),
+    [slices, baseCurrency, locale]
+  );
+
   const monthNames = lang === 'th' ? MONTH_LABELS_TH : MONTH_LABELS_EN;
 
-  const handleResetMaterial = () => {
-    setRoughness(0.34);
-    setMetalness(0.12);
-    setInnerRadiusRatio(0.48);
-    setExtrudeDepth(0.52);
-    setBevelSize(0.045);
-    setFlatShading(false);
-    setCustomColorsById({});
+  // Reset View คืนค่าตามค่าที่ผู้ใช้กด Save to Default ไว้
+  const handleResetViewToSavedDefault = () => {
+    const saved = loadSavedPie3DDefault(activeProfile.id);
+    setRoughness(saved.roughness);
+    setMetalness(saved.metalness);
+    setInnerRadiusRatio(saved.innerRadiusRatio);
+    setExtrudeDepth(saved.extrudeDepth);
+    setBevelSize(saved.bevelSize);
+    setFlatShading(saved.flatShading);
+    setCustomColorsById(saved.customColorsById);
+    setResetViewSignal((n) => n + 1);
   };
+
+  // บันทึกการตั้งค่าปัจจุบันเป็น Default
+  const handleSaveToDefault = () => {
+    persistPie3DDefault(activeProfile.id, {
+      roughness,
+      metalness,
+      innerRadiusRatio,
+      extrudeDepth,
+      bevelSize,
+      flatShading,
+      customColorsById,
+    });
+    setSavedNotice(true);
+    window.setTimeout(() => setSavedNotice(false), 1800);
+  };
+
+  // คืนค่าโรงงาน
+  const handleFactoryReset = () => {
+    persistPie3DDefault(activeProfile.id, FACTORY_3D_DEFAULTS);
+    setRoughness(FACTORY_3D_DEFAULTS.roughness);
+    setMetalness(FACTORY_3D_DEFAULTS.metalness);
+    setInnerRadiusRatio(FACTORY_3D_DEFAULTS.innerRadiusRatio);
+    setExtrudeDepth(FACTORY_3D_DEFAULTS.extrudeDepth);
+    setBevelSize(FACTORY_3D_DEFAULTS.bevelSize);
+    setFlatShading(FACTORY_3D_DEFAULTS.flatShading);
+    setCustomColorsById({});
+    setResetViewSignal((n) => n + 1);
+  };
+
+  const render3DCanvasStage = (heightClass: string) => (
+    <div
+      className={`relative rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/6 ${heightClass} overflow-hidden flex flex-col justify-between`}
+    >
+      {slices.length > 0 ? (
+        <>
+          <div ref={mountRef} className={`w-full ${heightClass}`} />
+
+          <div className="pointer-events-none absolute top-3 left-3 z-10">
+            {hoveredSlice ? (
+              <div className="rounded-2xl bg-white/95 backdrop-blur-xs ring-1 ring-[#18181B]/10 shadow-sm px-3.5 py-2 tabular-nums">
+                <div className="flex items-center gap-2">
+                  <span
+                    className="h-2.5 w-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: hoveredSlice.color }}
+                  />
+                  <span className="text-xs text-[#18181B]">
+                    {hoveredSlice.label}
+                  </span>
+                </div>
+                <div className="text-sm sm:text-base text-[#18181B] mt-0.5">
+                  {formatMoney(hoveredSlice.amount, baseCurrency, locale)}{' '}
+                  <span className="text-xs text-[#71717A]">
+                    ({hoveredSlice.percent.toFixed(1)}%)
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-2xl bg-white/85 backdrop-blur-xs ring-1 ring-[#18181B]/8 px-3 py-1.5 text-[11px] text-[#71717A]">
+                {lang === 'th'
+                  ? 'แตะหรือชี้ชิ้นกราฟเพื่อดูรายละเอียด'
+                  : 'Tap or hover a slice to inspect'}
+              </div>
+            )}
+          </div>
+
+          <div className="sm:absolute sm:bottom-3 sm:right-3 z-10 m-3 sm:m-0 rounded-2xl bg-white/92 backdrop-blur-xs ring-1 ring-[#18181B]/10 p-3 max-w-full sm:w-56 max-h-44 overflow-y-auto space-y-1">
+            <div className="text-[10px] uppercase tracking-wider text-[#71717A]">
+              {lang === 'th' ? 'สัดส่วนหมวดหมู่' : 'Breakdown'}
+            </div>
+            {slices.map((slice) => {
+              const isActiveHover = hoveredSliceId === slice.id;
+              return (
+                <button
+                  key={slice.id}
+                  type="button"
+                  onClick={() =>
+                    setHoveredSliceId((prev) =>
+                      prev === slice.id ? null : slice.id
+                    )
+                  }
+                  onMouseEnter={() => setHoveredSliceId(slice.id)}
+                  onMouseLeave={() => setHoveredSliceId(null)}
+                  className={`w-full flex items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-xs transition cursor-pointer tabular-nums ${
+                    isActiveHover
+                      ? 'bg-[#18181B]/8 text-[#18181B]'
+                      : 'text-[#18181B]/85 hover:bg-[#18181B]/4'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span
+                      className="h-2.5 w-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: slice.color }}
+                    />
+                    <span className="truncate">{slice.label}</span>
+                  </span>
+                  <span className="shrink-0 text-[#71717A]">
+                    {slice.percent.toFixed(1)}%
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </>
+      ) : (
+        <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-1.5">
+          <p className="text-sm text-[#18181B]">
+            {lang === 'th'
+              ? 'ยังไม่มีรายการในช่วงเวลาที่เลือก'
+              : 'No transactions found for this period'}
+          </p>
+          <p className="text-xs text-[#71717A]">
+            {lang === 'th'
+              ? 'ลองสลับช่วงเวลาหรือสลับไปดู "ทุกบัญชี" เพื่อดูสัดส่วน 3D'
+              : 'Try switching period or "All Accounts" to view the 3D chart.'}
+          </p>
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <section className="rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 space-y-5">
@@ -731,16 +996,24 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
           </div>
           <p className="text-xs text-[#71717A] mt-0.5">
             {lang === 'th'
-              ? 'ลากเพื่อหมุน 360° · เลื่อนลูกกลิ้งเพื่อซูม · ชี้ที่ชิ้นกราฟเพื่อยกดูรายละเอียด'
-              : 'Drag to rotate · Scroll to zoom · Hover any slice to lift up'}
+              ? 'ลากเพื่อหมุน 360° · แตะชิ้นกราฟเพื่อดูรายละเอียด · เปิด Full View ซูมดูได้เต็มจอ'
+              : 'Drag to rotate · Tap slice to inspect · Open Full View to zoom & pan'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setResetViewSignal((n) => n + 1)}
-            className="rounded-full gf-tactile-light px-3.5 py-1.5 text-xs cursor-pointer"
+            onClick={() => setFullViewOpen(true)}
+            className="rounded-full gf-tactile-light px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap"
+          >
+            ⛶ Full View
+          </button>
+
+          <button
+            type="button"
+            onClick={handleResetViewToSavedDefault}
+            className="rounded-full gf-tactile-light px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap"
           >
             {lang === 'th' ? 'รีเซ็ตมุมมอง' : 'Reset View'}
           </button>
@@ -748,7 +1021,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
           <button
             type="button"
             onClick={() => setPauseRotation((p) => !p)}
-            className={`rounded-full px-3.5 py-1.5 text-xs cursor-pointer ${
+            className={`rounded-full px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap ${
               pauseRotation ? 'gf-tactile-dark' : 'gf-tactile-light'
             }`}
           >
@@ -764,7 +1037,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
           <button
             type="button"
             onClick={() => setExplodeAll((e) => !e)}
-            className={`rounded-full px-3.5 py-1.5 text-xs cursor-pointer ${
+            className={`rounded-full px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap ${
               explodeAll ? 'gf-tactile-dark' : 'gf-tactile-light'
             }`}
           >
@@ -774,7 +1047,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
           <button
             type="button"
             onClick={() => setDonutMode((d) => !d)}
-            className={`rounded-full px-3.5 py-1.5 text-xs cursor-pointer ${
+            className={`rounded-full px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap ${
               donutMode ? 'gf-tactile-dark' : 'gf-tactile-light'
             }`}
           >
@@ -784,7 +1057,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
           <button
             type="button"
             onClick={() => setShowConsole((s) => !s)}
-            className={`rounded-full px-3.5 py-1.5 text-xs cursor-pointer ${
+            className={`rounded-full px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap ${
               showConsole ? 'gf-tactile-dark' : 'gf-tactile-light'
             }`}
           >
@@ -948,94 +1221,16 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         <div
-          className={`${
-            showConsole ? 'lg:col-span-8' : 'lg:col-span-12'
-          } relative rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/6 min-h-[360px] sm:min-h-[420px] overflow-hidden flex flex-col justify-between`}
+          className={
+            showConsole ? 'lg:col-span-8 min-w-0' : 'lg:col-span-12 min-w-0'
+          }
         >
-          {slices.length > 0 ? (
-            <>
-              <div ref={mountRef} className="w-full h-[360px] sm:h-[420px]" />
-
-              <div className="pointer-events-none absolute top-4 left-4 z-10">
-                {hoveredSlice ? (
-                  <div className="rounded-2xl bg-white/95 backdrop-blur-xs ring-1 ring-[#18181B]/10 shadow-sm px-3.5 py-2.5 tabular-nums">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="h-2.5 w-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: hoveredSlice.color }}
-                      />
-                      <span className="text-xs text-[#18181B]">
-                        {hoveredSlice.label}
-                      </span>
-                    </div>
-                    <div className="text-base text-[#18181B] mt-0.5">
-                      {formatMoney(hoveredSlice.amount, baseCurrency, locale)}{' '}
-                      <span className="text-xs text-[#71717A]">
-                        ({hoveredSlice.percent.toFixed(1)}%)
-                      </span>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="rounded-2xl bg-white/85 backdrop-blur-xs ring-1 ring-[#18181B]/8 px-3 py-1.5 text-xs text-[#71717A]">
-                    {lang === 'th'
-                      ? 'เลื่อนเมาส์ชี้แต่ละชิ้นเพื่อยกขึ้นดูสัดส่วน'
-                      : 'Hover any slice to lift and inspect'}
-                  </div>
-                )}
-              </div>
-
-              <div className="sm:absolute sm:bottom-4 sm:right-4 z-10 m-3 sm:m-0 rounded-2xl bg-white/92 backdrop-blur-xs ring-1 ring-[#18181B]/10 p-3.5 max-w-full sm:w-60 max-h-48 overflow-y-auto space-y-1.5">
-                <div className="text-[11px] uppercase tracking-wider text-[#71717A]">
-                  {lang === 'th' ? 'สัดส่วนหมวดหมู่ (Breakdown)' : 'Breakdown'}
-                </div>
-                {slices.map((slice) => {
-                  const isActiveHover = hoveredSliceId === slice.id;
-                  return (
-                    <button
-                      key={slice.id}
-                      type="button"
-                      onMouseEnter={() => setHoveredSliceId(slice.id)}
-                      onMouseLeave={() => setHoveredSliceId(null)}
-                      className={`w-full flex items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-xs transition cursor-pointer tabular-nums ${
-                        isActiveHover
-                          ? 'bg-[#18181B]/6 text-[#18181B]'
-                          : 'text-[#18181B]/85 hover:bg-[#18181B]/4'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2 min-w-0">
-                        <span
-                          className="h-2.5 w-2.5 rounded-full shrink-0"
-                          style={{ backgroundColor: slice.color }}
-                        />
-                        <span className="truncate">{slice.label}</span>
-                      </span>
-                      <span className="shrink-0 text-[#71717A]">
-                        {slice.percent.toFixed(1)}%
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </>
-          ) : (
-            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-1.5">
-              <p className="text-sm text-[#18181B]">
-                {lang === 'th'
-                  ? 'ยังไม่มีรายการในช่วงเวลาที่เลือก'
-                  : 'No transactions found for this period'}
-              </p>
-              <p className="text-xs text-[#71717A]">
-                {lang === 'th'
-                  ? 'ลองสลับช่วงเวลาเป็นรายไตรมาส/ทั้งปี หรือสลับไปดู "ทุกบัญชี" เพื่อดูสัดส่วน 3D'
-                  : 'Try switching to Quarter/Full Year or "All Accounts" to inspect the 3D breakdown.'}
-              </p>
-            </div>
-          )}
+          {!fullViewOpen && render3DCanvasStage('h-[360px] sm:h-[420px]')}
         </div>
 
         {showConsole && (
-          <div className="lg:col-span-4 rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/8 p-4 space-y-4 max-h-[420px] overflow-y-auto">
-            <div className="flex items-center justify-between">
+          <div className="lg:col-span-4 rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/8 p-4 space-y-4 max-h-[430px] overflow-y-auto">
+            <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm text-[#18181B]">
                 {lang === 'th'
                   ? 'Console ปรับสี & พื้นผิว 3D'
@@ -1043,10 +1238,24 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
               </h3>
               <button
                 type="button"
-                onClick={handleResetMaterial}
-                className="text-xs text-[#71717A] hover:text-[#18181B] cursor-pointer"
+                onClick={handleFactoryReset}
+                className="text-[11px] text-[#71717A] hover:text-[#18181B] cursor-pointer whitespace-nowrap"
               >
-                {lang === 'th' ? 'คืนค่าเริ่มต้น' : 'Reset'}
+                {lang === 'th' ? 'ค่าโรงงาน' : 'Factory'}
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleSaveToDefault}
+                className="flex-1 rounded-xl gf-tactile-dark py-2 px-3 text-xs text-white cursor-pointer whitespace-nowrap"
+              >
+                {savedNotice
+                  ? lang === 'th'
+                    ? '✓ บันทึก Default แล้ว'
+                    : '✓ Saved Default'
+                  : 'Save to Default'}
               </button>
             </div>
 
@@ -1174,7 +1383,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
                       <span className="text-xs text-[#18181B] truncate">
                         {slice.label}
                       </span>
-                      <label className="relative h-6 w-6 rounded-lg overflow-hidden ring-1 ring-[#18181B]/15 cursor-pointer shrink-0">
+                      <label className="relative h-6 w-6 rounded-full overflow-hidden ring-1 ring-[#18181B]/20 cursor-pointer shrink-0 shadow-2xs">
                         <input
                           type="color"
                           value={slice.color}
@@ -1188,7 +1397,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
                           className="absolute inset-0 opacity-0 cursor-pointer"
                         />
                         <span
-                          className="block h-full w-full"
+                          className="block h-full w-full rounded-full"
                           style={{ backgroundColor: slice.color }}
                         />
                       </label>
@@ -1200,6 +1409,24 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
           </div>
         )}
       </div>
+
+      {/* Full View Modal for Mobile & iPad */}
+      <ChartFullViewModal
+        open={fullViewOpen}
+        title={
+          lang === 'th'
+            ? 'สัดส่วนการใช้จ่ายและรายรับ (3D Full View)'
+            : 'Spending Breakdown (3D Full View)'
+        }
+        subtitle={formatMoney(totalAmount, baseCurrency, locale)}
+        lang={lang}
+        inspectItems={inspectItems}
+        selectedInspectId={hoveredSliceId}
+        onSelectInspectId={(id) => setHoveredSliceId(id)}
+        onClose={() => setFullViewOpen(false)}
+      >
+        {render3DCanvasStage('h-[56dvh] sm:h-[60dvh]')}
+      </ChartFullViewModal>
     </section>
   );
 };

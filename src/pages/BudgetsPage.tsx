@@ -1,11 +1,138 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import {
+  AddCategoryBudgetModal,
+  BudgetDetailModal,
+} from '../components/BudgetDetailModal';
 import { DropdownSelect } from '../components/DropdownSelect';
+import { MiniCalculatorModal } from '../components/MiniCalculatorModal';
 import { MinimalDatePicker } from '../components/MinimalDatePicker';
 import { SmoothReveal } from '../components/motion/SmoothReveal';
+import { SavingsPlanSection } from '../components/SavingsPlanSection';
+import { SmartHelperSection } from '../components/SmartHelperSection';
 import { useFinance } from '../store/financeStore';
+import { getTodayDateString } from '../store/seedData';
+import {
+  BudgetPeriodMode,
+  FinanceCategory,
+  LanguageCode,
+} from '../types/finance';
 import { formatMoney } from '../utils/financeCalc';
 import { t } from '../utils/i18n';
 import { getStaggerDelay } from '../utils/motion';
+
+type BudgetsPageTab = 'budgets' | 'savings' | 'smart_helper';
+type BudgetsPeriodChoice = 'monthly' | 'yearly';
+
+function roundMoney2(val: number): number {
+  if (!Number.isFinite(val)) return 0;
+  return Math.round(val * 100) / 100;
+}
+
+function isImageIcon(val?: string): boolean {
+  if (!val || typeof val !== 'string') return false;
+  return (
+    val.startsWith('data:image/') ||
+    val.startsWith('http://') ||
+    val.startsWith('https://') ||
+    val.startsWith('/')
+  );
+}
+
+function getCategoryDisplayName(
+  cat: FinanceCategory | undefined,
+  fallbackId: string,
+  lang: LanguageCode
+): string {
+  if (!cat) return fallbackId;
+  if (lang === 'en' && cat.nameEn && cat.nameEn.trim()) {
+    return cat.nameEn.trim();
+  }
+  return cat.name || fallbackId;
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+function toIsoDate(d: Date): string {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+function parseIsoLocal(iso: string): Date {
+  const parts = (iso || '').split('-');
+  if (parts.length !== 3) return new Date();
+  const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+  return Number.isNaN(d.getTime()) ? new Date() : d;
+}
+
+interface PeriodWindowInfo {
+  startIso: string;
+  endIso: string;
+  label: string;
+  remainingDays: number;
+}
+
+function resolvePeriodWindow(
+  mode: BudgetsPeriodChoice,
+  selectedYM: string,
+  selectedYear: string,
+  todayIso: string,
+  lang: LanguageCode
+): PeriodWindowInfo {
+  const locale = lang === 'th' ? 'th-TH' : 'en-US';
+  const todayDate = parseIsoLocal(todayIso);
+  todayDate.setHours(0, 0, 0, 0);
+
+  if (mode === 'yearly') {
+    const yr = Number(selectedYear) || todayDate.getFullYear();
+    const startDate = new Date(yr, 0, 1);
+    const endDate = new Date(yr, 11, 31);
+    const startIso = `${yr}-01-01`;
+    const endIso = `${yr}-12-31`;
+
+    let remainingDays = 0;
+    if (todayDate <= endDate) {
+      const effectiveStart = todayDate > startDate ? todayDate : startDate;
+      remainingDays =
+        Math.floor(
+          (endDate.getTime() - effectiveStart.getTime()) / (1000 * 60 * 60 * 24)
+        ) + 1;
+    }
+
+    return {
+      startIso,
+      endIso,
+      label: lang === 'th' ? `ทั้งปี ${yr}` : `Full Year ${yr}`,
+      remainingDays,
+    };
+  }
+
+  // Monthly mode
+  const [yStr, mStr] = (selectedYM || todayIso.slice(0, 7)).split('-');
+  const yr = Number(yStr) || todayDate.getFullYear();
+  const mo = (Number(mStr) || todayDate.getMonth() + 1) - 1;
+  const firstDay = new Date(yr, mo, 1);
+  const lastDay = new Date(yr, mo + 1, 0);
+
+  let remainingDays = 0;
+  if (todayDate <= lastDay) {
+    const effectiveStart = todayDate > firstDay ? todayDate : firstDay;
+    remainingDays =
+      Math.floor(
+        (lastDay.getTime() - effectiveStart.getTime()) / (1000 * 60 * 60 * 24)
+      ) + 1;
+  }
+
+  return {
+    startIso: toIsoDate(firstDay),
+    endIso: toIsoDate(lastDay),
+    label: firstDay.toLocaleDateString(locale, {
+      month: 'long',
+      year: 'numeric',
+    }),
+    remainingDays,
+  };
+}
 
 export const BudgetsPage: React.FC = () => {
   const {
@@ -14,719 +141,808 @@ export const BudgetsPage: React.FC = () => {
     selectedYearMonth,
     setSelectedYearMonth,
     setCarryOverEnabled,
-    addBudget,
+    setOverallBudget,
+    upsertBudget,
+    updateBudget,
     deleteBudget,
-    addEstimateGroup,
-    addEstimateItem,
-    deleteEstimateItem,
-    deleteEstimateGroup,
   } = useFinance();
 
   const lang = activeProfile.language;
   const locale = lang === 'th' ? 'th-TH' : 'en-US';
   const currency = activeProfile.baseCurrency;
+  const todayStr = getTodayDateString();
 
+  // Top-level Section Tab: 'budgets' | 'savings' | 'smart_helper'
+  const [activeTab, setActiveTab] = useState<BudgetsPageTab>('budgets');
+
+  // Budgets & Targets Controls (Monthly / Yearly)
   const [kind, setKind] = useState<'expense' | 'income'>('expense');
-  const [categoryId, setCategoryId] = useState<string>(
-    state.categories[0]?.id ?? ''
+  const [periodMode, setPeriodMode] = useState<BudgetsPeriodChoice>('monthly');
+  const [selectedYear, setSelectedYear] = useState<string>(
+    selectedYearMonth.slice(0, 4) || todayStr.slice(0, 4)
   );
-  const [monthlyAmountStr, setMonthlyAmountStr] = useState<string>('');
-  const [targetTotalStr, setTargetTotalStr] = useState<string>('');
-  const [newGroupTitle, setNewGroupTitle] = useState<string>('');
-  const [newGroupKind, setNewGroupKind] = useState<'income' | 'expense'>(
-    'expense'
-  );
-  const [subDrafts, setSubDrafts] = useState<
-    Record<string, { label: string; amount: string }>
-  >({});
 
-  // Refs สำหรับแสงสะท้อนบนการ์ด 3D Frosted Acrylic ของ Monthly Estimate (GPU-only ไม่กระตุก)
-  const estimateCardRef = useRef<HTMLDivElement | null>(null);
-  const estimateGlareRef = useRef<HTMLDivElement | null>(null);
-  const estimateBoundsRef = useRef<{
-    left: number;
-    top: number;
-    width: number;
-    height: number;
-  } | null>(null);
-  const estimateRafRef = useRef<number | null>(null);
+  // Modals in Budgets Tab
+  const [addBudgetModalOpen, setAddBudgetModalOpen] = useState<boolean>(false);
+  const [overallCalcOpen, setOverallCalcOpen] = useState<boolean>(false);
+  const [inspectBudgetId, setInspectBudgetId] = useState<string | null>(null);
 
-  useEffect(() => {
-    return () => {
-      if (estimateRafRef.current !== null) {
-        window.cancelAnimationFrame(estimateRafRef.current);
-      }
-    };
-  }, []);
-
-  const handleEstimateMouseEnter = () => {
-    const el = estimateCardRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    estimateBoundsRef.current = {
-      left: rect.left,
-      top: rect.top,
-      width: rect.width,
-      height: rect.height,
-    };
-    if (estimateGlareRef.current) {
-      estimateGlareRef.current.style.opacity = '0.8';
-    }
-  };
-
-  const handleEstimateMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    const glareEl = estimateGlareRef.current;
-    if (!glareEl) return;
-
-    let bounds = estimateBoundsRef.current;
-    if (!bounds && estimateCardRef.current) {
-      const rect = estimateCardRef.current.getBoundingClientRect();
-      bounds = {
-        left: rect.left,
-        top: rect.top,
-        width: rect.width,
-        height: rect.height,
-      };
-      estimateBoundsRef.current = bounds;
-    }
-    if (!bounds || bounds.width <= 0 || bounds.height <= 0) return;
-
-    const relX = e.clientX - bounds.left;
-    const relY = e.clientY - bounds.top;
-
-    if (estimateRafRef.current !== null) {
-      window.cancelAnimationFrame(estimateRafRef.current);
-    }
-
-    estimateRafRef.current = window.requestAnimationFrame(() => {
-      if (!estimateGlareRef.current) return;
-      estimateGlareRef.current.style.transform = `translate3d(${relX.toFixed(
-        1
-      )}px, ${relY.toFixed(1)}px, 0)`;
-    });
-  };
-
-  const handleEstimateMouseLeave = () => {
-    if (estimateRafRef.current !== null) {
-      window.cancelAnimationFrame(estimateRafRef.current);
-      estimateRafRef.current = null;
-    }
-    estimateBoundsRef.current = null;
-    if (estimateGlareRef.current) {
-      estimateGlareRef.current.style.opacity = '0';
-    }
-  };
-
-  const filteredCategories = useMemo(
+  const periodWindow = useMemo(
     () =>
-      state.categories.filter(
-        (c) => c.type === kind || c.type === 'both' || !c.type
+      resolvePeriodWindow(
+        periodMode,
+        selectedYearMonth,
+        selectedYear,
+        todayStr,
+        lang
       ),
-    [state.categories, kind]
+    [periodMode, selectedYearMonth, selectedYear, todayStr, lang]
   );
 
-  const activeCategoryId = useMemo(() => {
-    if (categoryId && filteredCategories.some((c) => c.id === categoryId)) {
-      return categoryId;
-    }
-    return filteredCategories[0]?.id ?? state.categories[0]?.id ?? '';
-  }, [categoryId, filteredCategories, state.categories]);
+  const periodScaleFactor = periodMode === 'yearly' ? 12 : 1;
 
-  const monthBudgets = useMemo(
+  const yearOptions = useMemo(() => {
+    const currentYr = Number(todayStr.slice(0, 4)) || 2026;
+    const set = new Set<string>([
+      String(currentYr - 1),
+      String(currentYr),
+      String(currentYr + 1),
+      selectedYear,
+    ]);
+    for (const tx of state.transactions) {
+      if (tx.profileId === activeProfile.id && tx.date.length >= 4) {
+        set.add(tx.date.slice(0, 4));
+      }
+    }
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [todayStr, selectedYear, state.transactions, activeProfile.id]);
+
+  const categoryMap = useMemo(() => {
+    const map = new Map<string, FinanceCategory>();
+    for (const cat of state.categories || []) {
+      map.set(cat.id, cat);
+    }
+    return map;
+  }, [state.categories]);
+
+  const availableCategoriesForKind = useMemo(() => {
+    return (state.categories || [])
+      .filter(
+        (c) =>
+          (c.profileId === activeProfile.id || !c.profileId) &&
+          c.inUse !== false &&
+          (c.type === kind || c.type === 'both' || !c.type)
+      )
+      .sort((a, b) => (a.sortOrder ?? 9999) - (b.sortOrder ?? 9999));
+  }, [state.categories, activeProfile.id, kind]);
+
+  const profileBudgets = useMemo(
     () =>
-      state.budgets.filter(
+      (state.budgets || []).filter(
         (b) => b.profileId === activeProfile.id && b.kind === kind
       ),
     [state.budgets, activeProfile.id, kind]
   );
 
-  const spentByCategory = useMemo(() => {
+  const periodTransactions = useMemo(() => {
+    return (state.transactions || []).filter(
+      (tx) =>
+        tx.profileId === activeProfile.id &&
+        tx.type === kind &&
+        tx.date >= periodWindow.startIso &&
+        tx.date <= periodWindow.endIso
+    );
+  }, [
+    state.transactions,
+    activeProfile.id,
+    kind,
+    periodWindow.startIso,
+    periodWindow.endIso,
+  ]);
+
+  const actualByCategory = useMemo(() => {
     const map = new Map<string, number>();
-    for (const tx of state.transactions) {
-      if (tx.profileId !== activeProfile.id) continue;
-      if (!tx.date.startsWith(`${selectedYearMonth}-`)) continue;
-      if (tx.type !== kind) continue;
+    for (const tx of periodTransactions) {
       map.set(tx.categoryId, (map.get(tx.categoryId) || 0) + tx.baseAmount);
     }
     return map;
-  }, [state.transactions, activeProfile.id, selectedYearMonth, kind]);
+  }, [periodTransactions]);
 
-  const categoryNameMap = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const c of state.categories) {
-      map.set(c.id, lang === 'en' && c.nameEn ? c.nameEn : c.name);
-    }
-    return map;
-  }, [state.categories, lang]);
-
-  const profileEstimates = useMemo(
-    () => state.estimates.filter((g) => g.profileId === activeProfile.id),
-    [state.estimates, activeProfile.id]
-  );
-
-  const totalBudgetSum = useMemo(
+  const sumCategoryMonthlyBudgets = useMemo(
     () =>
-      monthBudgets.reduce((sum, b) => sum + (Number(b.monthlyAmount) || 0), 0),
-    [monthBudgets]
-  );
-
-  const totalActualSum = useMemo(
-    () =>
-      monthBudgets.reduce(
-        (sum, b) => sum + (spentByCategory.get(b.categoryId) || 0),
+      profileBudgets.reduce(
+        (sum, b) => sum + (Number(b.monthlyAmount ?? b.monthlyLimit) || 0),
         0
       ),
-    [monthBudgets, spentByCategory]
+    [profileBudgets]
   );
 
-  const totalEstimateAmount = useMemo(
+  const overallConfig = useMemo(
     () =>
-      profileEstimates.reduce(
-        (sum, grp) =>
-          sum +
-          grp.items.reduce((acc, it) => acc + (Number(it.amount) || 0), 0),
-        0
+      (state.overallBudgets || []).find(
+        (o) => o.profileId === activeProfile.id && o.kind === kind
       ),
-    [profileEstimates]
+    [state.overallBudgets, activeProfile.id, kind]
   );
 
-  const handleSaveBudget = (e: React.FormEvent) => {
-    e.preventDefault();
-    const numericLimit = Number(monthlyAmountStr);
-    if (
-      !activeCategoryId ||
-      !Number.isFinite(numericLimit) ||
-      numericLimit <= 0
-    ) {
-      return;
-    }
-    const parsedTarget = Number(targetTotalStr);
-    addBudget({
-      categoryId: activeCategoryId,
-      kind,
-      monthlyAmount: numericLimit,
-      targetTotal:
-        Number.isFinite(parsedTarget) && parsedTarget > 0
-          ? parsedTarget
-          : undefined,
-    });
-    setMonthlyAmountStr('');
-    setTargetTotalStr('');
-  };
+  const effectiveOverallMonthly =
+    overallConfig && overallConfig.monthlyAmount > 0
+      ? overallConfig.monthlyAmount
+      : sumCategoryMonthlyBudgets;
 
-  const handleCreateGroup = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = newGroupTitle.trim();
-    if (!trimmed) return;
-    addEstimateGroup(trimmed, newGroupKind);
-    setNewGroupTitle('');
-  };
+  const scaledOverallLimit = roundMoney2(
+    effectiveOverallMonthly * periodScaleFactor
+  );
 
-  const handleAddSubItem = (groupId: string) => {
-    const draft = subDrafts[groupId] || { label: '', amount: '' };
-    const cleanLabel = draft.label.trim();
-    const amt = Number(draft.amount);
-    if (!cleanLabel || !Number.isFinite(amt) || amt <= 0) return;
-    addEstimateItem(groupId, cleanLabel, amt);
-    setSubDrafts((prev) => ({
-      ...prev,
-      [groupId]: { label: '', amount: '' },
-    }));
-  };
+  const totalActualInPeriod = useMemo(
+    () => periodTransactions.reduce((sum, tx) => sum + tx.baseAmount, 0),
+    [periodTransactions]
+  );
 
-  const pageTitle =
-    lang === 'th' ? 'งบประมาณและเป้าหมาย' : 'Budgets & Targets';
-  const totalBudgetLabel = lang === 'th' ? 'งบประมาณรวม' : 'Total Budget';
-  const totalActualLabel = lang === 'th' ? 'ใช้จ่ายจริงรวม' : 'Total Actual';
-  const budgetKindLabel = lang === 'th' ? 'งบประมาณ' : 'Budget';
-  const targetKindLabel = lang === 'th' ? 'เป้าหมาย' : 'Target';
+  const overallDiff = roundMoney2(scaledOverallLimit - totalActualInPeriod);
+  const overallExceeded = kind === 'expense' && overallDiff < 0;
+  const overallRatio =
+    scaledOverallLimit > 0 ? totalActualInPeriod / scaledOverallLimit : 0;
+  const overallPct = Math.round(overallRatio * 100);
+  const overallClamped = Math.min(1, Math.max(0, overallRatio));
 
-  // พื้นผิว 3D Frosted Acrylic Card แบบนิ่งคมชัด ไม่มี perspective เอียง
-  const frostedAcrylicEstimateStyle: React.CSSProperties = {
-    background: `
-      radial-gradient(85% 70% at 10% 12%, rgba(215, 242, 238, 0.52) 0%, transparent 58%),
-      radial-gradient(85% 70% at 90% 88%, rgba(248, 226, 230, 0.44) 0%, transparent 58%),
-      rgba(255, 255, 255, 0.84)
-    `,
-    backdropFilter: 'blur(14px) saturate(135%)',
-    WebkitBackdropFilter: 'blur(14px) saturate(135%)',
-    boxShadow: `
-      0 0 0 1px rgba(24, 24, 27, 0.06),
-      0 20px 42px -16px rgba(24, 24, 27, 0.14),
-      0 4px 0 0 rgba(255, 255, 255, 0.88),
-      inset 0 2px 1.5px rgba(255, 255, 255, 0.98),
-      inset 1.5px 0 1px rgba(255, 255, 255, 0.85),
-      inset 0 -3px 5px rgba(24, 24, 27, 0.04)
-    `,
-  };
+  const dailySafeAvg =
+    periodWindow.remainingDays > 0
+      ? roundMoney2(Math.max(0, overallDiff) / periodWindow.remainingDays)
+      : 0;
+
+  const showSmartSyncBanner =
+    Boolean(overallConfig && overallConfig.monthlyAmount > 0) &&
+    sumCategoryMonthlyBudgets > 0 &&
+    Math.abs(overallConfig!.monthlyAmount - sumCategoryMonthlyBudgets) >= 1;
+
+  const inspectedBudget = useMemo(
+    () => profileBudgets.find((b) => b.id === inspectBudgetId) || null,
+    [profileBudgets, inspectBudgetId]
+  );
+
+  const inspectedBudgetTransactions = useMemo(() => {
+    if (!inspectedBudget) return [];
+    return periodTransactions.filter(
+      (tx) => tx.categoryId === inspectedBudget.categoryId
+    );
+  }, [inspectedBudget, periodTransactions]);
+
+  const heroRingRadius = 38;
+  const heroRingCircumference = 2 * Math.PI * heroRingRadius;
+  const heroRingOffset = heroRingCircumference * (1 - overallClamped);
+  const heroRingColor = overallExceeded
+    ? '#E11D48'
+    : kind === 'income'
+    ? '#16A34A'
+    : '#18181B';
 
   return (
-    <div className="space-y-6 pb-24 lg:pb-8">
-      {/* Header */}
+    <div className="space-y-5 pb-24 lg:pb-8">
+      {/* ==================== 1. TOP PAGE HEADER & 3-MODE SWITCHER ==================== */}
       <SmoothReveal delayMs={getStaggerDelay(0)} immediate>
-        <div className="rounded-3xl bg-white p-5 sm:px-6 sm:py-5 ring-1 ring-[#18181B]/8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <p className="text-xs uppercase tracking-wider text-[#71717A]">
-              {activeProfile.name}
-            </p>
-            <h1 className="text-2xl sm:text-3xl tracking-tight text-[#18181B] mt-0.5">
-              {pageTitle}
-            </h1>
-            <p className="text-xs text-[#71717A] mt-0.5 tabular-nums">
-              {totalBudgetLabel}:{' '}
-              {formatMoney(totalBudgetSum, currency, locale)} •{' '}
-              {totalActualLabel}: {formatMoney(totalActualSum, currency, locale)}
-            </p>
+        <div className="rounded-[28px] bg-white p-4 sm:p-6 ring-1 ring-[#18181B]/8 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <h1 className="text-xl sm:text-2xl tracking-tight text-[#18181B]">
+                {lang === 'th' ? 'งบประมาณ & เป้าหมาย' : 'Budgets & Targets'}
+              </h1>
+              <p className="text-xs text-[#71717A] mt-0.5">
+                {lang === 'th'
+                  ? 'วางแผนงบรายจ่าย เป้าหมายรายรับ แผนออมเงิน และผู้ช่วยวิเคราะห์อัจฉริยะ'
+                  : 'Budgets, income targets, savings plans & smart behavior helper'}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2 self-start sm:self-auto">
+              <button
+                type="button"
+                onClick={() =>
+                  setCarryOverEnabled(!activeProfile.carryOverEnabled)
+                }
+                className={`rounded-full px-3.5 py-2 text-xs transition cursor-pointer ${
+                  activeProfile.carryOverEnabled
+                    ? 'bg-[#18181B] text-white'
+                    : 'bg-[#F7F7F6] text-[#71717A] ring-1 ring-[#18181B]/10 hover:text-[#18181B]'
+                }`}
+              >
+                {t(lang, 'carryOver')}:{' '}
+                {activeProfile.carryOverEnabled ? 'ON' : 'OFF'}
+              </button>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="w-36">
-              <MinimalDatePicker
-                value={selectedYearMonth}
-                onChange={(nextYM) => {
-                  if (nextYM) setSelectedYearMonth(nextYM);
-                }}
-                mode="month"
-                lang={lang}
-                align="right"
-                ariaLabel="Select month"
-                buttonClassName="bg-[#F7F7F6]"
-              />
-            </div>
+          {/* 3-Tab Segmented Switcher: Budgets | Savings Plan | Smart Helper */}
+          <div className="grid grid-cols-3 gap-1 rounded-2xl bg-[#F3F3F1] p-1 ring-1 ring-[#18181B]/6">
+            <button
+              type="button"
+              onClick={() => setActiveTab('budgets')}
+              className={`rounded-xl py-2 px-2 text-xs transition cursor-pointer truncate ${
+                activeTab === 'budgets'
+                  ? 'bg-white text-[#18181B] shadow-xs ring-1 ring-[#18181B]/8'
+                  : 'text-[#71717A] hover:text-[#18181B]'
+              }`}
+            >
+              {lang === 'th' ? 'งบ & เป้าหมาย' : 'Budgets'}
+            </button>
 
             <button
               type="button"
-              onClick={() =>
-                setCarryOverEnabled(!activeProfile.carryOverEnabled)
-              }
-              className={`rounded-2xl px-3.5 py-2 text-xs cursor-pointer ${
-                activeProfile.carryOverEnabled
-                  ? 'gf-tactile-dark'
-                  : 'gf-tactile-light'
+              onClick={() => setActiveTab('savings')}
+              className={`rounded-xl py-2 px-2 text-xs transition cursor-pointer truncate ${
+                activeTab === 'savings'
+                  ? 'bg-white text-[#18181B] shadow-xs ring-1 ring-[#18181B]/8'
+                  : 'text-[#71717A] hover:text-[#18181B]'
               }`}
             >
-              {t(lang, 'carryOver')}:{' '}
-              {activeProfile.carryOverEnabled ? 'ON' : 'OFF'}
+              {lang === 'th' ? 'แผนออมเงิน' : 'Savings Plan'}
             </button>
-          </div>
-        </div>
-      </SmoothReveal>
-
-      {/* Set Budget or Target Form */}
-      <SmoothReveal delayMs={getStaggerDelay(1)} immediate>
-        <section className="rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-lg text-[#18181B]">
-              {lang === 'th'
-                ? 'กำหนดงบประมาณ (Expense) หรือเป้าหมาย (Income)'
-                : 'Set Budget or Target'}
-            </h2>
-
-            <div className="inline-flex rounded-2xl bg-[#F7F7F6] p-1">
-              {(['expense', 'income'] as const).map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => setKind(k)}
-                  className={`rounded-xl px-3.5 py-1.5 text-xs transition cursor-pointer ${
-                    kind === k
-                      ? 'bg-[#18181B] text-white'
-                      : 'text-[#71717A] hover:text-[#18181B]'
-                  }`}
-                >
-                  {k === 'expense' ? budgetKindLabel : targetKindLabel}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <form
-            onSubmit={handleSaveBudget}
-            className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center"
-          >
-            <div className="sm:col-span-4">
-              <DropdownSelect
-                value={activeCategoryId}
-                onChange={(val) => setCategoryId(val)}
-                ariaLabel="Category"
-                options={filteredCategories.map((c) => ({
-                  value: c.id,
-                  label: lang === 'en' && c.nameEn ? c.nameEn : c.name,
-                }))}
-              />
-            </div>
-
-            <input
-              type="number"
-              step="any"
-              min="0"
-              required
-              value={monthlyAmountStr}
-              onChange={(e) => setMonthlyAmountStr(e.target.value)}
-              placeholder={
-                lang === 'th' ? 'วงเงิน / เป้าหมายต่อเดือน' : 'Monthly amount'
-              }
-              className="sm:col-span-3 rounded-2xl bg-[#F7F7F6] px-4 py-2.5 text-sm text-[#18181B] tabular-nums ring-1 ring-[#18181B]/10 focus:bg-white focus:outline-none"
-            />
-
-            <input
-              type="number"
-              step="any"
-              min="0"
-              value={targetTotalStr}
-              onChange={(e) => setTargetTotalStr(e.target.value)}
-              placeholder={
-                lang === 'th' ? 'ยอดรวมเป้าหมาย (ถ้ามี)' : 'Target total (opt)'
-              }
-              className="sm:col-span-3 rounded-2xl bg-[#F7F7F6] px-4 py-2.5 text-sm text-[#18181B] tabular-nums ring-1 ring-[#18181B]/10 focus:bg-white focus:outline-none"
-            />
 
             <button
-              type="submit"
-              className="sm:col-span-2 rounded-2xl gf-tactile-dark px-4 py-2.5 text-xs cursor-pointer"
+              type="button"
+              onClick={() => setActiveTab('smart_helper')}
+              className={`rounded-xl py-2 px-2 text-xs transition cursor-pointer truncate ${
+                activeTab === 'smart_helper'
+                  ? 'bg-white text-[#18181B] shadow-xs ring-1 ring-[#18181B]/8'
+                  : 'text-[#71717A] hover:text-[#18181B]'
+              }`}
             >
-              {lang === 'th' ? 'บันทึก' : 'Save'}
+              {lang === 'th' ? '✦ Smart Helper' : '✦ Smart Helper'}
             </button>
-          </form>
-        </section>
-      </SmoothReveal>
-
-      {/* Active Budget / Target Cards */}
-      <SmoothReveal delayMs={getStaggerDelay(2)}>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 tabular-nums">
-          {monthBudgets.map((b) => {
-            const actual = spentByCategory.get(b.categoryId) || 0;
-            const limit = Number(b.monthlyAmount) || 0;
-            const pct =
-              limit > 0 ? Math.min(100, Math.round((actual / limit) * 100)) : 0;
-            const remaining = limit - actual;
-
-            return (
-              <div
-                key={b.id}
-                className="rounded-3xl bg-white p-5 ring-1 ring-[#18181B]/8 space-y-3"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <p className="text-sm text-[#18181B]">
-                      {categoryNameMap.get(b.categoryId) || b.categoryId}
-                    </p>
-                    <p className="text-xs text-[#71717A]">
-                      {b.kind === 'income' ? targetKindLabel : budgetKindLabel}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => deleteBudget(b.id)}
-                    className="text-xs text-[#71717A] hover:text-[#E11D48] cursor-pointer"
-                  >
-                    ✕
-                  </button>
-                </div>
-
-                <div className="flex items-baseline justify-between text-xs">
-                  <span className="text-[#18181B]">
-                    {formatMoney(actual, currency, locale)} /{' '}
-                    {formatMoney(limit, currency, locale)}
-                  </span>
-                  <span className="text-[#71717A]">{pct}%</span>
-                </div>
-
-                <div className="h-2 w-full rounded-full bg-[#F7F7F6] overflow-hidden">
-                  <div
-                    className={`h-full rounded-full ${
-                      b.kind === 'expense' && remaining < 0
-                        ? 'bg-[#E11D48]'
-                        : 'bg-[#18181B]'
-                    }`}
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
-
-                <p className="text-xs text-[#71717A]">
-                  {b.kind === 'expense'
-                    ? remaining >= 0
-                      ? `${
-                          lang === 'th' ? 'เหลืองบอีก' : 'Remaining'
-                        }: ${formatMoney(remaining, currency, locale)}`
-                      : `${
-                          lang === 'th' ? 'เกินงบ' : 'Over budget'
-                        }: ${formatMoney(Math.abs(remaining), currency, locale)}`
-                    : `${
-                        lang === 'th' ? 'อีกเท่าไหร่ถึงเป้า' : 'To target'
-                      }: ${formatMoney(Math.max(0, remaining), currency, locale)}`}
-                </p>
-              </div>
-            );
-          })}
+          </div>
         </div>
       </SmoothReveal>
 
-      {/* Monthly Estimate: 3D Frosted Acrylic Card (No Mascot, No Perspective) */}
-      <SmoothReveal delayMs={getStaggerDelay(3)}>
-        <section
-          ref={estimateCardRef}
-          onMouseEnter={handleEstimateMouseEnter}
-          onMouseMove={handleEstimateMouseMove}
-          onMouseLeave={handleEstimateMouseLeave}
-          style={frostedAcrylicEstimateStyle}
-          className="relative w-full rounded-[32px] border border-white/95 p-5 sm:p-7 space-y-5"
-        >
-          {/* ชั้นแสงสะท้อนนุ่มๆ ผ่าน GPU translate3d */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 overflow-hidden rounded-[32px]"
-          >
-            <div
-              ref={estimateGlareRef}
-              style={{
-                position: 'absolute',
-                left: '-200px',
-                top: '-200px',
-                width: '400px',
-                height: '400px',
-                borderRadius: '9999px',
-                background:
-                  'radial-gradient(circle, rgba(255,255,255,0.62) 0%, rgba(255,255,255,0.16) 45%, transparent 72%)',
-                opacity: 0,
-                transition: 'opacity 220ms ease',
-                willChange: 'transform, opacity',
-              }}
-            />
-          </div>
+      {/* ==================== TAB 1: BUDGETS & TARGETS ==================== */}
+      {activeTab === 'budgets' && (
+        <>
+          {/* Filter Bar: Expense / Income + Monthly / Yearly + Date Picker */}
+          <SmoothReveal delayMs={getStaggerDelay(1)} immediate>
+            <div className="rounded-[26px] bg-white p-3.5 sm:px-5 sm:py-4 ring-1 ring-[#18181B]/8 flex flex-col md:flex-row md:items-center justify-between gap-3">
+              {/* Left: Expense Budget vs Income Target */}
+              <div className="inline-flex rounded-2xl bg-[#F7F7F6] p-1 self-start">
+                {(['expense', 'income'] as const).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setKind(k)}
+                    className={`rounded-xl px-4 py-1.5 text-xs transition cursor-pointer ${
+                      kind === k
+                        ? 'bg-[#18181B] text-white shadow-2xs'
+                        : 'text-[#71717A] hover:text-[#18181B]'
+                    }`}
+                  >
+                    {k === 'expense'
+                      ? lang === 'th'
+                        ? 'งบรายจ่าย'
+                        : 'Budget'
+                      : lang === 'th'
+                      ? 'เป้ารายรับ'
+                      : 'Target'}
+                  </button>
+                ))}
+              </div>
 
-          <div className="relative z-10 space-y-5">
-            {/* Header ของการ์ด Monthly Estimate */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#18181B]/8">
-              <div className="space-y-0.5">
-                <span className="text-[11px] uppercase tracking-wider text-[#71717A]">
-                  {lang === 'th' ? 'วางแผนรายเดือน' : 'MONTHLY PLANNER'}
-                </span>
-                <div className="flex flex-wrap items-baseline gap-3">
-                  <h2 className="text-xl sm:text-2xl tracking-tight text-[#18181B]">
-                    {lang === 'th' ? 'ประมาณการรายเดือน' : 'Monthly Estimate'}
-                  </h2>
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/85 px-3 py-0.5 text-xs text-[#18181B] ring-1 ring-[#18181B]/8 shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] tabular-nums">
-                    <span className="h-2 w-2 rounded-full bg-[#22C55E]" />
-                    <span>
-                      {lang === 'th' ? 'ยอดรวม' : 'Total'}{' '}
-                      {formatMoney(totalEstimateAmount, currency, locale)}
-                    </span>
-                  </span>
+              {/* Right: Period Mode (Monthly / Yearly) + Period Selector */}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-2xl bg-[#F7F7F6] p-1">
+                  {(
+                    [
+                      {
+                        id: 'monthly',
+                        label: lang === 'th' ? 'รายเดือน' : 'Monthly',
+                      },
+                      {
+                        id: 'yearly',
+                        label: lang === 'th' ? 'รายปี' : 'Yearly',
+                      },
+                    ] as Array<{ id: BudgetsPeriodChoice; label: string }>
+                  ).map((pm) => (
+                    <button
+                      key={pm.id}
+                      type="button"
+                      onClick={() => setPeriodMode(pm.id)}
+                      className={`rounded-xl px-3.5 py-1.5 text-xs transition cursor-pointer ${
+                        periodMode === pm.id
+                          ? 'bg-white text-[#18181B] shadow-2xs ring-1 ring-[#18181B]/8'
+                          : 'text-[#71717A] hover:text-[#18181B]'
+                      }`}
+                    >
+                      {pm.label}
+                    </button>
+                  ))}
+                </div>
+
+                {periodMode === 'monthly' ? (
+                  <div className="w-36">
+                    <MinimalDatePicker
+                      mode="month"
+                      value={selectedYearMonth}
+                      onChange={(ym) => {
+                        if (ym) setSelectedYearMonth(ym);
+                      }}
+                      lang={lang}
+                    />
+                  </div>
+                ) : (
+                  <div className="w-28">
+                    <DropdownSelect
+                      value={selectedYear}
+                      onChange={(yr) => setSelectedYear(yr)}
+                      ariaLabel="Year"
+                      options={yearOptions.map((y) => ({ value: y, label: y }))}
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+          </SmoothReveal>
+
+          {/* Hero Overall Budget Summary Frosted Card */}
+          <SmoothReveal delayMs={getStaggerDelay(2)} immediate>
+            <section className="gf-frosted rounded-[28px] p-5 sm:p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+                {/* Left: Overall Ring + Main Figures */}
+                <div className="flex items-center gap-4 sm:gap-5">
+                  <div className="relative h-24 w-24 shrink-0 flex items-center justify-center">
+                    <svg className="h-24 w-24 -rotate-90" viewBox="0 0 92 92">
+                      <circle
+                        cx="46"
+                        cy="46"
+                        r={heroRingRadius}
+                        fill="none"
+                        stroke="rgba(24,24,27,0.08)"
+                        strokeWidth="7"
+                      />
+                      <circle
+                        cx="46"
+                        cy="46"
+                        r={heroRingRadius}
+                        fill="none"
+                        stroke={heroRingColor}
+                        strokeWidth="7"
+                        strokeLinecap="round"
+                        strokeDasharray={heroRingCircumference}
+                        strokeDashoffset={heroRingOffset}
+                        style={{ transition: 'stroke-dashoffset 450ms ease' }}
+                      />
+                    </svg>
+
+                    <div className="absolute text-center tabular-nums">
+                      <span className="text-sm text-[#18181B]">
+                        {overallPct}%
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1 min-w-0 tabular-nums">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs text-[#52525B]">
+                        {kind === 'expense'
+                          ? lang === 'th'
+                            ? 'งบรวม'
+                            : 'Total Budget'
+                          : lang === 'th'
+                          ? 'เป้ารายรับรวม'
+                          : 'Total Target'}{' '}
+                        · {periodWindow.label}
+                      </span>
+                    </div>
+
+                    {/* Tappable Overall Budget Amount -> Opens Mini Calculator */}
+                    <button
+                      type="button"
+                      onClick={() => setOverallCalcOpen(true)}
+                      title={
+                        lang === 'th'
+                          ? 'แตะเพื่อแก้ไขงบรวมด้วยเครื่องคิดเลข'
+                          : 'Tap to edit overall budget via calculator'
+                      }
+                      className="group inline-flex items-baseline gap-2 text-left cursor-pointer"
+                    >
+                      <span className="text-2xl sm:text-3xl text-[#18181B] tracking-tight group-hover:opacity-75 transition">
+                        {formatMoney(scaledOverallLimit, currency, locale)}
+                      </span>
+                      <span className="rounded-full bg-white/80 px-2 py-0.5 text-[10px] text-[#52525B] ring-1 ring-[#18181B]/10 group-hover:bg-white">
+                        ✎ {lang === 'th' ? 'แก้งบ' : 'Edit'}
+                      </span>
+                    </button>
+
+                    <p className="text-xs text-[#52525B]">
+                      {kind === 'expense'
+                        ? lang === 'th'
+                          ? 'ใช้ไปแล้ว'
+                          : 'Spent'
+                        : lang === 'th'
+                        ? 'รับจริงแล้ว'
+                        : 'Earned'}
+                      :{' '}
+                      <span className="text-[#18181B]">
+                        {formatMoney(totalActualInPeriod, currency, locale)}
+                      </span>
+                    </p>
+                  </div>
+                </div>
+
+                {/* Right: Remaining / Exceeded + Daily Safe Average Pills */}
+                <div className="grid grid-cols-2 sm:grid-cols-1 gap-2.5 sm:min-w-[195px] tabular-nums">
+                  <div className="rounded-2xl bg-white/85 px-3.5 py-2.5 ring-1 ring-[#18181B]/8">
+                    <p className="text-[11px] text-[#71717A]">
+                      {overallExceeded
+                        ? lang === 'th'
+                          ? 'เกินงบรวม'
+                          : 'Exceeded'
+                        : kind === 'income'
+                        ? lang === 'th'
+                          ? 'อีกเท่าไหร่ถึงเป้า'
+                          : 'To target'
+                        : lang === 'th'
+                        ? 'คงเหลือให้ใช้'
+                        : 'Remaining'}
+                    </p>
+                    <p
+                      className={`text-sm sm:text-base mt-0.5 ${
+                        overallExceeded
+                          ? 'text-[#E11D48]'
+                          : kind === 'income'
+                          ? 'text-[#16A34A]'
+                          : 'text-[#18181B]'
+                      }`}
+                    >
+                      {formatMoney(Math.abs(overallDiff), currency, locale)}
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl bg-white/85 px-3.5 py-2.5 ring-1 ring-[#18181B]/8">
+                    <p className="text-[11px] text-[#71717A]">
+                      {kind === 'expense'
+                        ? lang === 'th'
+                          ? `เฉลี่ยใช้ได้/วัน (${periodWindow.remainingDays} วัน)`
+                          : `Daily safe (${periodWindow.remainingDays}d)`
+                        : lang === 'th'
+                        ? `เฉลี่ยต้องรับ/วัน (${periodWindow.remainingDays} วัน)`
+                        : `Daily pace (${periodWindow.remainingDays}d)`}
+                    </p>
+                    <p className="text-sm sm:text-base text-[#18181B] mt-0.5">
+                      {formatMoney(dailySafeAvg, currency, locale)}
+                    </p>
+                  </div>
                 </div>
               </div>
 
-              <span className="rounded-full bg-white/85 px-3.5 py-1.5 text-xs text-[#18181B] ring-1 ring-[#18181B]/8 shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] tabular-nums">
-                {selectedYearMonth}
-              </span>
-            </div>
+              {/* Smart Sync Banner when Category Sum != Overall Budget */}
+              {showSmartSyncBanner && (
+                <div className="rounded-2xl bg-white/90 px-4 py-3 ring-1 ring-[#18181B]/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                  <p className="text-[#52525B] tabular-nums">
+                    {lang === 'th'
+                      ? `ผลรวมงบรายหมวดคือ ${formatMoney(
+                          sumCategoryMonthlyBudgets,
+                          currency,
+                          locale
+                        )}/เดือน ต้องการซิงก์เป็นงบรวมหรือไม่?`
+                      : `Category budgets sum to ${formatMoney(
+                          sumCategoryMonthlyBudgets,
+                          currency,
+                          locale
+                        )}/mo. Sync as overall budget?`}
+                  </p>
 
-            {/* แถบสร้างหมวดหลักใหม่ (Category Group Bar) */}
-            <form
-              onSubmit={handleCreateGroup}
-              style={{
-                boxShadow:
-                  'inset 0 1.5px 1px rgba(255,255,255,0.95), 0 4px 12px -6px rgba(24,24,27,0.06)',
-              }}
-              className="rounded-2xl bg-white/70 p-3.5 ring-1 ring-white/90 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center"
-            >
-              <span className="sm:col-span-3 text-xs text-[#52525B] px-1">
-                {lang === 'th' ? 'เพิ่มหมวดหลัก' : 'New Category Group'}
-              </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOverallBudget(kind, sumCategoryMonthlyBudgets)
+                    }
+                    className="gf-tactile-light rounded-xl px-3.5 py-1.5 text-xs text-[#18181B] cursor-pointer shrink-0 self-start sm:self-auto"
+                  >
+                    {lang === 'th' ? 'ซิงก์เป็นงบรวม' : 'Sync Total'}
+                  </button>
+                </div>
+              )}
+            </section>
+          </SmoothReveal>
 
-              <input
-                type="text"
-                required
-                value={newGroupTitle}
-                onChange={(e) => setNewGroupTitle(e.target.value)}
-                placeholder={
-                  lang === 'th'
-                    ? 'เช่น บิลรายเดือน / เงินเดือน'
-                    : 'e.g. Monthly bills / Salary'
-                }
-                className="sm:col-span-5 rounded-xl bg-white/90 focus:bg-white px-3.5 py-2 text-xs text-[#18181B] placeholder:text-[#8E8E93] ring-1 ring-[#18181B]/8 focus:outline-none transition"
-              />
+          {/* Category Budget / Target Cards Section */}
+          <SmoothReveal delayMs={getStaggerDelay(3)}>
+            <section className="space-y-3.5">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base sm:text-lg text-[#18181B]">
+                    {kind === 'expense'
+                      ? lang === 'th'
+                        ? 'งบประมาณแยกตามหมวดหมู่'
+                        : 'Category Budgets'
+                      : lang === 'th'
+                      ? 'เป้าหมายรายรับแยกตามหมวดหมู่'
+                      : 'Category Income Targets'}
+                  </h2>
+                  <p className="text-[11px] text-[#71717A]">
+                    {lang === 'th'
+                      ? 'แตะที่การ์ดเพื่อดูรายการธุรกรรมทั้งหมดหรือแก้ไขยอดงบ'
+                      : 'Tap any card to inspect transactions or edit limit'}
+                  </p>
+                </div>
 
-              <div className="sm:col-span-2">
-                <DropdownSelect
-                  value={newGroupKind}
-                  onChange={(val) =>
-                    setNewGroupKind(val === 'income' ? 'income' : 'expense')
-                  }
-                  ariaLabel="Estimate Type"
-                  options={[
-                    { value: 'expense', label: t(lang, 'expense') },
-                    { value: 'income', label: t(lang, 'income') },
-                  ]}
-                />
+                <button
+                  type="button"
+                  onClick={() => setAddBudgetModalOpen(true)}
+                  className="gf-tactile-dark rounded-2xl px-4 py-2 text-xs text-white cursor-pointer inline-flex items-center gap-1.5 shrink-0"
+                >
+                  <span>+</span>
+                  <span>
+                    {kind === 'expense'
+                      ? lang === 'th'
+                        ? 'ตั้งงบหมวด'
+                        : 'Add Budget'
+                      : lang === 'th'
+                      ? 'ตั้งเป้าหมวด'
+                      : 'Add Target'}
+                  </span>
+                </button>
               </div>
 
-              <button
-                type="submit"
-                className="sm:col-span-2 rounded-xl gf-tactile-light px-3 py-2 text-xs cursor-pointer"
-              >
-                + {lang === 'th' ? 'เพิ่ม' : 'Add'}
-              </button>
-            </form>
+              {profileBudgets.length === 0 ? (
+                <div className="rounded-[28px] bg-white p-8 ring-1 ring-[#18181B]/8 text-center space-y-3">
+                  <p className="text-sm text-[#18181B]">
+                    {kind === 'expense'
+                      ? lang === 'th'
+                        ? 'ยังไม่ได้ตั้งงบประมาณรายหมวดหมู่'
+                        : 'No category budgets set yet'
+                      : lang === 'th'
+                      ? 'ยังไม่ได้ตั้งเป้าหมายรายรับรายหมวดหมู่'
+                      : 'No category income targets set yet'}
+                  </p>
+                  <p className="text-xs text-[#71717A] max-w-md mx-auto">
+                    {lang === 'th'
+                      ? 'กดปุ่ม "+ ตั้งงบหมวด" ด้านบนเพื่อกำหนดวงเงินรายหมวดด้วยเครื่องคิดเลข'
+                      : 'Tap "+ Add Budget" above to set limits per category using the mini calculator.'}
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+                  {profileBudgets.map((b) => {
+                    const cat = categoryMap.get(b.categoryId);
+                    const catName = getCategoryDisplayName(
+                      cat,
+                      b.categoryId,
+                      lang
+                    );
+                    const baseMonthly =
+                      Number(b.monthlyAmount ?? b.monthlyLimit) || 0;
+                    const scaledLimit = roundMoney2(
+                      baseMonthly * periodScaleFactor
+                    );
+                    const actual = actualByCategory.get(b.categoryId) || 0;
+                    const diff = roundMoney2(scaledLimit - actual);
+                    const isExceeded = kind === 'expense' && diff < 0;
+                    const isReached = kind === 'income' && actual >= scaledLimit;
 
-            {/* รายการกลุ่มหลักและรายการย่อย */}
-            {profileEstimates.length === 0 ? (
-              <div className="rounded-2xl bg-white/65 ring-1 ring-white/90 p-8 text-center text-xs text-[#71717A]">
-                {lang === 'th'
-                  ? 'ยังไม่มีรายการประมาณการรายเดือน ลองเพิ่มหมวดหลักด้านบนได้เลยครับ'
-                  : 'No monthly estimate groups yet. Create a category group above to start.'}
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {profileEstimates.map((grp) => {
-                  const draft = subDrafts[grp.id] || {
-                    label: '',
-                    amount: '',
-                  };
-                  const groupTotal = grp.items.reduce(
-                    (acc, it) => acc + (Number(it.amount) || 0),
-                    0
-                  );
-                  const isIncomeGroup = grp.kind === 'income';
+                    const ratio = scaledLimit > 0 ? actual / scaledLimit : 0;
+                    const pct = Math.round(ratio * 100);
+                    const clamped = Math.min(1, Math.max(0, ratio));
 
-                  return (
-                    <div
-                      key={grp.id}
-                      style={{
-                        boxShadow:
-                          'inset 0 1.5px 1px rgba(255,255,255,0.96), 0 8px 20px -10px rgba(24,24,27,0.08)',
-                      }}
-                      className="rounded-2xl bg-white/75 p-4 ring-1 ring-white/95 flex flex-col justify-between space-y-3.5 tabular-nums"
-                    >
-                      <div className="space-y-3">
-                        {/* หัวกลุ่ม */}
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <span
-                              className={`h-7 w-7 rounded-xl flex items-center justify-center text-xs shrink-0 ring-1 ${
-                                isIncomeGroup
-                                  ? 'bg-emerald-500/12 text-[#15803D] ring-emerald-600/20'
-                                  : 'bg-rose-500/12 text-[#BE123C] ring-rose-600/20'
-                              }`}
+                    const r = 22;
+                    const circ = 2 * Math.PI * r;
+                    const dashOffset = circ * (1 - clamped);
+                    const strokeColor = isExceeded
+                      ? '#E11D48'
+                      : kind === 'income' || isReached
+                      ? '#16A34A'
+                      : '#18181B';
+
+                    const catDailySafe =
+                      periodWindow.remainingDays > 0
+                        ? roundMoney2(
+                            Math.max(0, diff) / periodWindow.remainingDays
+                          )
+                        : 0;
+
+                    return (
+                      <div
+                        key={b.id}
+                        onClick={() => setInspectBudgetId(b.id)}
+                        className="rounded-[26px] bg-white p-4 sm:p-5 ring-1 ring-[#18181B]/8 hover:ring-[#18181B]/20 transition cursor-pointer flex flex-col justify-between gap-3.5"
+                      >
+                        <div className="flex items-center gap-3.5">
+                          {/* Mini Ring + Category Icon */}
+                          <div className="relative h-14 w-14 shrink-0 flex items-center justify-center">
+                            <svg
+                              className="h-14 w-14 -rotate-90"
+                              viewBox="0 0 56 56"
                             >
-                              {isIncomeGroup ? '+' : '−'}
-                            </span>
-                            <div className="min-w-0">
-                              <p className="text-sm text-[#18181B] truncate">
-                                {grp.title}
-                              </p>
-                              <p className="text-xs text-[#71717A]">
-                                {formatMoney(groupTotal, currency, locale)}
-                              </p>
+                              <circle
+                                cx="28"
+                                cy="28"
+                                r={r}
+                                fill="none"
+                                stroke="rgba(24,24,27,0.08)"
+                                strokeWidth="4.5"
+                              />
+                              <circle
+                                cx="28"
+                                cy="28"
+                                r={r}
+                                fill="none"
+                                stroke={strokeColor}
+                                strokeWidth="4.5"
+                                strokeLinecap="round"
+                                strokeDasharray={circ}
+                                strokeDashoffset={dashOffset}
+                              />
+                            </svg>
+
+                            <div className="absolute h-8 w-8 rounded-xl bg-[#F7F7F6] overflow-hidden flex items-center justify-center">
+                              {isImageIcon(cat?.iconValue) ? (
+                                <img
+                                  src={cat!.iconValue}
+                                  alt={catName}
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : (
+                                <span className="text-sm leading-none">
+                                  {cat?.iconValue || '•'}
+                                </span>
+                              )}
                             </div>
                           </div>
 
-                          <button
-                            type="button"
-                            onClick={() => deleteEstimateGroup(grp.id)}
-                            aria-label={`Delete ${grp.title}`}
-                            className="h-7 w-7 rounded-full bg-white/90 hover:bg-rose-50 text-xs text-[#71717A] hover:text-[#E11D48] flex items-center justify-center ring-1 ring-[#18181B]/8 transition cursor-pointer shrink-0"
-                          >
-                            ✕
-                          </button>
+                          {/* Title & Amounts */}
+                          <div className="flex-1 min-w-0 tabular-nums">
+                            <div className="flex items-center justify-between gap-2">
+                              <h3 className="text-sm text-[#18181B] truncate">
+                                {catName}
+                              </h3>
+                              <span className="text-[11px] text-[#71717A] shrink-0">
+                                {pct}%
+                              </span>
+                            </div>
+
+                            <p className="text-base text-[#18181B] mt-0.5 truncate">
+                              {formatMoney(actual, currency, locale)}
+                              <span className="text-xs text-[#71717A]">
+                                {' '}
+                                / {formatMoney(scaledLimit, currency, locale)}
+                              </span>
+                            </p>
+                          </div>
                         </div>
 
-                        {/* รายการย่อย */}
-                        {grp.items.length > 0 && (
-                          <div className="divide-y divide-[#18181B]/6 rounded-xl bg-white/90 px-3.5 ring-1 ring-[#18181B]/6">
-                            {grp.items.map((sub) => (
-                              <div
-                                key={sub.id}
-                                className="py-2.5 flex items-center justify-between gap-2 text-xs"
-                              >
-                                <span className="text-[#18181B] truncate">
-                                  {sub.label}
-                                </span>
-                                <div className="flex items-center gap-3 shrink-0">
-                                  <span className="text-[#18181B]">
-                                    {formatMoney(sub.amount, currency, locale)}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      deleteEstimateItem(grp.id, sub.id)
-                                    }
-                                    aria-label={`Remove ${sub.label}`}
-                                    className="text-[#71717A] hover:text-[#E11D48] transition cursor-pointer"
-                                  >
-                                    ✕
-                                  </button>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
+                        {/* Bottom Status Row */}
+                        <div className="pt-2.5 border-t border-[#18181B]/6 flex items-center justify-between gap-2 text-[11px] tabular-nums">
+                          {isExceeded ? (
+                            <span className="rounded-full bg-rose-50 text-[#E11D48] px-2.5 py-0.5">
+                              {lang === 'th' ? 'เกินงบ' : 'Exceeded'}{' '}
+                              {formatMoney(Math.abs(diff), currency, locale)}
+                            </span>
+                          ) : kind === 'income' ? (
+                            <span className="rounded-full bg-emerald-50 text-[#15803D] px-2.5 py-0.5">
+                              {isReached
+                                ? lang === 'th'
+                                  ? '✓ ถึงเป้าแล้ว'
+                                  : '✓ Reached'
+                                : `${lang === 'th' ? 'อีก' : 'To go'} ${formatMoney(
+                                    Math.max(0, diff),
+                                    currency,
+                                    locale
+                                  )}`}
+                            </span>
+                          ) : (
+                            <span className="rounded-full bg-[#F7F7F6] text-[#18181B] px-2.5 py-0.5">
+                              {lang === 'th' ? 'เหลือ' : 'Left'}{' '}
+                              {formatMoney(Math.max(0, diff), currency, locale)}
+                            </span>
+                          )}
+
+                          {kind === 'expense' &&
+                            !isExceeded &&
+                            periodWindow.remainingDays > 0 && (
+                              <span className="text-[#71717A] truncate">
+                                ~{formatMoney(catDailySafe, currency, locale)}/
+                                {lang === 'th' ? 'วัน' : 'd'}
+                              </span>
+                            )}
+                        </div>
                       </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </SmoothReveal>
+        </>
+      )}
 
-                      {/* แถบเพิ่มรายการย่อย */}
-                      <div className="grid grid-cols-12 gap-2 pt-1">
-                        <input
-                          type="text"
-                          value={draft.label}
-                          onChange={(e) =>
-                            setSubDrafts((prev) => ({
-                              ...prev,
-                              [grp.id]: { ...draft, label: e.target.value },
-                            }))
-                          }
-                          placeholder={
-                            lang === 'th' ? 'ชื่อรายการย่อย' : 'Sub-item name'
-                          }
-                          className="col-span-6 rounded-xl bg-white/95 focus:bg-white px-3 py-2 text-xs text-[#18181B] placeholder:text-[#8E8E93] ring-1 ring-[#18181B]/8 focus:outline-none"
-                        />
+      {/* ==================== TAB 2: SAVINGS PLAN (MONTHLY / YEARLY + LONG-PRESS ICON) ==================== */}
+      {activeTab === 'savings' && (
+        <SmoothReveal delayMs={getStaggerDelay(1)} immediate>
+          <SavingsPlanSection />
+        </SmoothReveal>
+      )}
 
-                        <input
-                          type="number"
-                          step="any"
-                          min="0"
-                          value={draft.amount}
-                          onChange={(e) =>
-                            setSubDrafts((prev) => ({
-                              ...prev,
-                              [grp.id]: { ...draft, amount: e.target.value },
-                            }))
-                          }
-                          placeholder="0.00"
-                          className="col-span-4 rounded-xl bg-white/95 focus:bg-white px-3 py-2 text-xs text-[#18181B] placeholder:text-[#8E8E93] ring-1 ring-[#18181B]/8 focus:outline-none"
-                        />
+      {/* ==================== TAB 3: SMART HELPER (BEHAVIOR ANALYSIS & TILT CARDS) ==================== */}
+      {activeTab === 'smart_helper' && (
+        <SmoothReveal delayMs={getStaggerDelay(1)} immediate>
+          <SmartHelperSection />
+        </SmoothReveal>
+      )}
 
-                        <button
-                          type="button"
-                          onClick={() => handleAddSubItem(grp.id)}
-                          className="col-span-2 rounded-xl gf-tactile-light py-2 text-xs cursor-pointer text-center"
-                        >
-                          + {lang === 'th' ? 'เพิ่ม' : 'Add'}
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+      {/* ==================== MODALS & MINI CALCULATORS ==================== */}
+      {/* 1. Overall Monthly Budget Calculator */}
+      <MiniCalculatorModal
+        open={overallCalcOpen}
+        title={
+          kind === 'expense'
+            ? lang === 'th'
+              ? 'ตั้งงบประมาณรวมต่อเดือน'
+              : 'Overall Monthly Budget'
+            : lang === 'th'
+            ? 'ตั้งเป้าหมายรายรับรวมต่อเดือน'
+            : 'Overall Monthly Target'
+        }
+        subtitle={
+          lang === 'th'
+            ? 'ระบบจะคำนวณสัดส่วนรายปีให้อัตโนมัติ'
+            : 'Scales automatically for yearly view'
+        }
+        initialValue={effectiveOverallMonthly}
+        currency={currency}
+        lang={lang}
+        onConfirm={(nextMonthlyVal) => {
+          setOverallBudget(kind, nextMonthlyVal);
+        }}
+        onClose={() => setOverallCalcOpen(false)}
+      />
 
-            {/* ปุ่มเสร็จสิ้นด้านล่าง */}
-            <div className="pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  if (newGroupTitle.trim()) {
-                    addEstimateGroup(newGroupTitle.trim(), newGroupKind);
-                    setNewGroupTitle('');
-                  }
-                }}
-                className="w-full rounded-full gf-tactile-dark py-3 text-xs tracking-wide cursor-pointer"
-              >
-                {lang === 'th' ? 'เสร็จสิ้น' : 'Done'}
-              </button>
-            </div>
-          </div>
-        </section>
-      </SmoothReveal>
+      {/* 2. Add Category Budget / Target Modal */}
+      <AddCategoryBudgetModal
+        open={addBudgetModalOpen}
+        kind={kind}
+        categories={availableCategoriesForKind}
+        existingBudgets={profileBudgets}
+        currency={currency}
+        lang={lang}
+        onSave={(payload) => upsertBudget(payload)}
+        onClose={() => setAddBudgetModalOpen(false)}
+      />
+
+      {/* 3. Category Budget Detail Modal (with Transactions & Mini Calc Edit) */}
+      <BudgetDetailModal
+        open={inspectedBudget !== null}
+        budget={inspectedBudget}
+        category={
+          inspectedBudget
+            ? categoryMap.get(inspectedBudget.categoryId)
+            : undefined
+        }
+        periodMode={periodMode as BudgetPeriodMode}
+        periodLabel={periodWindow.label}
+        scaledLimit={
+          inspectedBudget
+            ? roundMoney2(
+                (Number(
+                  inspectedBudget.monthlyAmount ?? inspectedBudget.monthlyLimit
+                ) || 0) * periodScaleFactor
+              )
+            : 0
+        }
+        actualAmount={
+          inspectedBudget
+            ? actualByCategory.get(inspectedBudget.categoryId) || 0
+            : 0
+        }
+        transactions={inspectedBudgetTransactions}
+        currency={currency}
+        lang={lang}
+        onUpdateMonthlyLimit={(budgetId, nextMonthlyAmount) => {
+          updateBudget(budgetId, {
+            monthlyAmount: nextMonthlyAmount,
+            monthlyLimit: nextMonthlyAmount,
+          });
+        }}
+        onDeleteBudget={(budgetId) => deleteBudget(budgetId)}
+        onClose={() => setInspectBudgetId(null)}
+      />
     </div>
   );
 };
+
+export default BudgetsPage;

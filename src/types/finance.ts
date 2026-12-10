@@ -26,6 +26,12 @@ export type SubscriptionStatus = 'active' | 'paused' | 'inactive';
 export type SinkingFundStatus = 'active' | 'completed' | 'paused';
 export type InsuranceStatus = 'active' | 'inactive';
 
+export type BudgetPeriodMode = 'weekly' | 'monthly' | 'yearly';
+
+export type SavingsPlanType = 'fixed' | 'increment' | 'flexible';
+export type SavingsFrequency = 'daily' | 'weekly' | 'monthly';
+export type SavingsPlanStatus = 'active' | 'completed' | 'paused';
+
 export interface FinanceProfile {
   id: string;
   name: string;
@@ -68,6 +74,21 @@ export interface FinanceCategory {
   iconType: 'preset' | 'custom';
   iconValue: string; // emoji/preset key or data URL
   color?: string;
+  inUse?: boolean; // true หรือ undefined = แสดงในหน้า Transaction (In use), false = เก็บในคลัง Not used
+  sortOrder?: number; // ลำดับการแสดงผลในโซน In use (รองรับ Drag & Drop Reorder)
+  presetKey?: string; // รหัสอ้างอิงหมวดหมู่สำเร็จรูป (ป้องกันการสร้างซ้ำเมื่อย้ายเข้า-ออก)
+}
+
+export interface FinanceSubCategory {
+  id: string;
+  parentCategoryId: string;
+  profileId: string;
+  name: string;
+  nameEn?: string;
+  iconType?: 'preset' | 'custom';
+  iconValue?: string;
+  color?: string;
+  sortOrder?: number;
 }
 
 export interface BehaviorTag {
@@ -88,6 +109,7 @@ export interface FinanceTransaction {
   accountId: string;
   toAccountId?: string; // ใช้เมื่อ type === 'transfer'
   categoryId: string;
+  subCategoryId?: string; // หมวดหมู่ย่อย (optional)
   tagIds: string[];
   date: string; // YYYY-MM-DD (รองรับย้อนหลัง วันนี้ และล่วงหน้า)
   time?: string; // HH:mm
@@ -110,6 +132,47 @@ export interface BudgetTarget {
 
 export type BudgetTargetItem = BudgetTarget;
 
+export interface OverallBudgetConfig {
+  id: string;
+  profileId: string;
+  kind: 'expense' | 'income';
+  monthlyAmount: number; // ฐานงบรายเดือน (จะสเกลเป็น Week / Year อัตโนมัติ)
+  updatedAt: string;
+}
+
+export interface SavingsPlanDeposit {
+  id: string;
+  amount: number;
+  date: string; // YYYY-MM-DD
+  installmentIndex?: number; // งวดที่ 1..N (สำหรับ fixed / increment)
+  accountId?: string; // บัญชีปลายทางที่ออมเข้า (ว่าง = ไม่ผูกบัญชีส่วนตัว)
+  note?: string;
+  createdAt: string;
+}
+
+export interface SavingsPlanItem {
+  id: string;
+  profileId: string;
+  name: string;
+  icon: string; // Emoji หรือรูปไอคอน
+  planType: SavingsPlanType; // 'fixed' | 'increment' | 'flexible'
+  currency: string;
+  targetAmount: number; // เป้าหมายรวมทั้งหมด
+  savedAmount: number; // ยอดที่ออมสะสมได้แล้ว
+  frequency?: SavingsFrequency; // 'daily' | 'weekly' | 'monthly' (สำหรับ fixed / increment)
+  totalInstallments?: number; // จำนวนงวดทั้งหมด (สำหรับ fixed / increment)
+  initialAmount?: number; // ยอดงวดแรก (สำหรับ increment)
+  incrementStep?: number; // ยอดที่เพิ่มขึ้นทุกงวด (สำหรับ increment)
+  fixedInstallmentAmount?: number; // ยอดออมต่องวด (สำหรับ fixed)
+  startDate: string; // YYYY-MM-DD
+  endDate?: string; // YYYY-MM-DD (คำนวณหรือกำหนดวันสิ้นสุด)
+  linkedAccountId?: string; // บัญชีที่ผูกออมประจำ (ว่าง = ไม่ผูกบัญชีส่วนตัว)
+  status: SavingsPlanStatus;
+  deposits: SavingsPlanDeposit[];
+  note?: string;
+  createdAt: string;
+}
+
 export interface EstimateSubItem {
   id: string;
   label: string;
@@ -126,23 +189,23 @@ export interface MonthlyEstimateGroup {
   items: EstimateSubItem[];
 }
 
-/* ==================== 4 ระบบใหม่: Debt, Subscription, Sinking Fund, Insurance ==================== */
+/* ==================== 4 ระบบเสริม: Debt, Subscription, Sinking Fund, Insurance ==================== */
 
 export interface DebtItem {
   id: string;
   profileId: string;
-  name: string; // เช่น ผ่อน iPad 0%, กยศ., ผ่อนรถ
-  lender?: string; // เช่น SPayLater, KBank, เพื่อน
+  name: string;
+  lender?: string;
   currency: string;
-  totalAmount: number; // ยอดหนี้ทั้งหมดตั้งต้น
-  remainingAmount: number; // ยอดหนี้คงเหลือที่ยังไม่ปิด
-  monthlyPayment: number; // ค่างวดที่จ่ายต่อเดือน
-  totalInstallments?: number; // จำนวนงวดทั้งหมด (เช่น 10)
-  paidInstallments?: number; // จำนวนงวดที่จ่ายไปแล้ว (เช่น 3)
-  nextDueDate?: string; // วันครบกำหนดชำระถัดไป (YYYY-MM-DD)
-  includeInNetWorth: boolean; // true = หักออกจาก Total Net Worth, false = รวมอยู่ในบัตรเครดิตแล้วไม่หักซ้ำ
-  linkedCategoryId?: string; // ผูก Category เวลาบันทึกจ่ายค่างวด (optional)
-  linkedAccountId?: string; // บัญชีที่หักจ่ายประจำ (optional)
+  totalAmount: number;
+  remainingAmount: number;
+  monthlyPayment: number;
+  totalInstallments?: number;
+  paidInstallments?: number;
+  nextDueDate?: string;
+  includeInNetWorth: boolean;
+  linkedCategoryId?: string;
+  linkedAccountId?: string;
   status: DebtStatus;
   note?: string;
   createdAt: string;
@@ -151,13 +214,13 @@ export interface DebtItem {
 export interface SubscriptionItem {
   id: string;
   profileId: string;
-  name: string; // เช่น Netflix, iCloud+, Spotify
+  name: string;
   amount: number;
   currency: string;
   cycle: BillingCycle;
-  status: SubscriptionStatus; // 'active' | 'paused' | 'inactive'
-  nextBillingDate: string; // YYYY-MM-DD
-  linkedCategoryId?: string; // ผูก Category เช่น Membership (optional)
+  status: SubscriptionStatus;
+  nextBillingDate: string;
+  linkedCategoryId?: string;
   linkedAccountId?: string;
   note?: string;
   createdAt: string;
@@ -166,13 +229,13 @@ export interface SubscriptionItem {
 export interface SinkingFundItem {
   id: string;
   profileId: string;
-  name: string; // เช่น ทริปญี่ปุ่น, ค่าซ่อมรถ, กองทุนฉุกเฉิน
+  name: string;
   currency: string;
-  targetAmount: number; // เป้าหมายรวม
-  savedAmount: number; // ยอดที่กัน/เก็บไว้แล้ว
-  targetDate?: string; // วันที่ต้องใช้เงิน (YYYY-MM-DD) เพื่อคำนวณยอดเก็บต่อเดือน
-  linkedAccountId?: string; // บัญชีที่กันเงินเก็บไว้ (optional)
-  linkedCategoryId?: string; // หมวดหมู่เมื่อนำเงินในกระปุกไปจ่ายจริง (optional)
+  targetAmount: number;
+  savedAmount: number;
+  targetDate?: string;
+  linkedAccountId?: string;
+  linkedCategoryId?: string;
   status: SinkingFundStatus;
   note?: string;
   createdAt: string;
@@ -181,18 +244,18 @@ export interface SinkingFundItem {
 export interface InsuranceItem {
   id: string;
   profileId: string;
-  name: string; // เช่น ประกันสุขภาพ, ประกันรถยนต์ชั้น 1
-  provider?: string; // เช่น AIA, เมืองไทยประกันชีวิต
+  name: string;
+  provider?: string;
   policyNumber?: string;
   currency: string;
-  premiumAmount: number; // ค่าเบี้ยประกันต่อรอบ
-  cycle: BillingCycle; // มักเป็น 'yearly' | 'monthly' | 'quarterly'
-  status: InsuranceStatus; // 'active' | 'inactive'
-  renewalDate: string; // วันต่ออายุถัดไป (YYYY-MM-DD)
-  coverageAmount?: number; // วงเงินคุ้มครอง (optional)
-  cashValue?: number; // มูลค่าสะสมกรณีประกันออมทรัพย์ (optional)
-  includeCashValueInNetWorth?: boolean; // บวกมูลค่าสะสมเข้า Net Worth หรือไม่
-  linkedCategoryId?: string; // ผูก Category ตอนจ่ายเบี้ยจริง (optional)
+  premiumAmount: number;
+  cycle: BillingCycle;
+  status: InsuranceStatus;
+  renewalDate: string;
+  coverageAmount?: number;
+  cashValue?: number;
+  includeCashValueInNetWorth?: boolean;
+  linkedCategoryId?: string;
   linkedAccountId?: string;
   note?: string;
   createdAt: string;
@@ -203,9 +266,12 @@ export interface FinanceState {
   profiles: FinanceProfile[];
   accounts: FinanceAccount[];
   categories: FinanceCategory[];
+  subCategories?: FinanceSubCategory[];
   tags: BehaviorTag[];
   transactions: FinanceTransaction[];
   budgets: BudgetTarget[];
+  overallBudgets?: OverallBudgetConfig[];
+  savingsPlans?: SavingsPlanItem[];
   estimates: MonthlyEstimateGroup[];
   debts?: DebtItem[];
   subscriptions?: SubscriptionItem[];

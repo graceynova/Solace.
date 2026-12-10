@@ -7,6 +7,15 @@ import { useFinance } from '../store/financeStore';
 import { getTodayDateString } from '../store/seedData';
 import { FinanceTransaction } from '../types/finance';
 import { shiftYearMonth } from '../utils/analyticsCalc';
+import {
+  CALENDAR_COLORS_UPDATED_EVENT,
+  CalendarThemeColors,
+  getReadableCalendarTextColor,
+  isDarkHexColor,
+  loadCalendarColors,
+  resetCalendarColors,
+  saveCalendarColors,
+} from '../utils/calendarColors';
 import { formatMoney } from '../utils/financeCalc';
 import { t } from '../utils/i18n';
 import { getStaggerDelay } from '../utils/motion';
@@ -44,6 +53,19 @@ export function saveNoSpendDates(profileId: string, dates: string[]): void {
   }
 }
 
+function formatCompactMobileMoney(amount: number): string {
+  const abs = Math.abs(amount);
+  if (abs >= 1_000_000) {
+    const m = abs / 1_000_000;
+    return `${m % 1 === 0 ? m.toFixed(0) : m.toFixed(1)}M`;
+  }
+  if (abs >= 1_000) {
+    const k = abs / 1_000;
+    return `${k % 1 === 0 ? k.toFixed(0) : k.toFixed(1)}k`;
+  }
+  return abs.toFixed(0);
+}
+
 interface CalendarPageProps {
   onOpenAddModal?: (defaultDate?: string) => void;
   onOpenAddTransaction?: (defaultDate?: string) => void;
@@ -79,6 +101,39 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
   const [firstDayOfWeek, setFirstDayOfWeek] = useState<FirstDayOfWeekOption>(
     () => loadAppPreferences().firstDayOfWeek
   );
+
+  // สีปฏิทินที่ผู้ใช้เลือกเอง (Logged, No spend, Today)
+  const [calColors, setCalColors] = useState<CalendarThemeColors>(() =>
+    loadCalendarColors(activeProfile.id)
+  );
+  const [colorPickerOpen, setColorPickerOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    setCalColors(loadCalendarColors(activeProfile.id));
+    const syncColors = () => {
+      setCalColors(loadCalendarColors(activeProfile.id));
+    };
+    window.addEventListener(CALENDAR_COLORS_UPDATED_EVENT, syncColors);
+    window.addEventListener('storage', syncColors);
+    return () => {
+      window.removeEventListener(CALENDAR_COLORS_UPDATED_EVENT, syncColors);
+      window.removeEventListener('storage', syncColors);
+    };
+  }, [activeProfile.id]);
+
+  const handleUpdateCalendarColor = (
+    key: keyof CalendarThemeColors,
+    hex: string
+  ) => {
+    const next = { ...calColors, [key]: hex };
+    setCalColors(next);
+    saveCalendarColors(activeProfile.id, next);
+  };
+
+  const handleResetCalendarColors = () => {
+    const next = resetCalendarColors(activeProfile.id);
+    setCalColors(next);
+  };
 
   useEffect(() => {
     const syncPrefs = () => {
@@ -303,7 +358,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
   }, [selectedActionTx, categoryInfoById, accountNameById, lang]);
 
   return (
-    <div className="space-y-6 pb-24 lg:pb-8">
+    <div className="space-y-5 pb-28 lg:pb-8">
       <SmoothReveal delayMs={getStaggerDelay(0)} immediate>
         <div className="rounded-3xl bg-white p-5 sm:px-6 sm:py-5 ring-1 ring-[#18181B]/8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
@@ -336,7 +391,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
             <button
               type="button"
               onClick={() => handleOpenAdd(activeDateValue)}
-              className="rounded-2xl gf-tactile-dark px-4 py-2 text-xs cursor-pointer"
+              className="rounded-2xl gf-tactile-dark px-4 py-2 text-xs cursor-pointer whitespace-nowrap"
             >
               + {t(lang, 'addTransaction')}
             </button>
@@ -345,14 +400,27 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
       </SmoothReveal>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <div className="lg:col-span-7 rounded-3xl bg-white p-3.5 sm:p-6 ring-1 ring-[#18181B]/8 space-y-4 min-w-0">
-          {/* แถบเลื่อนดูเดือนย้อนหลัง / วันนี้ / เดือนถัดไป บนปฏิทินใหญ่ */}
-          <div className="flex items-center justify-between gap-2 pb-1">
+        <div className="lg:col-span-7 rounded-3xl bg-white p-3.5 sm:p-6 ring-1 ring-[#18181B]/8 space-y-3.5 min-w-0">
+          {/* แถบเลื่อนเดือน + ปุ่มเลือกสีปฏิทิน */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
             <h2 className="text-base sm:text-lg text-[#18181B] truncate">
               {monthLabel}
             </h2>
 
             <div className="inline-flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setColorPickerOpen((prev) => !prev)}
+                aria-label={lang === 'th' ? 'ปรับสีปฏิทิน' : 'Calendar colors'}
+                className={`rounded-full px-3 py-1.5 text-xs transition cursor-pointer whitespace-nowrap ring-1 ${
+                  colorPickerOpen
+                    ? 'bg-[#18181B] text-white ring-[#18181B]'
+                    : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-[#18181B]/8'
+                }`}
+              >
+                🎨 {lang === 'th' ? 'สีปฏิทิน' : 'Colors'}
+              </button>
+
               <button
                 type="button"
                 onClick={() => handleStepMonth(-1)}
@@ -365,7 +433,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
               <button
                 type="button"
                 onClick={handleJumpToday}
-                className="rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/8 px-3 py-1.5 text-xs transition cursor-pointer"
+                className="rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/8 px-3 py-1.5 text-xs transition cursor-pointer whitespace-nowrap"
               >
                 {lang === 'th' ? 'วันนี้' : 'Today'}
               </button>
@@ -381,7 +449,63 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-7 gap-1 sm:gap-2 text-center text-xs text-[#71717A]">
+          {/* แผงปรับสีปฏิทิน (Preview สีเป็นวงกลมทั้งหมด) */}
+          {colorPickerOpen && (
+            <div className="rounded-2xl bg-[#F7F7F6] p-3 ring-1 ring-[#18181B]/8 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                {(
+                  [
+                    {
+                      key: 'logged',
+                      label: lang === 'th' ? 'Logged' : 'Logged',
+                    },
+                    {
+                      key: 'noSpend',
+                      label: lang === 'th' ? 'No spend' : 'No spend',
+                    },
+                    {
+                      key: 'today',
+                      label: lang === 'th' ? 'Today' : 'Today',
+                    },
+                  ] as Array<{ key: keyof CalendarThemeColors; label: string }>
+                ).map((item) => (
+                  <label
+                    key={item.key}
+                    className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1.5 ring-1 ring-[#18181B]/10 cursor-pointer"
+                  >
+                    <span className="relative h-5 w-5 rounded-full overflow-hidden ring-1 ring-[#18181B]/20 shrink-0">
+                      <input
+                        type="color"
+                        value={calColors[item.key]}
+                        onChange={(e) =>
+                          handleUpdateCalendarColor(item.key, e.target.value)
+                        }
+                        aria-label={`Color for ${item.label}`}
+                        className="absolute inset-0 opacity-0 cursor-pointer"
+                      />
+                      <span
+                        style={{ backgroundColor: calColors[item.key] }}
+                        className="block h-full w-full rounded-full"
+                      />
+                    </span>
+                    <span className="text-[#18181B] whitespace-nowrap">
+                      {item.label}
+                    </span>
+                  </label>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleResetCalendarColors}
+                className="text-[11px] text-[#71717A] hover:text-[#18181B] underline cursor-pointer whitespace-nowrap"
+              >
+                {lang === 'th' ? 'รีเซ็ตสีเริ่มต้น' : 'Reset'}
+              </button>
+            </div>
+          )}
+
+          <div className="grid grid-cols-7 gap-1.5 sm:gap-2 text-center text-xs text-[#71717A]">
             {weekdayHeaders.map((wd, i) => (
               <div key={`${wd}-${i}`} className="py-1 min-w-0">
                 {wd}
@@ -389,13 +513,14 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
             ))}
           </div>
 
-          <div className="grid grid-cols-7 gap-1 sm:gap-2 tabular-nums">
+          {/* Grid ปฏิทิน */}
+          <div className="grid grid-cols-7 gap-1.5 sm:gap-2 tabular-nums">
             {calendarCells.map((cell, idx) => {
               if (!cell.day || !cell.iso) {
                 return (
                   <div
                     key={`blank-${idx}`}
-                    className="min-h-[62px] sm:min-h-[82px]"
+                    className="min-h-[60px] sm:min-h-[82px]"
                   />
                 );
               }
@@ -420,16 +545,18 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                     (summary && summary.count > 0))
               );
 
-              const pastOrTodayFillClass = isToday
-                ? 'bg-[#2B1E29] text-white ring-[#2B1E29]'
-                : hasExpense
-                  ? 'bg-[#F59BB8] text-[#18181B] ring-[#F59BB8] hover:brightness-98'
-                  : hasLoggedOnlyNoSpend
-                    ? 'bg-[#9BB664] text-[#18181B] ring-[#9BB664] hover:brightness-98'
-                    : 'bg-[#F3F2EE] text-[#3F3F46] hover:bg-[#EAE8E2] ring-[#18181B]/6';
+              let customBg: string | undefined;
+              if (!isFuture) {
+                if (isToday) customBg = calColors.today;
+                else if (hasExpense) customBg = calColors.logged;
+                else if (hasLoggedOnlyNoSpend) customBg = calColors.noSpend;
+              }
 
-              const futureCellClass =
-                'bg-[#F3F2EE]/80 text-[#3F3F46] hover:bg-[#EAE8E2] ring-[#18181B]/6';
+              const hasCustomBg = Boolean(customBg);
+              const cellTextColor = customBg
+                ? getReadableCalendarTextColor(customBg)
+                : '#3F3F46';
+              const cellIsDark = customBg ? isDarkHexColor(customBg) : false;
 
               const selectedRingClass = isSelected
                 ? 'ring-2 ring-[#18181B] ring-offset-1 sm:ring-offset-2 ring-offset-white'
@@ -440,43 +567,76 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                   key={cell.iso}
                   type="button"
                   onClick={() => setSelectedDayIso(cell.iso!)}
-                  className={`min-h-[62px] sm:min-h-[82px] h-auto w-full min-w-0 overflow-hidden rounded-xl sm:rounded-2xl px-1 py-1.5 sm:p-2 text-left flex flex-col justify-between gap-1 transition cursor-pointer ring-1 ${
-                    isFuture ? futureCellClass : pastOrTodayFillClass
+                  style={
+                    hasCustomBg
+                      ? {
+                          backgroundColor: customBg,
+                          color: cellTextColor,
+                          borderColor: customBg,
+                        }
+                      : undefined
+                  }
+                  className={`min-h-[60px] sm:min-h-[82px] w-full min-w-0 overflow-hidden rounded-xl sm:rounded-2xl px-1.5 py-1.5 sm:p-2 text-left flex flex-col justify-between gap-1 transition cursor-pointer ring-1 ${
+                    hasCustomBg
+                      ? 'ring-black/5 hover:brightness-95'
+                      : 'bg-[#F3F2EE]/90 text-[#3F3F46] hover:bg-[#EAE8E2] ring-[#18181B]/6'
                   } ${selectedRingClass}`}
                 >
-                  <div className="flex items-start justify-between gap-0.5 w-full min-w-0">
-                    <span
-                      style={{ fontSize: 'clamp(11px, 2.8vw, 13px)' }}
-                      className="leading-none"
-                    >
+                  <div className="flex items-center justify-between gap-0.5 w-full min-w-0">
+                    <span className="text-[13px] sm:text-sm leading-none">
                       {cell.day}
                     </span>
 
                     {isFuture && (hasExpense || hasLoggedOnlyNoSpend) && (
                       <span className="inline-flex items-center gap-0.5 shrink-0">
-                        {hasExpense ? (
-                          <span className="h-2 w-2 sm:h-2.5 sm:w-2.5 rounded-full bg-[#F59BB8] ring-1 ring-black/15" />
-                        ) : (
-                          <span className="h-2 w-2 sm:h-2.5 sm:w-2.5 rounded-full bg-[#9BB664] ring-1 ring-black/15" />
-                        )}
+                        <span
+                          style={{
+                            backgroundColor: hasExpense
+                              ? calColors.logged
+                              : calColors.noSpend,
+                          }}
+                          className="h-2 w-2 rounded-full ring-1 ring-black/15"
+                        />
                       </span>
                     )}
                   </div>
 
-                  {/* ยอดรายรับรวมและรายจ่ายรวมของวันนั้น (Wrap คลุมครบทุกตัวเลขบนมือถือและคอม) */}
+                  {/* Mobile: ยอดแบบกระชับบรรทัดเดียว (+45k / -320) */}
+                  <div className="sm:hidden w-full min-w-0 space-y-0.5 text-[10px] leading-tight">
+                    {summary && summary.income > 0 && (
+                      <div
+                        className={`truncate whitespace-nowrap ${
+                          cellIsDark ? 'text-emerald-300' : 'text-[#14532D]'
+                        }`}
+                      >
+                        +{formatCompactMobileMoney(summary.income)}
+                      </div>
+                    )}
+                    {summary && summary.expense > 0 && (
+                      <div
+                        className={`truncate whitespace-nowrap ${
+                          cellIsDark ? 'text-rose-300' : 'text-[#881337]'
+                        }`}
+                      >
+                        -{formatCompactMobileMoney(summary.expense)}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Tablet / Desktop: ยอดเต็มรูปแบบ */}
                   <div
                     style={{
-                      fontSize: 'clamp(9px, 2.25vw, 12px)',
-                      lineHeight: 1.18,
+                      fontSize: 'clamp(10px, 1.1vw, 12px)',
+                      lineHeight: 1.2,
                       overflowWrap: 'anywhere',
                       wordBreak: 'break-word',
                     }}
-                    className="w-full min-w-0 space-y-0.5 whitespace-normal"
+                    className="hidden sm:block w-full min-w-0 space-y-0.5 whitespace-normal"
                   >
                     {summary && summary.income > 0 && (
                       <div
                         className={
-                          isToday ? 'text-emerald-300' : 'text-[#15803D]'
+                          cellIsDark ? 'text-emerald-300' : 'text-[#15803D]'
                         }
                       >
                         +{formatMoney(summary.income, currency, locale)}
@@ -485,7 +645,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                     {summary && summary.expense > 0 && (
                       <div
                         className={
-                          isToday ? 'text-rose-300' : 'text-[#9F1239]'
+                          cellIsDark ? 'text-rose-300' : 'text-[#9F1239]'
                         }
                       >
                         -{formatMoney(summary.expense, currency, locale)}
@@ -499,24 +659,43 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
 
           <div className="flex flex-wrap items-center gap-3 sm:gap-4 pt-1 text-[11px] text-[#71717A]">
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-3 w-3 rounded-xs bg-[#F59BB8]" />
+              <span
+                style={{ backgroundColor: calColors.logged }}
+                className="h-3 w-3 rounded-full ring-1 ring-black/10"
+              />
               <span>{lang === 'th' ? 'ใช้จ่ายแล้ว (Spend)' : 'Logged'}</span>
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-3 w-3 rounded-xs bg-[#9BB664]" />
-              <span>{lang === 'th' ? 'ไม่มียอดจ่าย (No spend)' : 'No spend'}</span>
+              <span
+                style={{ backgroundColor: calColors.noSpend }}
+                className="h-3 w-3 rounded-full ring-1 ring-black/10"
+              />
+              <span>
+                {lang === 'th' ? 'ไม่มียอดจ่าย (No spend)' : 'No spend'}
+              </span>
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-3 w-3 rounded-xs bg-[#2B1E29]" />
+              <span
+                style={{ backgroundColor: calColors.today }}
+                className="h-3 w-3 rounded-full ring-1 ring-black/10"
+              />
               <span>{lang === 'th' ? 'วันนี้ (Today)' : 'Today'}</span>
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="inline-flex items-center gap-0.5">
-                <span className="h-2 w-2 rounded-full bg-[#F59BB8]" />
-                <span className="h-2 w-2 rounded-full bg-[#9BB664]" />
+                <span
+                  style={{ backgroundColor: calColors.logged }}
+                  className="h-2 w-2 rounded-full"
+                />
+                <span
+                  style={{ backgroundColor: calColors.noSpend }}
+                  className="h-2 w-2 rounded-full"
+                />
               </span>
               <span>
-                {lang === 'th' ? 'จุดมุม = วันที่ล่วงหน้า' : 'Corner dot = Upcoming'}
+                {lang === 'th'
+                  ? 'จุดมุม = วันที่ล่วงหน้า'
+                  : 'Corner dot = Upcoming'}
               </span>
             </span>
           </div>
@@ -538,9 +717,17 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                 <button
                   type="button"
                   onClick={() => handleToggleNoSpendDate(activeDateValue)}
-                  className={`rounded-2xl px-3 py-2 text-xs transition cursor-pointer ring-1 ${
+                  style={
                     isSelectedDayMarkedNoSpend
-                      ? 'bg-[#9BB664] text-[#18181B] ring-[#9BB664]'
+                      ? {
+                          backgroundColor: calColors.noSpend,
+                          color: getReadableCalendarTextColor(calColors.noSpend),
+                        }
+                      : undefined
+                  }
+                  className={`rounded-2xl px-3 py-2 text-xs transition cursor-pointer ring-1 whitespace-nowrap ${
+                    isSelectedDayMarkedNoSpend
+                      ? 'ring-black/10'
                       : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#52525B] ring-[#18181B]/10'
                   }`}
                 >
@@ -557,7 +744,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
               <button
                 type="button"
                 onClick={() => handleOpenAdd(activeDateValue)}
-                className="rounded-2xl gf-tactile-light px-3.5 py-2 text-xs cursor-pointer"
+                className="rounded-2xl gf-tactile-light px-3.5 py-2 text-xs cursor-pointer whitespace-nowrap"
               >
                 + {lang === 'th' ? 'เพิ่มรายการวันนี้' : 'Log Day'}
               </button>
@@ -565,16 +752,16 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
           </div>
 
           <div className="grid grid-cols-2 gap-3 tabular-nums">
-            <div className="rounded-2xl bg-[#F7F7F6] p-3.5">
+            <div className="rounded-2xl bg-[#F7F7F6] p-3.5 min-w-0">
               <p className="text-xs text-[#71717A]">{t(lang, 'income')}</p>
-              <p className="text-base text-[#16A34A] mt-0.5">
+              <p className="text-sm sm:text-base text-[#16A34A] mt-0.5 truncate">
                 +{formatMoney(selectedDayInfo.income, currency, locale)}
               </p>
             </div>
 
-            <div className="rounded-2xl bg-[#F7F7F6] p-3.5">
+            <div className="rounded-2xl bg-[#F7F7F6] p-3.5 min-w-0">
               <p className="text-xs text-[#71717A]">{t(lang, 'expense')}</p>
-              <p className="text-base text-[#E11D48] mt-0.5">
+              <p className="text-sm sm:text-base text-[#E11D48] mt-0.5 truncate">
                 -{formatMoney(selectedDayInfo.expense, currency, locale)}
               </p>
             </div>

@@ -18,6 +18,12 @@ import { TransactionRowActionModal } from '../components/TransactionRowActionMod
 import { useFinance } from '../store/financeStore';
 import { getTodayDateString } from '../store/seedData';
 import { FinanceTransaction } from '../types/finance';
+import {
+  CALENDAR_COLORS_UPDATED_EVENT,
+  CalendarThemeColors,
+  getReadableCalendarTextColor,
+  loadCalendarColors,
+} from '../utils/calendarColors';
 import { DEFAULT_DONUT_PALETTE } from '../utils/chartColors';
 import {
   calculateBudgetProgress,
@@ -153,6 +159,24 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
   const [selectedActionTx, setSelectedActionTx] =
     useState<FinanceTransaction | null>(null);
+
+  // ซิงก์สีปฏิทิน (Logged / No spend / Today) จาก CalendarPage
+  const [calColors, setCalColors] = useState<CalendarThemeColors>(() =>
+    loadCalendarColors(activeProfile.id)
+  );
+
+  useEffect(() => {
+    setCalColors(loadCalendarColors(activeProfile.id));
+    const syncCalColors = () => {
+      setCalColors(loadCalendarColors(activeProfile.id));
+    };
+    window.addEventListener(CALENDAR_COLORS_UPDATED_EVENT, syncCalColors);
+    window.addEventListener('storage', syncCalColors);
+    return () => {
+      window.removeEventListener(CALENDAR_COLORS_UPDATED_EVENT, syncCalColors);
+      window.removeEventListener('storage', syncCalColors);
+    };
+  }, [activeProfile.id]);
 
   // สถานะสำหรับปรับแต่ง KPI Card เมื่อกดค้าง (Long-Press)
   const [kpiStyles, setKpiStyles] = useState<
@@ -823,7 +847,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       : '0%';
 
   return (
-    <div className="space-y-6 pb-16">
+    <div className="space-y-6 pb-24 lg:pb-16">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div className="min-w-0">
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1C1C1E]">
@@ -864,7 +888,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </div>
       </div>
 
-      {/* แถว KPI Cards 4 ใบ: Frosted Acrylic + ฟอนต์ Dot-Matrix (ค่าเงิน, ค่าเปอร์เซ็นต์ และหน่วยเงิน) */}
+      {/* แถว KPI Cards 4 ใบ: Frosted Acrylic + ฟอนต์ Dot-Matrix */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch">
         {/* KPI 1: Left overall budget */}
         <SmoothReveal
@@ -1243,7 +1267,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </SmoothReveal>
       </div>
 
-      {/* แถวกลาง 3 คอลัมน์: Vertical Bio ID Card | Logging streak | Coming up */}
+      {/* แถวกลาง 3 คอลัมน์: Vertical Bio ID Card | Logging streak (ซิงก์สีปฏิทิน) | Coming up */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
         <OverviewBioIdCard />
 
@@ -1297,18 +1321,29 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 );
               }
 
-              const bgClass = cell.isToday
-                ? 'bg-[#2B1E29] text-white font-bold'
+              const customBg = cell.isToday
+                ? calColors.today
                 : cell.isNoSpend
-                  ? 'bg-[#9BB664] text-[#18181B] font-bold'
+                  ? calColors.noSpend
                   : cell.isLogged
-                    ? 'bg-[#F59BB8] text-[#18181B] font-bold'
-                    : 'bg-[#F3F2EE] text-[#6E6E73]';
+                    ? calColors.logged
+                    : undefined;
+
+              const customText = customBg
+                ? getReadableCalendarTextColor(customBg)
+                : undefined;
 
               return (
                 <div
                   key={cell.iso}
-                  className={`aspect-square w-full rounded-xl flex items-center justify-center ${bgClass}`}
+                  style={
+                    customBg
+                      ? { backgroundColor: customBg, color: customText }
+                      : undefined
+                  }
+                  className={`aspect-square w-full rounded-xl flex items-center justify-center ${
+                    customBg ? 'font-bold' : 'bg-[#F3F2EE] text-[#6E6E73]'
+                  }`}
                 >
                   {cell.day}
                 </div>
@@ -1316,17 +1351,26 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             })}
           </div>
 
-          <div className="flex items-center gap-3 pt-1 text-[10px] text-[#6E6E73]">
-            <span className="flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-xs bg-[#F59BB8]" />
+          <div className="flex flex-wrap items-center gap-3 pt-1 text-[10px] text-[#6E6E73]">
+            <span className="flex items-center gap-1.5">
+              <span
+                style={{ backgroundColor: calColors.logged }}
+                className="h-2.5 w-2.5 rounded-full ring-1 ring-black/10"
+              />
               {lang === 'th' ? 'บันทึกแล้ว' : 'Logged'}
             </span>
-            <span className="flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-xs bg-[#9BB664]" />
+            <span className="flex items-center gap-1.5">
+              <span
+                style={{ backgroundColor: calColors.noSpend }}
+                className="h-2.5 w-2.5 rounded-full ring-1 ring-black/10"
+              />
               {lang === 'th' ? 'ไม่มียอดจ่าย' : 'No spend'}
             </span>
-            <span className="flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-xs bg-[#2B1E29]" />
+            <span className="flex items-center gap-1.5">
+              <span
+                style={{ backgroundColor: calColors.today }}
+                className="h-2.5 w-2.5 rounded-full ring-1 ring-black/10"
+              />
               {lang === 'th' ? 'วันนี้' : 'Today'}
             </span>
           </div>
@@ -1646,7 +1690,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         onDelete={deleteTransaction}
       />
 
-      {/* Pop-up ปรับแต่งรูปพื้นหลัง & สีตัวอักษรของ KPI Card (เมื่อกดค้างหรือกดปุ่ม ✦) */}
+      {/* Pop-up ปรับแต่งรูปพื้นหลัง & สีตัวอักษรของ KPI Card (Color Preview ทรงวงกลม) */}
       {editingKpiKey !== null &&
         typeof document !== 'undefined' &&
         createPortal(
@@ -1674,7 +1718,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setEditingKpiKey(null)}
-                  className="h-8 w-8 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-xs text-[#18181B] flex items-center justify-center cursor-pointer"
+                  className="h-8 w-8 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-xs text-[#18181B] flex items-center justify-center cursor-pointer shrink-0"
                 >
                   ✕
                 </button>
@@ -1688,14 +1732,20 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
               {/* อัปโหลดรูปพื้นหลัง */}
               <div className="rounded-2xl bg-[#F7F7F6] p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs text-[#18181B]">
-                    {lang === 'th'
-                      ? 'รูปพื้นหลังการ์ด (≤ 4 MB)'
-                      : 'Card Background Image (≤ 4 MB)'}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <label className="inline-flex items-center rounded-xl gf-tactile-light px-3 py-1.5 text-xs cursor-pointer">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs text-[#18181B] leading-snug">
+                      {lang === 'th'
+                        ? 'รูปพื้นหลังการ์ด'
+                        : 'Card Background Image'}
+                    </p>
+                    <p className="text-[11px] text-[#71717A]">
+                      {lang === 'th' ? 'ขนาดไม่เกิน 4 MB' : 'Max size ≤ 4 MB'}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <label className="inline-flex items-center justify-center rounded-xl gf-tactile-light px-3.5 py-2 text-xs cursor-pointer whitespace-nowrap shrink-0">
                       {lang === 'th' ? 'อัปโหลดรูป' : 'Upload Image'}
                       <input
                         type="file"
@@ -1708,7 +1758,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                       <button
                         type="button"
                         onClick={() => setDraftBgImage('')}
-                        className="rounded-xl bg-white px-2.5 py-1.5 text-xs text-[#E11D48] ring-1 ring-[#18181B]/10 cursor-pointer"
+                        className="rounded-xl bg-white px-2.5 py-2 text-xs text-[#E11D48] ring-1 ring-[#18181B]/10 cursor-pointer whitespace-nowrap shrink-0"
                       >
                         {lang === 'th' ? 'ลบรูป' : 'Remove'}
                       </button>
@@ -1735,26 +1785,35 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 )}
               </div>
 
-              {/* เลือกสีตัวหนังสือ */}
+              {/* เลือกสีตัวหนังสือ (Preview สีเป็นวงกลม) */}
               <div className="rounded-2xl bg-[#F7F7F6] p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs text-[#18181B]">
+                  <span className="text-xs text-[#18181B] whitespace-nowrap">
                     {lang === 'th' ? 'สีตัวหนังสือในการ์ด' : 'Text Color'}
                   </span>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="color"
-                      value={draftTextColor}
-                      onChange={(e) => setDraftTextColor(e.target.value)}
-                      className="h-8 w-10 rounded-lg border border-[#18181B]/15 bg-white cursor-pointer p-0.5"
-                    />
+                  <div className="flex items-center gap-2 shrink-0">
+                    <label className="relative h-8 w-8 rounded-full overflow-hidden ring-1 ring-[#18181B]/20 bg-white cursor-pointer shrink-0 shadow-2xs">
+                      <input
+                        type="color"
+                        value={draftTextColor}
+                        onChange={(e) => setDraftTextColor(e.target.value)}
+                        aria-label={
+                          lang === 'th' ? 'เลือกสีตัวหนังสือ' : 'Pick text color'
+                        }
+                        className="absolute inset-0 opacity-0 cursor-pointer"
+                      />
+                      <span
+                        style={{ backgroundColor: draftTextColor }}
+                        className="block h-full w-full rounded-full"
+                      />
+                    </label>
                     <span className="text-xs text-[#52525B] tabular-nums">
                       {draftTextColor}
                     </span>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2.5">
                   {['#18181B', '#FFFFFF', '#FDE047', '#A7F3D0', '#FBCFE8'].map(
                     (presetHex) => (
                       <button
@@ -1762,7 +1821,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                         type="button"
                         onClick={() => setDraftTextColor(presetHex)}
                         style={{ backgroundColor: presetHex }}
-                        className={`h-7 w-7 rounded-full ring-1 ring-[#18181B]/20 cursor-pointer ${
+                        className={`h-7 w-7 rounded-full ring-1 ring-[#18181B]/20 cursor-pointer shrink-0 ${
                           draftTextColor.toUpperCase() === presetHex
                             ? 'ring-2 ring-[#18181B] ring-offset-2'
                             : ''
@@ -1777,23 +1836,23 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 <button
                   type="button"
                   onClick={handleResetKpiCustomStyle}
-                  className="rounded-xl px-3 py-2 text-xs text-[#71717A] hover:text-[#18181B] cursor-pointer"
+                  className="rounded-xl px-3 py-2 text-xs text-[#71717A] hover:text-[#18181B] cursor-pointer whitespace-nowrap"
                 >
                   {lang === 'th' ? 'คืนค่าเริ่มต้น' : 'Reset Default'}
                 </button>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => setEditingKpiKey(null)}
-                    className="rounded-xl bg-[#F7F7F6] px-3.5 py-2 text-xs text-[#18181B] cursor-pointer"
+                    className="rounded-xl bg-[#F7F7F6] px-3.5 py-2 text-xs text-[#18181B] cursor-pointer whitespace-nowrap"
                   >
                     {lang === 'th' ? 'ยกเลิก' : 'Cancel'}
                   </button>
                   <button
                     type="button"
                     onClick={handleSaveKpiCustomStyle}
-                    className="rounded-xl gf-tactile-dark px-4 py-2 text-xs cursor-pointer"
+                    className="rounded-xl gf-tactile-dark px-4 py-2 text-xs cursor-pointer whitespace-nowrap"
                   >
                     {lang === 'th' ? 'บันทึกการ์ด' : 'Save'}
                   </button>

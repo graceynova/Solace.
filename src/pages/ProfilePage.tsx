@@ -327,35 +327,35 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   };
 
   return (
-    <div className="space-y-6 pb-24 lg:pb-8">
+    <div className="space-y-6 pb-32 lg:pb-8">
       {/* Header */}
       <SmoothReveal delayMs={getStaggerDelay(0)} immediate>
-        <div className="rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div>
+        <div className="rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="min-w-0">
             <p className="text-xs uppercase tracking-wider text-[#71717A]">
               {activeProfile.name}
             </p>
             <h1 className="text-2xl sm:text-3xl tracking-tight text-[#18181B] mt-0.5">
               {lang === 'th' ? 'โปรไฟล์' : 'Profile'}
             </h1>
-            <p className="text-sm text-[#71717A] mt-0.5">
+            <p className="text-xs sm:text-sm text-[#71717A] mt-0.5">
               {lang === 'th'
                 ? 'ตั้งชื่อที่แสดงผล อัปโหลดรูปโปรไฟล์ และตั้งค่า Avatar PNG ไดคัทข้างอีเมล'
                 : 'Set your display name, upload a profile photo, and configure your cutout PNG avatar next to email'}
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             {onOpenAuthModal && (
               <button
                 type="button"
                 onClick={onOpenAuthModal}
-                className="rounded-2xl bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10 px-4 py-2 text-xs transition cursor-pointer"
+                className="rounded-2xl gf-tactile-light text-[#18181B] px-4 py-2 text-xs transition cursor-pointer whitespace-nowrap shrink-0"
               >
-                {lang === 'th' ? 'Log in / Sign up' : 'Log in / Sign up'}
+                Log in / Sign up
               </button>
             )}
-            <div className="rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/8 px-4 py-2 text-xs text-[#71717A]">
+            <div className="rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/8 px-4 py-2 text-xs text-[#71717A] whitespace-nowrap shrink-0">
               {lang === 'th' ? 'สกุลเงินหลัก:' : 'Base Currency:'}{' '}
               <strong className="text-[#18181B]">
                 {activeProfile.baseCurrency === 'THB'
@@ -423,7 +423,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                           </span>
                         )}
                         <span
-                          className={`rounded-full px-2.5 py-0.5 text-[11px] truncate ${
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] whitespace-nowrap shrink-0 ${
                             isCurrent
                               ? 'bg-white/15 text-white'
                               : 'bg-white text-[#71717A] ring-1 ring-[#18181B]/8'
@@ -437,7 +437,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                       </div>
 
                       {isCurrent && (
-                        <span className="text-xs text-[#BEF264] shrink-0">
+                        <span className="text-xs text-[#BEF264] whitespace-nowrap shrink-0">
                           {lang === 'th' ? 'ใช้งานอยู่' : 'Active'}
                         </span>
                       )}
@@ -460,7 +460,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                       <button
                         type="button"
                         onClick={() => handleSelectProfile(prof.id)}
-                        className="rounded-xl bg-white text-[#18181B] px-3 py-1.5 text-xs hover:bg-[#EFEFEE] transition cursor-pointer"
+                        className="rounded-xl bg-white text-[#18181B] px-3 py-1.5 text-xs hover:bg-[#EFEFEE] transition cursor-pointer whitespace-nowrap"
                       >
                         {lang === 'th' ? 'สลับไปใช้' : 'Switch'}
                       </button>
@@ -474,7 +474,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                       <button
                         type="button"
                         onClick={() => deleteProfile(prof.id)}
-                        className="text-xs text-[#E11D48] hover:underline cursor-pointer"
+                        className="text-xs text-[#E11D48] hover:underline cursor-pointer whitespace-nowrap"
                       >
                         {t(lang, 'deleteBtn')}
                       </button>
@@ -487,14 +487,14 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
         </section>
       </SmoothReveal>
 
-      {/* Left: Unified Profile Card (Details + Cutout PNG + Create Profile) | Right (or Below on Mobile): Big Floating Avatar */}
+      {/* Left: Unified Profile Card (Details + Cutout PNG + Create Profile) | Right: Big Floating Avatar */}
       <SmoothReveal delayMs={getStaggerDelay(3)}>
         <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-stretch">
-          {/* การ์ดรวมฝั่งซ้าย: Profile Details & Cutout PNG Avatar + Create New Profile */}
+          {/* การ์ดรวมฝั่งซ้าย */}
           <div className="md:col-span-7 rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 flex flex-col justify-between space-y-5">
             <div className="space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <div>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
                   <h2 className="text-lg text-[#18181B]">
                     {lang === 'th'
                       ? 'จัดการโปรไฟล์และ Avatar PNG'
@@ -506,7 +506,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                       : 'Edit current profile details or create a new profile in a pop-up'}
                   </p>
                 </div>
-                <span className="rounded-full bg-[#F7F7F6] px-3 py-1 text-[11px] text-[#71717A] ring-1 ring-[#18181B]/8 tabular-nums">
+                <span className="rounded-full bg-[#F7F7F6] px-3 py-1 text-[11px] text-[#71717A] ring-1 ring-[#18181B]/8 tabular-nums whitespace-nowrap shrink-0">
                   {state.profiles.length}{' '}
                   {lang === 'th' ? 'โปรไฟล์' : 'profiles'}
                 </span>
@@ -575,11 +575,11 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             </div>
 
             {/* ปุ่มเปิด Pop-up แก้ไขโปรไฟล์ และ สร้างโปรไฟล์ใหม่ */}
-            <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-[#18181B]/8">
+            <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2.5 pt-3 border-t border-[#18181B]/8">
               <button
                 type="button"
                 onClick={() => setModalMode('edit')}
-                className="rounded-2xl gf-tactile-dark px-4 py-2.5 text-xs cursor-pointer"
+                className="w-full sm:w-auto rounded-2xl gf-tactile-dark px-4 py-2.5 text-xs cursor-pointer whitespace-nowrap text-center"
               >
                 {lang === 'th' ? 'แก้ไขโปรไฟล์' : 'Edit Profile'}
               </button>
@@ -587,14 +587,14 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               <button
                 type="button"
                 onClick={() => setModalMode('create')}
-                className="rounded-2xl gf-tactile-light px-4 py-2.5 text-xs cursor-pointer"
+                className="w-full sm:w-auto rounded-2xl gf-tactile-light px-4 py-2.5 text-xs cursor-pointer whitespace-nowrap text-center"
               >
                 + {lang === 'th' ? 'สร้างโปรไฟล์ใหม่' : 'Create New Profile'}
               </button>
             </div>
           </div>
 
-          {/* ฝั่งขวา (และอยู่ด้านล่างเมื่อใช้บนมือถือ): Big Floating Avatar */}
+          {/* ฝั่งขวา: Big Floating Avatar */}
           <div className="md:col-span-5">
             <BigFloatingAvatarStage
               profileId={activeProfile.id}

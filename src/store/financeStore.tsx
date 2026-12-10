@@ -7,35 +7,34 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
   BehaviorTag,
   BudgetTarget,
-  DebtItem,
   EstimateSubItem,
   FinanceAccount,
   FinanceCategory,
   FinanceProfile,
   FinanceState,
+  FinanceSubCategory,
   FinanceTransaction,
-  InsuranceItem,
   LanguageCode,
   MonthlyEstimateGroup,
-  SinkingFundItem,
-  SubscriptionItem,
+  OverallBudgetConfig,
+  SavingsPlanDeposit,
+  SavingsPlanItem,
+  SavingsPlanStatus,
 } from '../types/finance';
-import {
-  advanceDateByCycle,
-  convertCurrencyAmount,
-  resolveLinkedParentAccount,
-} from '../utils/financeCalc';
+import { PresetCategoryTemplate } from '../data/presetCategories';
+import { convertCurrencyAmount } from '../utils/financeCalc';
 import {
   createSeedFinanceState,
   getCurrentYearMonth,
   getTodayDateString,
 } from './seedData';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
 const LEGACY_STORAGE_KEY = 'grace_finance_state_v1';
+const LEGACY_SUBCAT_STORAGE_KEY = 'grace_finance_subcategories_v1';
 const GUEST_LANG_KEY = 'grace_finance_guest_lang_v1';
 
 function getUserStorageKey(userId: string): string {
@@ -51,17 +50,31 @@ function loadGuestLanguage(): LanguageCode {
   }
 }
 
-function normalizeStateArrays(rawState: FinanceState): FinanceState {
+function loadLegacySubCategories(): FinanceSubCategory[] {
+  try {
+    const raw = localStorage.getItem(LEGACY_SUBCAT_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as FinanceSubCategory[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function hydrateWithSubCategories(base: FinanceState): FinanceState {
+  const withArrays: FinanceState = {
+    ...base,
+    overallBudgets: Array.isArray(base.overallBudgets) ? base.overallBudgets : [],
+    savingsPlans: Array.isArray(base.savingsPlans) ? base.savingsPlans : [],
+  };
+
+  if (Array.isArray(withArrays.subCategories) && withArrays.subCategories.length > 0) {
+    return withArrays;
+  }
+  const legacySubs = loadLegacySubCategories();
   return {
-    ...rawState,
-    debts: Array.isArray(rawState.debts) ? rawState.debts : [],
-    subscriptions: Array.isArray(rawState.subscriptions)
-      ? rawState.subscriptions
-      : [],
-    sinkingFunds: Array.isArray(rawState.sinkingFunds)
-      ? rawState.sinkingFunds
-      : [],
-    insurances: Array.isArray(rawState.insurances) ? rawState.insurances : [],
+    ...withArrays,
+    subCategories: legacySubs,
   };
 }
 
@@ -85,14 +98,13 @@ function createGuestEmptyState(
     profiles: [guestProfile],
     accounts: [],
     categories: [],
+    subCategories: [],
     tags: [],
     transactions: [],
     budgets: [],
+    overallBudgets: [],
+    savingsPlans: [],
     estimates: [],
-    debts: [],
-    subscriptions: [],
-    sinkingFunds: [],
-    insurances: [],
     exchangeRatesToTHB: {
       THB: 1,
       USD: 35.5,
@@ -109,19 +121,14 @@ function loadUserStateFromLocal(userId: string): FinanceState {
     const rawUser = localStorage.getItem(userKey);
     if (rawUser) {
       const parsed = JSON.parse(rawUser) as FinanceState;
-      if (
-        parsed &&
-        Array.isArray(parsed.profiles) &&
-        parsed.profiles.length > 0
-      ) {
-        return normalizeStateArrays({
+      if (parsed && Array.isArray(parsed.profiles) && parsed.profiles.length > 0) {
+        return hydrateWithSubCategories({
           ...createSeedFinanceState(),
           ...parsed,
         });
       }
     }
 
-    // ถ้าเพิ่งล็อกอินครั้งแรกและเคยมีข้อมูลเดิมในเครื่อง ให้ดึงมาใช้ต่อโดยไม่หาย
     const rawLegacy = localStorage.getItem(LEGACY_STORAGE_KEY);
     if (rawLegacy) {
       const parsedLegacy = JSON.parse(rawLegacy) as FinanceState;
@@ -130,7 +137,7 @@ function loadUserStateFromLocal(userId: string): FinanceState {
         Array.isArray(parsedLegacy.profiles) &&
         parsedLegacy.profiles.length > 0
       ) {
-        return normalizeStateArrays({
+        return hydrateWithSubCategories({
           ...createSeedFinanceState(),
           ...parsedLegacy,
         });
@@ -139,92 +146,116 @@ function loadUserStateFromLocal(userId: string): FinanceState {
   } catch {
     // ignore storage errors
   }
-  return normalizeStateArrays(createSeedFinanceState());
+  return hydrateWithSubCategories(createSeedFinanceState());
 }
 
-function resolveDeltaAccountId(
-  accounts: FinanceAccount[],
-  accountId: string | undefined
-): string {
-  if (!accountId) return '';
-  const target = accounts.find((a) => a.id === accountId);
-  if (!target) return accountId;
-  const parent = resolveLinkedParentAccount(target, accounts);
-  return parent ? parent.id : target.id;
+function roundMoney2(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(value * 100) / 100;
+}
+
+function resolveDeltaForAccount(
+  acc: FinanceAccount,
+  tx: FinanceTransaction,
+  baseCurrency: string,
+  ratesToTHB: Record<string, number>
+): number {
+  const accCur = (acc.currency || baseCurrency).toUpperCase();
+  const txCur = (tx.currency || baseCurrency).toUpperCase();
+  const baseCur = (baseCurrency || 'THB').toUpperCase();
+
+  if (accCur === txCur) {
+    return roundMoney2(tx.amount);
+  }
+  if (accCur === baseCur) {
+    return roundMoney2(tx.baseAmount);
+  }
+  return roundMoney2(
+    convertCurrencyAmount(tx.baseAmount, baseCur, accCur, ratesToTHB)
+  );
 }
 
 function applyAccountDelta(
   accounts: FinanceAccount[],
   tx: FinanceTransaction,
-  direction: 1 | -1
+  direction: 1 | -1,
+  baseCurrency: string,
+  ratesToTHB: Record<string, number>
 ): FinanceAccount[] {
-  const effectiveFromId = resolveDeltaAccountId(accounts, tx.accountId);
-  const effectiveToId = resolveDeltaAccountId(accounts, tx.toAccountId);
-
   return accounts.map((acc) => {
-    if (tx.type === 'income' && effectiveFromId && acc.id === effectiveFromId) {
+    if (tx.type === 'income' && acc.id === tx.accountId) {
+      const delta = resolveDeltaForAccount(acc, tx, baseCurrency, ratesToTHB);
       const nextBal =
         acc.kind === 'credit_card'
-          ? acc.balance - direction * tx.amount
-          : acc.balance + direction * tx.amount;
+          ? roundMoney2(acc.balance - direction * delta)
+          : roundMoney2(acc.balance + direction * delta);
       return { ...acc, balance: nextBal };
     }
-    if (
-      tx.type === 'expense' &&
-      effectiveFromId &&
-      acc.id === effectiveFromId
-    ) {
+    if (tx.type === 'expense' && acc.id === tx.accountId) {
+      const delta = resolveDeltaForAccount(acc, tx, baseCurrency, ratesToTHB);
       const nextBal =
         acc.kind === 'credit_card'
-          ? acc.balance + direction * tx.amount
-          : acc.balance - direction * tx.amount;
+          ? roundMoney2(acc.balance + direction * delta)
+          : roundMoney2(acc.balance - direction * delta);
       return { ...acc, balance: nextBal };
     }
     if (tx.type === 'transfer') {
-      if (effectiveFromId && acc.id === effectiveFromId) {
-        return { ...acc, balance: acc.balance - direction * tx.amount };
+      if (acc.id === tx.accountId) {
+        const outDelta = resolveDeltaForAccount(
+          acc,
+          tx,
+          baseCurrency,
+          ratesToTHB
+        );
+        return {
+          ...acc,
+          balance: roundMoney2(acc.balance - direction * outDelta),
+        };
       }
-      if (effectiveToId && acc.id === effectiveToId) {
-        return { ...acc, balance: acc.balance + direction * tx.amount };
+      if (tx.toAccountId && acc.id === tx.toAccountId) {
+        const inDelta = resolveDeltaForAccount(
+          acc,
+          tx,
+          baseCurrency,
+          ratesToTHB
+        );
+        return {
+          ...acc,
+          balance: roundMoney2(acc.balance + direction * inDelta),
+        };
       }
     }
     return acc;
   });
 }
 
-export interface DebtPaymentOptions {
-  amount: number;
-  date?: string;
-  accountId?: string;
-  categoryId?: string;
-  note?: string;
-  createTransaction?: boolean;
-}
-
-export interface RecurringPaymentOptions {
-  date?: string;
-  accountId?: string;
-  categoryId?: string;
-  note?: string;
-  createTransaction?: boolean;
-}
-
-export interface SinkingFundContributeOptions {
-  amount: number;
-  date?: string;
-  fromAccountId?: string;
-  toAccountId?: string;
-  note?: string;
-  createTransfer?: boolean;
-}
-
-export interface SinkingFundSpendOptions {
-  amount: number;
-  date?: string;
-  accountId?: string;
-  categoryId?: string;
-  note?: string;
-  createExpense?: boolean;
+function applySavingsDepositToAccounts(
+  accounts: FinanceAccount[],
+  accountId: string | undefined,
+  depositAmount: number,
+  planCurrency: string,
+  direction: 1 | -1,
+  ratesToTHB: Record<string, number>
+): FinanceAccount[] {
+  if (!accountId || !Number.isFinite(depositAmount) || depositAmount <= 0) {
+    return accounts;
+  }
+  return accounts.map((acc) => {
+    if (acc.id !== accountId) return acc;
+    const accCur = (acc.currency || planCurrency).toUpperCase();
+    const srcCur = (planCurrency || accCur).toUpperCase();
+    const converted =
+      accCur === srcCur
+        ? roundMoney2(depositAmount)
+        : roundMoney2(
+            convertCurrencyAmount(depositAmount, srcCur, accCur, ratesToTHB)
+          );
+    const nextBal =
+      acc.kind === 'credit_card'
+        ? roundMoney2(acc.balance - direction * converted)
+        : roundMoney2(acc.balance + direction * converted);
+    return { ...acc, balance: nextBal };
+  });
 }
 
 interface FinanceProviderProps {
@@ -251,24 +282,38 @@ interface FinanceContextValue {
   setBaseCurrency: (currency: string) => void;
   setCarryOverEnabled: (enabled: boolean) => void;
   setExchangeRate: (currency: string, rateToTHB: number) => void;
-  updateExchangeRate: (currency: string, rateToTHB: number) => void;
 
   // Account & card actions
   addAccount: (account: Omit<FinanceAccount, 'id' | 'profileId'>) => void;
   updateAccount: (accountId: string, patch: Partial<FinanceAccount>) => void;
   deleteAccount: (accountId: string) => void;
 
-  // Category & tag actions
+  // Category, Sub-category & Tag actions
   addCategory: (
-    category: Omit<FinanceCategory, 'id' | 'profileId'> & {
-      profileId?: string;
-    }
-  ) => void;
+    category: Omit<FinanceCategory, 'id' | 'profileId'> & { profileId?: string }
+  ) => FinanceCategory;
   updateCategory: (
     categoryId: string,
     patch: Partial<Omit<FinanceCategory, 'id'>>
   ) => void;
   deleteCategory: (categoryId: string) => void;
+  toggleCategoryInUse: (categoryId: string, nextInUse?: boolean) => void;
+  activatePresetCategory: (preset: PresetCategoryTemplate) => string;
+  reorderCategories: (
+    orderedIds: string[],
+    kindScope?: 'income' | 'expense'
+  ) => void;
+  deleteUnusedCategories: (kindScope?: 'income' | 'expense') => void;
+
+  addSubCategory: (
+    sub: Omit<FinanceSubCategory, 'id' | 'profileId'> & { profileId?: string }
+  ) => FinanceSubCategory;
+  updateSubCategory: (
+    subId: string,
+    patch: Partial<Omit<FinanceSubCategory, 'id'>>
+  ) => void;
+  deleteSubCategory: (subId: string) => void;
+
   addTag: (name: string, color?: string) => void;
   deleteTag: (tagId: string) => void;
 
@@ -280,6 +325,7 @@ interface FinanceContextValue {
     > & {
       date?: string;
       exchangeRateToBase?: number;
+      baseAmount?: number;
       createdAt?: string;
     }
   ) => void;
@@ -290,9 +336,47 @@ interface FinanceContextValue {
   deleteTransaction: (txId: string) => void;
 
   // Budget & target actions
+  setOverallBudget: (kind: 'expense' | 'income', monthlyAmount: number) => void;
   addBudget: (budget: Omit<BudgetTarget, 'id' | 'profileId'>) => void;
+  upsertBudget: (
+    budget: Omit<BudgetTarget, 'id' | 'profileId'> & { id?: string }
+  ) => void;
   updateBudget: (budgetId: string, patch: Partial<BudgetTarget>) => void;
   deleteBudget: (budgetId: string) => void;
+
+  // Savings plan actions
+  addSavingsPlan: (
+    plan: Omit<
+      SavingsPlanItem,
+      'id' | 'profileId' | 'savedAmount' | 'status' | 'deposits' | 'createdAt'
+    > & {
+      savedAmount?: number;
+      status?: SavingsPlanStatus;
+      deposits?: SavingsPlanDeposit[];
+    }
+  ) => SavingsPlanItem;
+  updateSavingsPlan: (
+    planId: string,
+    patch: Partial<Omit<SavingsPlanItem, 'id' | 'profileId'>>
+  ) => void;
+  deleteSavingsPlan: (planId: string) => void;
+  recordSavingsDeposit: (
+    planId: string,
+    input: {
+      amount: number;
+      date?: string;
+      installmentIndex?: number;
+      accountId?: string;
+      note?: string;
+    }
+  ) => void;
+  toggleSavingsInstallment: (
+    planId: string,
+    installmentIndex: number,
+    amount: number,
+    accountId?: string,
+    date?: string
+  ) => void;
 
   // Monthly estimate actions
   addEstimateGroup: (title: string, kind: 'income' | 'expense') => void;
@@ -304,57 +388,6 @@ interface FinanceContextValue {
     patch: Partial<EstimateSubItem>
   ) => void;
   deleteEstimateItem: (groupId: string, itemId: string) => void;
-
-  // 1. Debt & Installments actions
-  addDebt: (
-    debt: Omit<DebtItem, 'id' | 'profileId' | 'createdAt'>
-  ) => void;
-  updateDebt: (debtId: string, patch: Partial<DebtItem>) => void;
-  deleteDebt: (debtId: string) => void;
-  recordDebtPayment: (debtId: string, options: DebtPaymentOptions) => void;
-
-  // 2. Subscriptions actions
-  addSubscription: (
-    sub: Omit<SubscriptionItem, 'id' | 'profileId' | 'createdAt'>
-  ) => void;
-  updateSubscription: (
-    subId: string,
-    patch: Partial<SubscriptionItem>
-  ) => void;
-  deleteSubscription: (subId: string) => void;
-  recordSubscriptionPayment: (
-    subId: string,
-    options?: RecurringPaymentOptions
-  ) => void;
-
-  // 3. Sinking Funds actions
-  addSinkingFund: (
-    fund: Omit<SinkingFundItem, 'id' | 'profileId' | 'createdAt'>
-  ) => void;
-  updateSinkingFund: (
-    fundId: string,
-    patch: Partial<SinkingFundItem>
-  ) => void;
-  deleteSinkingFund: (fundId: string) => void;
-  contributeSinkingFund: (
-    fundId: string,
-    options: SinkingFundContributeOptions
-  ) => void;
-  spendFromSinkingFund: (
-    fundId: string,
-    options: SinkingFundSpendOptions
-  ) => void;
-
-  // 4. Insurance actions
-  addInsurance: (
-    ins: Omit<InsuranceItem, 'id' | 'profileId' | 'createdAt'>
-  ) => void;
-  updateInsurance: (insId: string, patch: Partial<InsuranceItem>) => void;
-  deleteInsurance: (insId: string) => void;
-  recordInsurancePayment: (
-    insId: string,
-    options?: RecurringPaymentOptions
-  ) => void;
 
   // Import / Export / Reset
   exportStateJson: () => string;
@@ -370,9 +403,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
 }) => {
   const isAuthenticated = Boolean(authUserId);
   const [state, setState] = useState<FinanceState>(() =>
-    authUserId
-      ? loadUserStateFromLocal(authUserId)
-      : createGuestEmptyState()
+    authUserId ? loadUserStateFromLocal(authUserId) : createGuestEmptyState()
   );
   const [selectedYearMonth, setSelectedYearMonth] =
     useState<string>(getCurrentYearMonth);
@@ -425,7 +456,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
         ) {
           skipNextAutoSaveRef.current = true;
           setState(
-            normalizeStateArrays({
+            hydrateWithSubCategories({
               ...createSeedFinanceState(),
               ...(data.payload as FinanceState),
             })
@@ -497,13 +528,6 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
     );
   }, [state.profiles, state.activeProfileId]);
 
-  const mutateWithTimestamp = useCallback(
-    (updater: (prev: FinanceState) => FinanceState) => {
-      setState((prev) => normalizeStateArrays(updater(prev)));
-    },
-    []
-  );
-
   const syncNow = useCallback(async () => {
     if (!authUserId || !isSupabaseConfigured || !supabase) {
       setCloudStatus('local');
@@ -520,6 +544,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
         },
         { onConflict: 'user_id' }
       );
+
       if (error) {
         setCloudStatus('error');
         return;
@@ -531,8 +556,6 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
     }
   }, [authUserId, state]);
 
-  /* ==================== Profile Actions ==================== */
-
   const switchProfile = useCallback((profileId: string) => {
     setState((prev) => ({
       ...prev,
@@ -541,343 +564,536 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
   }, []);
 
   const addProfile = useCallback(
-    (name: string, baseCurrency = 'THB', subtitle = '') => {
+    (name: string, baseCurrency = 'THB', subtitle?: string) => {
       const trimmed = name.trim();
       if (!trimmed) return;
-      const newId = `prof-${Date.now()}`;
+      const id = `prof-${Date.now()}`;
       const newProfile: FinanceProfile = {
-        id: newId,
+        id,
         name: trimmed,
-        subtitle: subtitle.trim() || undefined,
-        baseCurrency: baseCurrency.toUpperCase() || 'THB',
+        subtitle: subtitle?.trim() || undefined,
+        baseCurrency,
+        carryOverEnabled: true,
         language: activeProfile.language,
-        carryOverEnabled: false,
       };
-      mutateWithTimestamp((prev) => ({
+      setState((prev) => ({
         ...prev,
-        activeProfileId: newId,
+        activeProfileId: id,
         profiles: [...prev.profiles, newProfile],
+        accounts: [
+          ...prev.accounts,
+          {
+            id: `acc-${Date.now()}`,
+            profileId: id,
+            name: `${trimmed} - กระเป๋าหลัก`,
+            kind: 'bank',
+            currency: baseCurrency,
+            balance: 0,
+            iconType: 'preset',
+            iconValue: 'bank',
+            accentColor: '#10B981',
+          },
+        ],
       }));
     },
-    [activeProfile.language, mutateWithTimestamp]
+    [activeProfile.language]
   );
 
   const updateProfile = useCallback(
     (profileId: string, patch: Partial<FinanceProfile>) => {
-      mutateWithTimestamp((prev) => ({
+      setState((prev) => ({
         ...prev,
         profiles: prev.profiles.map((p) =>
           p.id === profileId ? { ...p, ...patch } : p
         ),
       }));
     },
-    [mutateWithTimestamp]
+    []
   );
 
-  const deleteProfile = useCallback(
-    (profileId: string) => {
-      mutateWithTimestamp((prev) => {
-        if (prev.profiles.length <= 1) return prev;
-        const remaining = prev.profiles.filter((p) => p.id !== profileId);
-        const nextActive =
-          prev.activeProfileId === profileId
-            ? remaining[0].id
-            : prev.activeProfileId;
-
-        return {
-          ...prev,
-          activeProfileId: nextActive,
-          profiles: remaining,
-          accounts: prev.accounts.filter((a) => a.profileId !== profileId),
-          categories: prev.categories.filter((c) => c.profileId !== profileId),
-          tags: prev.tags.filter((t) => t.profileId !== profileId),
-          transactions: prev.transactions.filter(
-            (tx) => tx.profileId !== profileId
-          ),
-          budgets: prev.budgets.filter((b) => b.profileId !== profileId),
-          estimates: prev.estimates.filter((e) => e.profileId !== profileId),
-          debts: (prev.debts || []).filter((d) => d.profileId !== profileId),
-          subscriptions: (prev.subscriptions || []).filter(
-            (s) => s.profileId !== profileId
-          ),
-          sinkingFunds: (prev.sinkingFunds || []).filter(
-            (f) => f.profileId !== profileId
-          ),
-          insurances: (prev.insurances || []).filter(
-            (ins) => ins.profileId !== profileId
-          ),
-        };
-      });
-    },
-    [mutateWithTimestamp]
-  );
+  const deleteProfile = useCallback((profileId: string) => {
+    setState((prev) => {
+      if (prev.profiles.length <= 1) return prev;
+      const remaining = prev.profiles.filter((p) => p.id !== profileId);
+      const nextActive =
+        prev.activeProfileId === profileId
+          ? remaining[0].id
+          : prev.activeProfileId;
+      return {
+        ...prev,
+        activeProfileId: nextActive,
+        profiles: remaining,
+        accounts: prev.accounts.filter((a) => a.profileId !== profileId),
+        transactions: prev.transactions.filter((t) => t.profileId !== profileId),
+        budgets: prev.budgets.filter((b) => b.profileId !== profileId),
+        overallBudgets: (prev.overallBudgets || []).filter(
+          (o) => o.profileId !== profileId
+        ),
+        savingsPlans: (prev.savingsPlans || []).filter(
+          (s) => s.profileId !== profileId
+        ),
+        estimates: prev.estimates.filter((e) => e.profileId !== profileId),
+      };
+    });
+  }, []);
 
   const setLanguage = useCallback(
-    (lang: LanguageCode) => {
+    (language: LanguageCode) => {
       try {
-        localStorage.setItem(GUEST_LANG_KEY, lang);
+        localStorage.setItem(GUEST_LANG_KEY, language);
       } catch {
         // ignore
       }
-      mutateWithTimestamp((prev) => ({
-        ...prev,
-        profiles: prev.profiles.map((p) =>
-          p.id === prev.activeProfileId ? { ...p, language: lang } : p
-        ),
-      }));
+      if (!authUserId) {
+        setState(createGuestEmptyState(language));
+        return;
+      }
+      updateProfile(activeProfile.id, { language });
     },
-    [mutateWithTimestamp]
+    [authUserId, activeProfile.id, updateProfile]
   );
 
   const setBaseCurrency = useCallback(
-    (currency: string) => {
-      const clean = currency.trim().toUpperCase();
-      if (!clean) return;
-      mutateWithTimestamp((prev) => {
-        const nextTransactions = prev.transactions.map((tx) => {
-          if (tx.profileId !== prev.activeProfileId) return tx;
-          const nextBaseAmount = convertCurrencyAmount(
-            tx.amount,
-            tx.currency,
-            clean,
-            prev.exchangeRatesToTHB
+    (baseCurrency: string) => {
+      setState((prev) => {
+        const updatedProfiles = prev.profiles.map((p) =>
+          p.id === activeProfile.id ? { ...p, baseCurrency } : p
+        );
+        const updatedTransactions = prev.transactions.map((tx) => {
+          if (tx.profileId !== activeProfile.id) return tx;
+          const nextBaseAmount = roundMoney2(
+            convertCurrencyAmount(
+              tx.amount,
+              tx.currency,
+              baseCurrency,
+              prev.exchangeRatesToTHB
+            )
           );
-          const rate = tx.amount > 0 ? nextBaseAmount / tx.amount : 1;
           return {
             ...tx,
-            exchangeRateToBase: rate,
             baseAmount: nextBaseAmount,
+            exchangeRateToBase: tx.amount > 0 ? nextBaseAmount / tx.amount : 1,
           };
         });
-
         return {
           ...prev,
-          profiles: prev.profiles.map((p) =>
-            p.id === prev.activeProfileId ? { ...p, baseCurrency: clean } : p
-          ),
-          transactions: nextTransactions,
+          profiles: updatedProfiles,
+          transactions: updatedTransactions,
         };
       });
     },
-    [mutateWithTimestamp]
+    [activeProfile.id]
   );
 
   const setCarryOverEnabled = useCallback(
-    (enabled: boolean) => {
-      mutateWithTimestamp((prev) => ({
-        ...prev,
-        profiles: prev.profiles.map((p) =>
-          p.id === prev.activeProfileId
-            ? { ...p, carryOverEnabled: enabled }
-            : p
-        ),
-      }));
+    (carryOverEnabled: boolean) => {
+      updateProfile(activeProfile.id, { carryOverEnabled });
     },
-    [mutateWithTimestamp]
+    [activeProfile.id, updateProfile]
   );
 
   const setExchangeRate = useCallback(
     (currency: string, rateToTHB: number) => {
-      const clean = currency.trim().toUpperCase();
-      if (!clean || !Number.isFinite(rateToTHB) || rateToTHB <= 0) return;
-      mutateWithTimestamp((prev) => {
-        const nextRates = {
+      if (!Number.isFinite(rateToTHB) || rateToTHB <= 0) return;
+      const code = currency.trim().toUpperCase();
+      if (!code) return;
+      setState((prev) => ({
+        ...prev,
+        exchangeRatesToTHB: {
           ...prev.exchangeRatesToTHB,
-          [clean]: rateToTHB,
-        };
-        const activeProf =
-          prev.profiles.find((p) => p.id === prev.activeProfileId) ??
-          prev.profiles[0];
-        const nextTransactions = prev.transactions.map((tx) => {
-          if (tx.profileId !== activeProf.id) return tx;
-          const nextBaseAmount = convertCurrencyAmount(
-            tx.amount,
-            tx.currency,
-            activeProf.baseCurrency,
-            nextRates
-          );
-          const rate = tx.amount > 0 ? nextBaseAmount / tx.amount : 1;
-          return {
-            ...tx,
-            exchangeRateToBase: rate,
-            baseAmount: nextBaseAmount,
-          };
-        });
-
-        return {
-          ...prev,
-          exchangeRatesToTHB: nextRates,
-          transactions: nextTransactions,
-        };
-      });
+          [code]: rateToTHB,
+        },
+      }));
     },
-    [mutateWithTimestamp]
+    []
   );
-
-  /* ==================== Account & Card Actions ==================== */
 
   const addAccount = useCallback(
     (account: Omit<FinanceAccount, 'id' | 'profileId'>) => {
       const newAcc: FinanceAccount = {
         ...account,
-        id: `acc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: `acc-${Date.now()}`,
         profileId: activeProfile.id,
       };
-      mutateWithTimestamp((prev) => ({
+      setState((prev) => ({
         ...prev,
         accounts: [...prev.accounts, newAcc],
       }));
     },
-    [activeProfile.id, mutateWithTimestamp]
+    [activeProfile.id]
   );
 
   const updateAccount = useCallback(
     (accountId: string, patch: Partial<FinanceAccount>) => {
-      mutateWithTimestamp((prev) => ({
+      setState((prev) => ({
         ...prev,
         accounts: prev.accounts.map((a) =>
           a.id === accountId ? { ...a, ...patch } : a
         ),
       }));
     },
-    [mutateWithTimestamp]
+    []
   );
 
-  const deleteAccount = useCallback(
-    (accountId: string) => {
-      mutateWithTimestamp((prev) => ({
-        ...prev,
-        accounts: prev.accounts.filter((a) => a.id !== accountId),
-      }));
-    },
-    [mutateWithTimestamp]
-  );
-
-  /* ==================== Category & Tag Actions ==================== */
+  const deleteAccount = useCallback((accountId: string) => {
+    setState((prev) => ({
+      ...prev,
+      accounts: prev.accounts.filter((a) => a.id !== accountId),
+    }));
+  }, []);
 
   const addCategory = useCallback(
     (
       category: Omit<FinanceCategory, 'id' | 'profileId'> & {
         profileId?: string;
       }
-    ) => {
+    ): FinanceCategory => {
+      const targetProfileId = category.profileId || activeProfile.id;
       const newCat: FinanceCategory = {
         ...category,
-        id: `cat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        profileId: category.profileId || activeProfile.id,
+        id: `cat-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        profileId: targetProfileId,
+        inUse: category.inUse ?? true,
+        sortOrder:
+          typeof category.sortOrder === 'number'
+            ? category.sortOrder
+            : Date.now(),
       };
-      mutateWithTimestamp((prev) => ({
+      setState((prev) => ({
         ...prev,
         categories: [...prev.categories, newCat],
       }));
+      return newCat;
     },
-    [activeProfile.id, mutateWithTimestamp]
+    [activeProfile.id]
   );
 
   const updateCategory = useCallback(
     (categoryId: string, patch: Partial<Omit<FinanceCategory, 'id'>>) => {
-      mutateWithTimestamp((prev) => ({
+      setState((prev) => ({
         ...prev,
         categories: prev.categories.map((c) =>
           c.id === categoryId ? { ...c, ...patch } : c
         ),
       }));
     },
-    [mutateWithTimestamp]
+    []
   );
 
-  const deleteCategory = useCallback(
-    (categoryId: string) => {
-      mutateWithTimestamp((prev) => ({
+  const deleteCategory = useCallback((categoryId: string) => {
+    setState((prev) => ({
+      ...prev,
+      categories: prev.categories.filter((c) => c.id !== categoryId),
+      subCategories: (prev.subCategories || []).filter(
+        (sub) => sub.parentCategoryId !== categoryId
+      ),
+    }));
+  }, []);
+
+  const toggleCategoryInUse = useCallback(
+    (categoryId: string, nextInUse?: boolean) => {
+      setState((prev) => {
+        const maxOrder = prev.categories.reduce(
+          (max, item, idx) => Math.max(max, item.sortOrder ?? idx),
+          0
+        );
+        return {
+          ...prev,
+          categories: prev.categories.map((c) => {
+            if (c.id !== categoryId) return c;
+            const currentlyInUse = c.inUse !== false;
+            const targetState =
+              typeof nextInUse === 'boolean' ? nextInUse : !currentlyInUse;
+            return {
+              ...c,
+              inUse: targetState,
+              sortOrder: targetState ? maxOrder + 1 : c.sortOrder,
+            };
+          }),
+        };
+      });
+    },
+    []
+  );
+
+  const activatePresetCategory = useCallback(
+    (preset: PresetCategoryTemplate): string => {
+      const generatedId = `cat-preset-${preset.presetKey}-${Date.now()}`;
+      let resolvedId = generatedId;
+
+      setState((prev) => {
+        const maxOrder = prev.categories.reduce(
+          (max, item, idx) => Math.max(max, item.sortOrder ?? idx),
+          0
+        );
+        const existing = prev.categories.find(
+          (c) =>
+            (c.profileId === activeProfile.id || !c.profileId) &&
+            (c.presetKey === preset.presetKey ||
+              (c.type === preset.type &&
+                (c.name.trim().toLowerCase() ===
+                  preset.name.trim().toLowerCase() ||
+                  (c.nameEn || '').trim().toLowerCase() ===
+                    preset.nameEn.trim().toLowerCase())))
+        );
+
+        if (existing) {
+          resolvedId = existing.id;
+          return {
+            ...prev,
+            categories: prev.categories.map((c) =>
+              c.id === existing.id
+                ? {
+                    ...c,
+                    inUse: true,
+                    presetKey: c.presetKey || preset.presetKey,
+                    sortOrder: maxOrder + 1,
+                  }
+                : c
+            ),
+          };
+        }
+
+        const created: FinanceCategory = {
+          id: generatedId,
+          profileId: activeProfile.id,
+          name: preset.name,
+          nameEn: preset.nameEn,
+          type: preset.type,
+          iconType: 'preset',
+          iconValue: preset.iconValue,
+          color: preset.color,
+          inUse: true,
+          sortOrder: maxOrder + 1,
+          presetKey: preset.presetKey,
+        };
+
+        return {
+          ...prev,
+          categories: [...prev.categories, created],
+        };
+      });
+
+      return resolvedId;
+    },
+    [activeProfile.id]
+  );
+
+  const reorderCategories = useCallback(
+    (orderedIds: string[], kindScope?: 'income' | 'expense') => {
+      if (orderedIds.length === 0) return;
+      const orderMap = new Map<string, number>();
+      orderedIds.forEach((id, idx) => {
+        orderMap.set(id, idx);
+      });
+
+      setState((prev) => {
+        const updated = prev.categories.map((cat) => {
+          if (!orderMap.has(cat.id)) return cat;
+          if (
+            kindScope &&
+            cat.type !== kindScope &&
+            cat.type !== 'both'
+          ) {
+            return cat;
+          }
+          return {
+            ...cat,
+            inUse: true,
+            sortOrder: orderMap.get(cat.id),
+          };
+        });
+
+        const sorted = [...updated].sort((a, b) => {
+          const ao = typeof a.sortOrder === 'number' ? a.sortOrder : 9999;
+          const bo = typeof b.sortOrder === 'number' ? b.sortOrder : 9999;
+          return ao - bo;
+        });
+
+        return {
+          ...prev,
+          categories: sorted,
+        };
+      });
+    },
+    []
+  );
+
+  const deleteUnusedCategories = useCallback(
+    (kindScope?: 'income' | 'expense') => {
+      setState((prev) => {
+        const removedIds = new Set<string>();
+        const keptCategories = prev.categories.filter((cat) => {
+          const belongsToProfile =
+            cat.profileId === activeProfile.id || !cat.profileId;
+          const isUnused = cat.inUse === false;
+          const matchesKind =
+            !kindScope || cat.type === kindScope || cat.type === 'both';
+
+          if (belongsToProfile && isUnused && matchesKind) {
+            removedIds.add(cat.id);
+            return false;
+          }
+          return true;
+        });
+
+        if (removedIds.size === 0) return prev;
+
+        return {
+          ...prev,
+          categories: keptCategories,
+          subCategories: (prev.subCategories || []).filter(
+            (sub) => !removedIds.has(sub.parentCategoryId)
+          ),
+        };
+      });
+    },
+    [activeProfile.id]
+  );
+
+  const addSubCategory = useCallback(
+    (
+      sub: Omit<FinanceSubCategory, 'id' | 'profileId'> & {
+        profileId?: string;
+      }
+    ): FinanceSubCategory => {
+      const newSub: FinanceSubCategory = {
+        ...sub,
+        id: `subcat-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        profileId: sub.profileId || activeProfile.id,
+        sortOrder:
+          typeof sub.sortOrder === 'number' ? sub.sortOrder : Date.now(),
+      };
+      setState((prev) => ({
         ...prev,
-        categories: prev.categories.filter((c) => c.id !== categoryId),
+        subCategories: [...(prev.subCategories || []), newSub],
+      }));
+      return newSub;
+    },
+    [activeProfile.id]
+  );
+
+  const updateSubCategory = useCallback(
+    (subId: string, patch: Partial<Omit<FinanceSubCategory, 'id'>>) => {
+      setState((prev) => ({
+        ...prev,
+        subCategories: (prev.subCategories || []).map((s) =>
+          s.id === subId ? { ...s, ...patch } : s
+        ),
       }));
     },
-    [mutateWithTimestamp]
+    []
   );
 
+  const deleteSubCategory = useCallback((subId: string) => {
+    setState((prev) => ({
+      ...prev,
+      subCategories: (prev.subCategories || []).filter((s) => s.id !== subId),
+    }));
+  }, []);
+
   const addTag = useCallback(
-    (name: string, color?: string) => {
+    (name: string, color = '#6366F1') => {
       const trimmed = name.trim();
       if (!trimmed) return;
       const newTag: BehaviorTag = {
-        id: `tag-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: `tag-${Date.now()}`,
         profileId: activeProfile.id,
         name: trimmed,
         color,
       };
-      mutateWithTimestamp((prev) => ({
+      setState((prev) => ({
         ...prev,
         tags: [...prev.tags, newTag],
       }));
     },
-    [activeProfile.id, mutateWithTimestamp]
+    [activeProfile.id]
   );
 
-  const deleteTag = useCallback(
-    (tagId: string) => {
-      mutateWithTimestamp((prev) => ({
-        ...prev,
-        tags: prev.tags.filter((t) => t.id !== tagId),
-        transactions: prev.transactions.map((tx) => ({
-          ...tx,
-          tagIds: (tx.tagIds || []).filter((id) => id !== tagId),
-        })),
-      }));
-    },
-    [mutateWithTimestamp]
-  );
-
-  /* ==================== Transaction Actions ==================== */
+  const deleteTag = useCallback((tagId: string) => {
+    setState((prev) => ({
+      ...prev,
+      tags: prev.tags.filter((t) => t.id !== tagId),
+      transactions: prev.transactions.map((tx) => ({
+        ...tx,
+        tagIds: tx.tagIds.filter((id) => id !== tagId),
+      })),
+    }));
+  }, []);
 
   const addTransaction = useCallback(
     (
-      tx: Omit<
+      txInput: Omit<
         FinanceTransaction,
         'id' | 'profileId' | 'baseAmount' | 'exchangeRateToBase' | 'createdAt'
       > & {
         date?: string;
         exchangeRateToBase?: number;
+        baseAmount?: number;
         createdAt?: string;
       }
     ) => {
-      mutateWithTimestamp((prev) => {
-        const txCurrency = tx.currency || activeProfile.baseCurrency;
-        const baseAmount = convertCurrencyAmount(
-          tx.amount,
-          txCurrency,
-          activeProfile.baseCurrency,
-          prev.exchangeRatesToTHB
-        );
-        const computedRate =
-          typeof tx.exchangeRateToBase === 'number' &&
-          Number.isFinite(tx.exchangeRateToBase) &&
-          tx.exchangeRateToBase > 0
-            ? tx.exchangeRateToBase
-            : tx.amount > 0
-              ? baseAmount / tx.amount
-              : 1;
+      setState((prev) => {
+        const baseCur = activeProfile.baseCurrency;
+        const isForeign =
+          txInput.currency.toUpperCase() !== baseCur.toUpperCase();
+
+        const hasCustomRate =
+          isForeign &&
+          typeof txInput.exchangeRateToBase === 'number' &&
+          Number.isFinite(txInput.exchangeRateToBase) &&
+          txInput.exchangeRateToBase > 0;
+
+        let baseAmount: number;
+        let exchangeRateToBase: number;
+
+        if (!isForeign) {
+          exchangeRateToBase = 1;
+          baseAmount = roundMoney2(txInput.amount);
+        } else if (hasCustomRate) {
+          exchangeRateToBase = txInput.exchangeRateToBase!;
+          baseAmount =
+            typeof txInput.baseAmount === 'number' &&
+            Number.isFinite(txInput.baseAmount)
+              ? roundMoney2(txInput.baseAmount)
+              : roundMoney2(txInput.amount * exchangeRateToBase);
+        } else {
+          baseAmount = roundMoney2(
+            convertCurrencyAmount(
+              txInput.amount,
+              txInput.currency,
+              baseCur,
+              prev.exchangeRatesToTHB
+            )
+          );
+          exchangeRateToBase =
+            txInput.amount > 0 ? baseAmount / txInput.amount : 1;
+        }
 
         const newTx: FinanceTransaction = {
-          ...tx,
+          ...txInput,
           id: `tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           profileId: activeProfile.id,
-          currency: txCurrency,
-          exchangeRateToBase: computedRate,
+          date: txInput.date || getTodayDateString(),
           baseAmount,
-          date: tx.date || getTodayDateString(),
-          tagIds: Array.isArray(tx.tagIds) ? tx.tagIds : [],
-          createdAt: tx.createdAt || new Date().toISOString(),
+          exchangeRateToBase,
+          createdAt: txInput.createdAt || new Date().toISOString(),
         };
 
         return {
           ...prev,
-          accounts: applyAccountDelta(prev.accounts, newTx, 1),
+          accounts: applyAccountDelta(
+            prev.accounts,
+            newTx,
+            1,
+            baseCur,
+            prev.exchangeRatesToTHB
+          ),
           transactions: [newTx, ...prev.transactions],
         };
       });
     },
-    [activeProfile.id, activeProfile.baseCurrency, mutateWithTimestamp]
+    [activeProfile.baseCurrency, activeProfile.id]
   );
 
   const updateTransaction = useCallback(
@@ -885,130 +1101,503 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
       txId: string,
       patch: Partial<Omit<FinanceTransaction, 'id' | 'profileId'>>
     ) => {
-      mutateWithTimestamp((prev) => {
+      setState((prev) => {
         const existing = prev.transactions.find((t) => t.id === txId);
         if (!existing) return prev;
 
-        const revertedAccounts = applyAccountDelta(prev.accounts, existing, -1);
-        const nextAmount = patch.amount ?? existing.amount;
-        const nextCurrency = patch.currency ?? existing.currency;
-        const nextBaseAmount = convertCurrencyAmount(
-          nextAmount,
-          nextCurrency,
-          activeProfile.baseCurrency,
+        const baseCur = activeProfile.baseCurrency;
+        const revertedAccounts = applyAccountDelta(
+          prev.accounts,
+          existing,
+          -1,
+          baseCur,
           prev.exchangeRatesToTHB
         );
-        const nextRate = nextAmount > 0 ? nextBaseAmount / nextAmount : 1;
+
+        const nextAmount = patch.amount ?? existing.amount;
+        const nextCurrency = patch.currency ?? existing.currency;
+        const isForeign =
+          nextCurrency.toUpperCase() !== baseCur.toUpperCase();
+
+        const hasPatchedRate =
+          isForeign &&
+          typeof patch.exchangeRateToBase === 'number' &&
+          Number.isFinite(patch.exchangeRateToBase) &&
+          patch.exchangeRateToBase > 0;
+
+        let nextBaseAmount: number;
+        let nextRate: number;
+
+        if (!isForeign) {
+          nextRate = 1;
+          nextBaseAmount = roundMoney2(nextAmount);
+        } else if (hasPatchedRate) {
+          nextRate = patch.exchangeRateToBase!;
+          nextBaseAmount =
+            typeof patch.baseAmount === 'number' &&
+            Number.isFinite(patch.baseAmount)
+              ? roundMoney2(patch.baseAmount)
+              : roundMoney2(nextAmount * nextRate);
+        } else if (
+          patch.currency === undefined &&
+          existing.exchangeRateToBase > 0
+        ) {
+          nextRate = existing.exchangeRateToBase;
+          nextBaseAmount = roundMoney2(nextAmount * nextRate);
+        } else {
+          nextBaseAmount = roundMoney2(
+            convertCurrencyAmount(
+              nextAmount,
+              nextCurrency,
+              baseCur,
+              prev.exchangeRatesToTHB
+            )
+          );
+          nextRate = nextAmount > 0 ? nextBaseAmount / nextAmount : 1;
+        }
 
         const updatedTx: FinanceTransaction = {
           ...existing,
           ...patch,
           amount: nextAmount,
           currency: nextCurrency,
-          exchangeRateToBase: nextRate,
           baseAmount: nextBaseAmount,
+          exchangeRateToBase: nextRate,
         };
 
         return {
           ...prev,
-          accounts: applyAccountDelta(revertedAccounts, updatedTx, 1),
+          accounts: applyAccountDelta(
+            revertedAccounts,
+            updatedTx,
+            1,
+            baseCur,
+            prev.exchangeRatesToTHB
+          ),
           transactions: prev.transactions.map((t) =>
             t.id === txId ? updatedTx : t
           ),
         };
       });
     },
-    [activeProfile.baseCurrency, mutateWithTimestamp]
+    [activeProfile.baseCurrency]
   );
 
   const deleteTransaction = useCallback(
     (txId: string) => {
-      mutateWithTimestamp((prev) => {
+      setState((prev) => {
         const existing = prev.transactions.find((t) => t.id === txId);
         if (!existing) return prev;
         return {
           ...prev,
-          accounts: applyAccountDelta(prev.accounts, existing, -1),
+          accounts: applyAccountDelta(
+            prev.accounts,
+            existing,
+            -1,
+            activeProfile.baseCurrency,
+            prev.exchangeRatesToTHB
+          ),
           transactions: prev.transactions.filter((t) => t.id !== txId),
         };
       });
     },
-    [mutateWithTimestamp]
+    [activeProfile.baseCurrency]
   );
 
-  /* ==================== Budget & Estimate Actions ==================== */
+  /* ==================== Budgets & Overall Budget ==================== */
+
+  const setOverallBudget = useCallback(
+    (kind: 'expense' | 'income', monthlyAmount: number) => {
+      const safeMonthly = Math.max(0, roundMoney2(monthlyAmount));
+      setState((prev) => {
+        const currentList = prev.overallBudgets || [];
+        const existingIdx = currentList.findIndex(
+          (o) => o.profileId === activeProfile.id && o.kind === kind
+        );
+
+        const nextConfig: OverallBudgetConfig = {
+          id:
+            existingIdx >= 0
+              ? currentList[existingIdx].id
+              : `obud-${activeProfile.id}-${kind}-${Date.now()}`,
+          profileId: activeProfile.id,
+          kind,
+          monthlyAmount: safeMonthly,
+          updatedAt: new Date().toISOString(),
+        };
+
+        const nextList =
+          existingIdx >= 0
+            ? currentList.map((item, idx) =>
+                idx === existingIdx ? nextConfig : item
+              )
+            : [...currentList, nextConfig];
+
+        return {
+          ...prev,
+          overallBudgets: nextList,
+        };
+      });
+    },
+    [activeProfile.id]
+  );
 
   const addBudget = useCallback(
     (budget: Omit<BudgetTarget, 'id' | 'profileId'>) => {
       const newBudget: BudgetTarget = {
         ...budget,
-        id: `bud-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: `bud-${Date.now()}`,
         profileId: activeProfile.id,
       };
-      mutateWithTimestamp((prev) => ({
+      setState((prev) => ({
         ...prev,
         budgets: [...prev.budgets, newBudget],
       }));
     },
-    [activeProfile.id, mutateWithTimestamp]
+    [activeProfile.id]
+  );
+
+  const upsertBudget = useCallback(
+    (budget: Omit<BudgetTarget, 'id' | 'profileId'> & { id?: string }) => {
+      setState((prev) => {
+        const existing = prev.budgets.find(
+          (b) =>
+            (budget.id && b.id === budget.id) ||
+            (b.profileId === activeProfile.id &&
+              b.categoryId === budget.categoryId &&
+              b.kind === budget.kind)
+        );
+
+        if (existing) {
+          return {
+            ...prev,
+            budgets: prev.budgets.map((b) =>
+              b.id === existing.id
+                ? {
+                    ...b,
+                    ...budget,
+                    id: existing.id,
+                    profileId: activeProfile.id,
+                  }
+                : b
+            ),
+          };
+        }
+
+        const created: BudgetTarget = {
+          ...budget,
+          id: `bud-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          profileId: activeProfile.id,
+        };
+
+        return {
+          ...prev,
+          budgets: [...prev.budgets, created],
+        };
+      });
+    },
+    [activeProfile.id]
   );
 
   const updateBudget = useCallback(
     (budgetId: string, patch: Partial<BudgetTarget>) => {
-      mutateWithTimestamp((prev) => ({
+      setState((prev) => ({
         ...prev,
         budgets: prev.budgets.map((b) =>
           b.id === budgetId ? { ...b, ...patch } : b
         ),
       }));
     },
-    [mutateWithTimestamp]
+    []
   );
 
-  const deleteBudget = useCallback(
-    (budgetId: string) => {
-      mutateWithTimestamp((prev) => ({
+  const deleteBudget = useCallback((budgetId: string) => {
+    setState((prev) => ({
+      ...prev,
+      budgets: prev.budgets.filter((b) => b.id !== budgetId),
+    }));
+  }, []);
+
+  /* ==================== Savings Plans ==================== */
+
+  const addSavingsPlan = useCallback(
+    (
+      planInput: Omit<
+        SavingsPlanItem,
+        'id' | 'profileId' | 'savedAmount' | 'status' | 'deposits' | 'createdAt'
+      > & {
+        savedAmount?: number;
+        status?: SavingsPlanStatus;
+        deposits?: SavingsPlanDeposit[];
+      }
+    ): SavingsPlanItem => {
+      const initialSaved = roundMoney2(planInput.savedAmount ?? 0);
+      const target = Math.max(0, roundMoney2(planInput.targetAmount));
+      const newPlan: SavingsPlanItem = {
+        ...planInput,
+        id: `sav-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        profileId: activeProfile.id,
+        targetAmount: target,
+        savedAmount: initialSaved,
+        status:
+          planInput.status ||
+          (target > 0 && initialSaved >= target ? 'completed' : 'active'),
+        deposits: planInput.deposits || [],
+        createdAt: new Date().toISOString(),
+      };
+
+      setState((prev) => ({
         ...prev,
-        budgets: prev.budgets.filter((b) => b.id !== budgetId),
+        savingsPlans: [newPlan, ...(prev.savingsPlans || [])],
+      }));
+
+      return newPlan;
+    },
+    [activeProfile.id]
+  );
+
+  const updateSavingsPlan = useCallback(
+    (
+      planId: string,
+      patch: Partial<Omit<SavingsPlanItem, 'id' | 'profileId'>>
+    ) => {
+      setState((prev) => ({
+        ...prev,
+        savingsPlans: (prev.savingsPlans || []).map((plan) => {
+          if (plan.id !== planId) return plan;
+          const nextTarget = patch.targetAmount ?? plan.targetAmount;
+          const nextSaved = patch.savedAmount ?? plan.savedAmount;
+          const nextStatus: SavingsPlanStatus =
+            patch.status ??
+            (nextTarget > 0 && nextSaved >= nextTarget ? 'completed' : 'active');
+          return {
+            ...plan,
+            ...patch,
+            status: nextStatus,
+          };
+        }),
       }));
     },
-    [mutateWithTimestamp]
+    []
   );
+
+  const deleteSavingsPlan = useCallback((planId: string) => {
+    setState((prev) => ({
+      ...prev,
+      savingsPlans: (prev.savingsPlans || []).filter((p) => p.id !== planId),
+    }));
+  }, []);
+
+  const recordSavingsDeposit = useCallback(
+    (
+      planId: string,
+      input: {
+        amount: number;
+        date?: string;
+        installmentIndex?: number;
+        accountId?: string;
+        note?: string;
+      }
+    ) => {
+      const amt = roundMoney2(input.amount);
+      if (!Number.isFinite(amt) || amt <= 0) return;
+
+      setState((prev) => {
+        const targetPlan = (prev.savingsPlans || []).find(
+          (p) => p.id === planId
+        );
+        if (!targetPlan) return prev;
+
+        const resolvedAccountId =
+          input.accountId !== undefined
+            ? input.accountId || undefined
+            : targetPlan.linkedAccountId || undefined;
+
+        const deposit: SavingsPlanDeposit = {
+          id: `dep-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          amount: amt,
+          date: input.date || getTodayDateString(),
+          installmentIndex: input.installmentIndex,
+          accountId: resolvedAccountId,
+          note: input.note?.trim() || undefined,
+          createdAt: new Date().toISOString(),
+        };
+
+        const nextSaved = roundMoney2(targetPlan.savedAmount + amt);
+        const nextStatus: SavingsPlanStatus =
+          targetPlan.targetAmount > 0 && nextSaved >= targetPlan.targetAmount
+            ? 'completed'
+            : 'active';
+
+        const nextAccounts = applySavingsDepositToAccounts(
+          prev.accounts,
+          resolvedAccountId,
+          amt,
+          targetPlan.currency,
+          1,
+          prev.exchangeRatesToTHB
+        );
+
+        return {
+          ...prev,
+          accounts: nextAccounts,
+          savingsPlans: (prev.savingsPlans || []).map((p) =>
+            p.id === planId
+              ? {
+                  ...p,
+                  savedAmount: nextSaved,
+                  status: nextStatus,
+                  deposits: [deposit, ...p.deposits],
+                }
+              : p
+          ),
+        };
+      });
+    },
+    []
+  );
+
+  const toggleSavingsInstallment = useCallback(
+    (
+      planId: string,
+      installmentIndex: number,
+      amount: number,
+      accountId?: string,
+      date?: string
+    ) => {
+      setState((prev) => {
+        const targetPlan = (prev.savingsPlans || []).find(
+          (p) => p.id === planId
+        );
+        if (!targetPlan) return prev;
+
+        const existingDeposit = targetPlan.deposits.find(
+          (d) => d.installmentIndex === installmentIndex
+        );
+
+        // หากงวดนี้ถูกติ๊กออมไปแล้ว -> ยกเลิกการออมงวดนี้และคืนยอดบัญชีที่ผูกไว้
+        if (existingDeposit) {
+          const nextSaved = Math.max(
+            0,
+            roundMoney2(targetPlan.savedAmount - existingDeposit.amount)
+          );
+          const nextStatus: SavingsPlanStatus =
+            targetPlan.targetAmount > 0 && nextSaved >= targetPlan.targetAmount
+              ? 'completed'
+              : 'active';
+
+          const revertedAccounts = applySavingsDepositToAccounts(
+            prev.accounts,
+            existingDeposit.accountId,
+            existingDeposit.amount,
+            targetPlan.currency,
+            -1,
+            prev.exchangeRatesToTHB
+          );
+
+          return {
+            ...prev,
+            accounts: revertedAccounts,
+            savingsPlans: (prev.savingsPlans || []).map((p) =>
+              p.id === planId
+                ? {
+                    ...p,
+                    savedAmount: nextSaved,
+                    status: nextStatus,
+                    deposits: p.deposits.filter(
+                      (d) => d.id !== existingDeposit.id
+                    ),
+                  }
+                : p
+            ),
+          };
+        }
+
+        // หากยังไม่ได้ออมงวดนี้ -> บันทึกฝากออมงวดนี้
+        const amt = roundMoney2(amount);
+        if (!Number.isFinite(amt) || amt <= 0) return prev;
+
+        const resolvedAccountId =
+          accountId !== undefined
+            ? accountId || undefined
+            : targetPlan.linkedAccountId || undefined;
+
+        const deposit: SavingsPlanDeposit = {
+          id: `dep-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          amount: amt,
+          date: date || getTodayDateString(),
+          installmentIndex,
+          accountId: resolvedAccountId,
+          createdAt: new Date().toISOString(),
+        };
+
+        const nextSaved = roundMoney2(targetPlan.savedAmount + amt);
+        const nextStatus: SavingsPlanStatus =
+          targetPlan.targetAmount > 0 && nextSaved >= targetPlan.targetAmount
+            ? 'completed'
+            : 'active';
+
+        const nextAccounts = applySavingsDepositToAccounts(
+          prev.accounts,
+          resolvedAccountId,
+          amt,
+          targetPlan.currency,
+          1,
+          prev.exchangeRatesToTHB
+        );
+
+        return {
+          ...prev,
+          accounts: nextAccounts,
+          savingsPlans: (prev.savingsPlans || []).map((p) =>
+            p.id === planId
+              ? {
+                  ...p,
+                  savedAmount: nextSaved,
+                  status: nextStatus,
+                  deposits: [deposit, ...p.deposits],
+                }
+              : p
+          ),
+        };
+      });
+    },
+    []
+  );
+
+  /* ==================== Monthly Estimates ==================== */
 
   const addEstimateGroup = useCallback(
     (title: string, kind: 'income' | 'expense') => {
       const trimmed = title.trim();
       if (!trimmed) return;
       const newGroup: MonthlyEstimateGroup = {
-        id: `est-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: `est-${Date.now()}`,
         profileId: activeProfile.id,
         title: trimmed,
         kind,
         items: [],
       };
-      mutateWithTimestamp((prev) => ({
+      setState((prev) => ({
         ...prev,
         estimates: [...prev.estimates, newGroup],
       }));
     },
-    [activeProfile.id, mutateWithTimestamp]
+    [activeProfile.id]
   );
 
-  const deleteEstimateGroup = useCallback(
-    (groupId: string) => {
-      mutateWithTimestamp((prev) => ({
-        ...prev,
-        estimates: prev.estimates.filter((g) => g.id !== groupId),
-      }));
-    },
-    [mutateWithTimestamp]
-  );
+  const deleteEstimateGroup = useCallback((groupId: string) => {
+    setState((prev) => ({
+      ...prev,
+      estimates: prev.estimates.filter((g) => g.id !== groupId),
+    }));
+  }, []);
 
   const addEstimateItem = useCallback(
     (groupId: string, label: string, amount: number) => {
       const trimmed = label.trim();
       if (!trimmed || !Number.isFinite(amount)) return;
-      mutateWithTimestamp((prev) => ({
+      setState((prev) => ({
         ...prev,
         estimates: prev.estimates.map((g) =>
           g.id === groupId
@@ -1016,25 +1605,19 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
                 ...g,
                 items: [
                   ...g.items,
-                  {
-                    id: `est-item-${Date.now()}-${Math.random()
-                      .toString(36)
-                      .slice(2, 5)}`,
-                    label: trimmed,
-                    amount,
-                  },
+                  { id: `est-item-${Date.now()}`, label: trimmed, amount },
                 ],
               }
             : g
         ),
       }));
     },
-    [mutateWithTimestamp]
+    []
   );
 
   const updateEstimateItem = useCallback(
     (groupId: string, itemId: string, patch: Partial<EstimateSubItem>) => {
-      mutateWithTimestamp((prev) => ({
+      setState((prev) => ({
         ...prev,
         estimates: prev.estimates.map((g) =>
           g.id === groupId
@@ -1048,578 +1631,62 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
         ),
       }));
     },
-    [mutateWithTimestamp]
+    []
   );
 
-  const deleteEstimateItem = useCallback(
-    (groupId: string, itemId: string) => {
-      mutateWithTimestamp((prev) => ({
-        ...prev,
-        estimates: prev.estimates.map((g) =>
-          g.id === groupId
-            ? { ...g, items: g.items.filter((item) => item.id !== itemId) }
-            : g
-        ),
-      }));
-    },
-    [mutateWithTimestamp]
-  );
-
-  /* ==================== 1. Debt & Installments Actions ==================== */
-
-  const addDebt = useCallback(
-    (debt: Omit<DebtItem, 'id' | 'profileId' | 'createdAt'>) => {
-      const newDebt: DebtItem = {
-        ...debt,
-        id: `debt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        profileId: activeProfile.id,
-        remainingAmount: Math.max(0, debt.remainingAmount),
-        totalAmount: Math.max(0, debt.totalAmount),
-        monthlyPayment: Math.max(0, debt.monthlyPayment),
-        createdAt: new Date().toISOString(),
-      };
-      mutateWithTimestamp((prev) => ({
-        ...prev,
-        debts: [newDebt, ...(prev.debts || [])],
-      }));
-    },
-    [activeProfile.id, mutateWithTimestamp]
-  );
-
-  const updateDebt = useCallback(
-    (debtId: string, patch: Partial<DebtItem>) => {
-      mutateWithTimestamp((prev) => ({
-        ...prev,
-        debts: (prev.debts || []).map((d) =>
-          d.id === debtId ? { ...d, ...patch } : d
-        ),
-      }));
-    },
-    [mutateWithTimestamp]
-  );
-
-  const deleteDebt = useCallback(
-    (debtId: string) => {
-      mutateWithTimestamp((prev) => ({
-        ...prev,
-        debts: (prev.debts || []).filter((d) => d.id !== debtId),
-      }));
-    },
-    [mutateWithTimestamp]
-  );
-
-  const recordDebtPayment = useCallback(
-    (debtId: string, options: DebtPaymentOptions) => {
-      const payAmt = Number(options.amount);
-      if (!Number.isFinite(payAmt) || payAmt <= 0) return;
-
-      mutateWithTimestamp((prev) => {
-        const list = prev.debts || [];
-        const target = list.find((d) => d.id === debtId);
-        if (!target) return prev;
-
-        const nextRemaining = Math.max(0, target.remainingAmount - payAmt);
-        const nextPaidInstallments =
-          typeof target.paidInstallments === 'number'
-            ? target.paidInstallments + 1
-            : undefined;
-        const isPaidOff =
-          nextRemaining <= 0.01 ||
-          (typeof target.totalInstallments === 'number' &&
-            typeof nextPaidInstallments === 'number' &&
-            nextPaidInstallments >= target.totalInstallments);
-
-        const nextDueDate = target.nextDueDate
-          ? advanceDateByCycle(target.nextDueDate, 'monthly')
-          : undefined;
-
-        const updatedDebts = list.map((d) =>
-          d.id === debtId
-            ? {
-                ...d,
-                remainingAmount: isPaidOff ? 0 : nextRemaining,
-                paidInstallments: nextPaidInstallments,
-                nextDueDate,
-                status: isPaidOff ? ('paid_off' as const) : d.status,
-              }
-            : d
-        );
-
-        let nextAccounts = prev.accounts;
-        let nextTransactions = prev.transactions;
-
-        if (options.createTransaction !== false) {
-          const txDate = options.date || getTodayDateString();
-          const txAccountId = options.accountId ?? target.linkedAccountId ?? '';
-          const txCategoryId =
-            options.categoryId ?? target.linkedCategoryId ?? 'uncategorized';
-          const baseAmount = convertCurrencyAmount(
-            payAmt,
-            target.currency,
-            activeProfile.baseCurrency,
-            prev.exchangeRatesToTHB
-          );
-          const installmentText =
-            typeof nextPaidInstallments === 'number' &&
-            typeof target.totalInstallments === 'number'
-              ? ` (${nextPaidInstallments}/${target.totalInstallments})`
-              : '';
-
-          const newTx: FinanceTransaction = {
-            id: `tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            profileId: activeProfile.id,
-            type: 'expense',
-            amount: payAmt,
-            currency: target.currency,
-            exchangeRateToBase: payAmt > 0 ? baseAmount / payAmt : 1,
-            baseAmount,
-            accountId: txAccountId,
-            categoryId: txCategoryId,
-            tagIds: [],
-            date: txDate,
-            note: options.note?.trim() || `${target.name}${installmentText}`,
-            createdAt: new Date().toISOString(),
-          };
-
-          nextAccounts = applyAccountDelta(prev.accounts, newTx, 1);
-          nextTransactions = [newTx, ...prev.transactions];
-        }
-
-        return {
-          ...prev,
-          debts: updatedDebts,
-          accounts: nextAccounts,
-          transactions: nextTransactions,
-        };
-      });
-    },
-    [activeProfile.id, activeProfile.baseCurrency, mutateWithTimestamp]
-  );
-
-  /* ==================== 2. Subscriptions Actions ==================== */
-
-  const addSubscription = useCallback(
-    (sub: Omit<SubscriptionItem, 'id' | 'profileId' | 'createdAt'>) => {
-      const newSub: SubscriptionItem = {
-        ...sub,
-        id: `sub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        profileId: activeProfile.id,
-        amount: Math.max(0, sub.amount),
-        createdAt: new Date().toISOString(),
-      };
-      mutateWithTimestamp((prev) => ({
-        ...prev,
-        subscriptions: [newSub, ...(prev.subscriptions || [])],
-      }));
-    },
-    [activeProfile.id, mutateWithTimestamp]
-  );
-
-  const updateSubscription = useCallback(
-    (subId: string, patch: Partial<SubscriptionItem>) => {
-      mutateWithTimestamp((prev) => ({
-        ...prev,
-        subscriptions: (prev.subscriptions || []).map((s) =>
-          s.id === subId ? { ...s, ...patch } : s
-        ),
-      }));
-    },
-    [mutateWithTimestamp]
-  );
-
-  const deleteSubscription = useCallback(
-    (subId: string) => {
-      mutateWithTimestamp((prev) => ({
-        ...prev,
-        subscriptions: (prev.subscriptions || []).filter((s) => s.id !== subId),
-      }));
-    },
-    [mutateWithTimestamp]
-  );
-
-  const recordSubscriptionPayment = useCallback(
-    (subId: string, options: RecurringPaymentOptions = {}) => {
-      mutateWithTimestamp((prev) => {
-        const list = prev.subscriptions || [];
-        const target = list.find((s) => s.id === subId);
-        if (!target) return prev;
-
-        const nextDate = advanceDateByCycle(
-          target.nextBillingDate || getTodayDateString(),
-          target.cycle
-        );
-
-        const updatedSubs = list.map((s) =>
-          s.id === subId ? { ...s, nextBillingDate: nextDate } : s
-        );
-
-        let nextAccounts = prev.accounts;
-        let nextTransactions = prev.transactions;
-
-        if (options.createTransaction !== false && target.amount > 0) {
-          const txDate = options.date || getTodayDateString();
-          const txAccountId = options.accountId ?? target.linkedAccountId ?? '';
-          const txCategoryId =
-            options.categoryId ?? target.linkedCategoryId ?? 'uncategorized';
-          const baseAmount = convertCurrencyAmount(
-            target.amount,
-            target.currency,
-            activeProfile.baseCurrency,
-            prev.exchangeRatesToTHB
-          );
-
-          const newTx: FinanceTransaction = {
-            id: `tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            profileId: activeProfile.id,
-            type: 'expense',
-            amount: target.amount,
-            currency: target.currency,
-            exchangeRateToBase:
-              target.amount > 0 ? baseAmount / target.amount : 1,
-            baseAmount,
-            accountId: txAccountId,
-            categoryId: txCategoryId,
-            tagIds: [],
-            date: txDate,
-            note: options.note?.trim() || `${target.name} (Subscription)`,
-            createdAt: new Date().toISOString(),
-          };
-
-          nextAccounts = applyAccountDelta(prev.accounts, newTx, 1);
-          nextTransactions = [newTx, ...prev.transactions];
-        }
-
-        return {
-          ...prev,
-          subscriptions: updatedSubs,
-          accounts: nextAccounts,
-          transactions: nextTransactions,
-        };
-      });
-    },
-    [activeProfile.id, activeProfile.baseCurrency, mutateWithTimestamp]
-  );
-
-  /* ==================== 3. Sinking Funds Actions ==================== */
-
-  const addSinkingFund = useCallback(
-    (fund: Omit<SinkingFundItem, 'id' | 'profileId' | 'createdAt'>) => {
-      const newFund: SinkingFundItem = {
-        ...fund,
-        id: `fund-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        profileId: activeProfile.id,
-        targetAmount: Math.max(0, fund.targetAmount),
-        savedAmount: Math.max(0, fund.savedAmount),
-        createdAt: new Date().toISOString(),
-      };
-      mutateWithTimestamp((prev) => ({
-        ...prev,
-        sinkingFunds: [newFund, ...(prev.sinkingFunds || [])],
-      }));
-    },
-    [activeProfile.id, mutateWithTimestamp]
-  );
-
-  const updateSinkingFund = useCallback(
-    (fundId: string, patch: Partial<SinkingFundItem>) => {
-      mutateWithTimestamp((prev) => ({
-        ...prev,
-        sinkingFunds: (prev.sinkingFunds || []).map((f) =>
-          f.id === fundId ? { ...f, ...patch } : f
-        ),
-      }));
-    },
-    [mutateWithTimestamp]
-  );
-
-  const deleteSinkingFund = useCallback(
-    (fundId: string) => {
-      mutateWithTimestamp((prev) => ({
-        ...prev,
-        sinkingFunds: (prev.sinkingFunds || []).filter((f) => f.id !== fundId),
-      }));
-    },
-    [mutateWithTimestamp]
-  );
-
-  const contributeSinkingFund = useCallback(
-    (fundId: string, options: SinkingFundContributeOptions) => {
-      const amt = Number(options.amount);
-      if (!Number.isFinite(amt) || amt <= 0) return;
-
-      mutateWithTimestamp((prev) => {
-        const list = prev.sinkingFunds || [];
-        const target = list.find((f) => f.id === fundId);
-        if (!target) return prev;
-
-        const nextSaved = target.savedAmount + amt;
-        const isComplete =
-          target.targetAmount > 0 && nextSaved >= target.targetAmount;
-
-        const updatedFunds = list.map((f) =>
-          f.id === fundId
-            ? {
-                ...f,
-                savedAmount: nextSaved,
-                status: isComplete ? ('completed' as const) : f.status,
-              }
-            : f
-        );
-
-        let nextAccounts = prev.accounts;
-        let nextTransactions = prev.transactions;
-
-        // การเติมกระปุกไม่ใช่รายจ่าย — สร้างเป็น Transfer เฉพาะเมื่อเลือกโอนระหว่าง 2 บัญชีจริง
-        if (
-          options.createTransfer &&
-          options.fromAccountId &&
-          options.toAccountId &&
-          options.fromAccountId !== options.toAccountId
-        ) {
-          const baseAmount = convertCurrencyAmount(
-            amt,
-            target.currency,
-            activeProfile.baseCurrency,
-            prev.exchangeRatesToTHB
-          );
-          const transferTx: FinanceTransaction = {
-            id: `tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            profileId: activeProfile.id,
-            type: 'transfer',
-            amount: amt,
-            currency: target.currency,
-            exchangeRateToBase: amt > 0 ? baseAmount / amt : 1,
-            baseAmount,
-            accountId: options.fromAccountId,
-            toAccountId: options.toAccountId,
-            categoryId: '',
-            tagIds: [],
-            date: options.date || getTodayDateString(),
-            note: options.note?.trim() || `Sinking Fund: ${target.name}`,
-            createdAt: new Date().toISOString(),
-          };
-          nextAccounts = applyAccountDelta(prev.accounts, transferTx, 1);
-          nextTransactions = [transferTx, ...prev.transactions];
-        }
-
-        return {
-          ...prev,
-          sinkingFunds: updatedFunds,
-          accounts: nextAccounts,
-          transactions: nextTransactions,
-        };
-      });
-    },
-    [activeProfile.id, activeProfile.baseCurrency, mutateWithTimestamp]
-  );
-
-  const spendFromSinkingFund = useCallback(
-    (fundId: string, options: SinkingFundSpendOptions) => {
-      const amt = Number(options.amount);
-      if (!Number.isFinite(amt) || amt <= 0) return;
-
-      mutateWithTimestamp((prev) => {
-        const list = prev.sinkingFunds || [];
-        const target = list.find((f) => f.id === fundId);
-        if (!target) return prev;
-
-        const nextSaved = Math.max(0, target.savedAmount - amt);
-        const updatedFunds = list.map((f) =>
-          f.id === fundId
-            ? {
-                ...f,
-                savedAmount: nextSaved,
-                status:
-                  f.status === 'completed' && nextSaved < f.targetAmount
-                    ? ('active' as const)
-                    : f.status,
-              }
-            : f
-        );
-
-        let nextAccounts = prev.accounts;
-        let nextTransactions = prev.transactions;
-
-        if (options.createExpense !== false) {
-          const txAccountId = options.accountId ?? target.linkedAccountId ?? '';
-          const txCategoryId =
-            options.categoryId ?? target.linkedCategoryId ?? 'uncategorized';
-          const baseAmount = convertCurrencyAmount(
-            amt,
-            target.currency,
-            activeProfile.baseCurrency,
-            prev.exchangeRatesToTHB
-          );
-
-          const expenseTx: FinanceTransaction = {
-            id: `tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            profileId: activeProfile.id,
-            type: 'expense',
-            amount: amt,
-            currency: target.currency,
-            exchangeRateToBase: amt > 0 ? baseAmount / amt : 1,
-            baseAmount,
-            accountId: txAccountId,
-            categoryId: txCategoryId,
-            tagIds: [],
-            date: options.date || getTodayDateString(),
-            note: options.note?.trim() || `${target.name} (Sinking Fund)`,
-            createdAt: new Date().toISOString(),
-          };
-          nextAccounts = applyAccountDelta(prev.accounts, expenseTx, 1);
-          nextTransactions = [expenseTx, ...prev.transactions];
-        }
-
-        return {
-          ...prev,
-          sinkingFunds: updatedFunds,
-          accounts: nextAccounts,
-          transactions: nextTransactions,
-        };
-      });
-    },
-    [activeProfile.id, activeProfile.baseCurrency, mutateWithTimestamp]
-  );
-
-  /* ==================== 4. Insurance Actions ==================== */
-
-  const addInsurance = useCallback(
-    (ins: Omit<InsuranceItem, 'id' | 'profileId' | 'createdAt'>) => {
-      const newIns: InsuranceItem = {
-        ...ins,
-        id: `ins-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        profileId: activeProfile.id,
-        premiumAmount: Math.max(0, ins.premiumAmount),
-        createdAt: new Date().toISOString(),
-      };
-      mutateWithTimestamp((prev) => ({
-        ...prev,
-        insurances: [newIns, ...(prev.insurances || [])],
-      }));
-    },
-    [activeProfile.id, mutateWithTimestamp]
-  );
-
-  const updateInsurance = useCallback(
-    (insId: string, patch: Partial<InsuranceItem>) => {
-      mutateWithTimestamp((prev) => ({
-        ...prev,
-        insurances: (prev.insurances || []).map((ins) =>
-          ins.id === insId ? { ...ins, ...patch } : ins
-        ),
-      }));
-    },
-    [mutateWithTimestamp]
-  );
-
-  const deleteInsurance = useCallback(
-    (insId: string) => {
-      mutateWithTimestamp((prev) => ({
-        ...prev,
-        insurances: (prev.insurances || []).filter((ins) => ins.id !== insId),
-      }));
-    },
-    [mutateWithTimestamp]
-  );
-
-  const recordInsurancePayment = useCallback(
-    (insId: string, options: RecurringPaymentOptions = {}) => {
-      mutateWithTimestamp((prev) => {
-        const list = prev.insurances || [];
-        const target = list.find((ins) => ins.id === insId);
-        if (!target) return prev;
-
-        const nextRenewal = advanceDateByCycle(
-          target.renewalDate || getTodayDateString(),
-          target.cycle
-        );
-
-        const updatedIns = list.map((ins) =>
-          ins.id === insId ? { ...ins, renewalDate: nextRenewal } : ins
-        );
-
-        let nextAccounts = prev.accounts;
-        let nextTransactions = prev.transactions;
-
-        if (options.createTransaction !== false && target.premiumAmount > 0) {
-          const txDate = options.date || getTodayDateString();
-          const txAccountId = options.accountId ?? target.linkedAccountId ?? '';
-          const txCategoryId =
-            options.categoryId ?? target.linkedCategoryId ?? 'uncategorized';
-          const baseAmount = convertCurrencyAmount(
-            target.premiumAmount,
-            target.currency,
-            activeProfile.baseCurrency,
-            prev.exchangeRatesToTHB
-          );
-
-          const newTx: FinanceTransaction = {
-            id: `tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            profileId: activeProfile.id,
-            type: 'expense',
-            amount: target.premiumAmount,
-            currency: target.currency,
-            exchangeRateToBase:
-              target.premiumAmount > 0 ? baseAmount / target.premiumAmount : 1,
-            baseAmount,
-            accountId: txAccountId,
-            categoryId: txCategoryId,
-            tagIds: [],
-            date: txDate,
-            note:
-              options.note?.trim() ||
-              `${target.name}${target.provider ? ` · ${target.provider}` : ''}`,
-            createdAt: new Date().toISOString(),
-          };
-
-          nextAccounts = applyAccountDelta(prev.accounts, newTx, 1);
-          nextTransactions = [newTx, ...prev.transactions];
-        }
-
-        return {
-          ...prev,
-          insurances: updatedIns,
-          accounts: nextAccounts,
-          transactions: nextTransactions,
-        };
-      });
-    },
-    [activeProfile.id, activeProfile.baseCurrency, mutateWithTimestamp]
-  );
-
-  /* ==================== Export / Import / Reset ==================== */
+  const deleteEstimateItem = useCallback((groupId: string, itemId: string) => {
+    setState((prev) => ({
+      ...prev,
+      estimates: prev.estimates.map((g) =>
+        g.id === groupId
+          ? { ...g, items: g.items.filter((item) => item.id !== itemId) }
+          : g
+      ),
+    }));
+  }, []);
 
   const exportStateJson = useCallback(() => {
     return JSON.stringify(state, null, 2);
   }, [state]);
 
-  const importStateJson = useCallback((jsonText: string) => {
-    try {
-      const parsed = JSON.parse(jsonText) as FinanceState;
-      if (
-        !parsed ||
-        !Array.isArray(parsed.profiles) ||
-        parsed.profiles.length === 0
-      ) {
-        return { ok: false, error: 'Invalid backup format' };
+  const importStateJson = useCallback(
+    (jsonText: string): { ok: boolean; error?: string } => {
+      try {
+        const parsed = JSON.parse(jsonText) as FinanceState;
+        if (
+          !parsed ||
+          !Array.isArray(parsed.profiles) ||
+          parsed.profiles.length === 0
+        ) {
+          return {
+            ok: false,
+            error: 'โครงสร้างไฟล์ JSON ไม่ถูกต้องหรือไม่พบโปรไฟล์',
+          };
+        }
+        setState(
+          hydrateWithSubCategories({
+            ...createSeedFinanceState(),
+            ...parsed,
+          })
+        );
+        return { ok: true };
+      } catch {
+        return {
+          ok: false,
+          error: 'ไม่สามารถอ่านไฟล์ JSON ได้ กรุณาตรวจสอบรูปแบบไฟล์',
+        };
       }
-      setState(
-        normalizeStateArrays({
-          ...createSeedFinanceState(),
-          ...parsed,
-        })
-      );
-      return { ok: true };
-    } catch {
-      return { ok: false, error: 'Invalid JSON syntax' };
-    }
-  }, []);
+    },
+    []
+  );
 
   const resetDemoData = useCallback(() => {
-    setState(normalizeStateArrays(createSeedFinanceState()));
+    const fresh = hydrateWithSubCategories(createSeedFinanceState());
+    setState(fresh);
+    setSelectedYearMonth(getCurrentYearMonth());
   }, []);
 
-  const contextValue = useMemo<FinanceContextValue>(
+  const value: FinanceContextValue = useMemo(
     () => ({
       state,
       activeProfile,
@@ -1637,43 +1704,39 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
       setBaseCurrency,
       setCarryOverEnabled,
       setExchangeRate,
-      updateExchangeRate: setExchangeRate,
       addAccount,
       updateAccount,
       deleteAccount,
       addCategory,
       updateCategory,
       deleteCategory,
+      toggleCategoryInUse,
+      activatePresetCategory,
+      reorderCategories,
+      deleteUnusedCategories,
+      addSubCategory,
+      updateSubCategory,
+      deleteSubCategory,
       addTag,
       deleteTag,
       addTransaction,
       updateTransaction,
       deleteTransaction,
+      setOverallBudget,
       addBudget,
+      upsertBudget,
       updateBudget,
       deleteBudget,
+      addSavingsPlan,
+      updateSavingsPlan,
+      deleteSavingsPlan,
+      recordSavingsDeposit,
+      toggleSavingsInstallment,
       addEstimateGroup,
       deleteEstimateGroup,
       addEstimateItem,
       updateEstimateItem,
       deleteEstimateItem,
-      addDebt,
-      updateDebt,
-      deleteDebt,
-      recordDebtPayment,
-      addSubscription,
-      updateSubscription,
-      deleteSubscription,
-      recordSubscriptionPayment,
-      addSinkingFund,
-      updateSinkingFund,
-      deleteSinkingFund,
-      contributeSinkingFund,
-      spendFromSinkingFund,
-      addInsurance,
-      updateInsurance,
-      deleteInsurance,
-      recordInsurancePayment,
       exportStateJson,
       importStateJson,
       resetDemoData,
@@ -1700,36 +1763,33 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
       addCategory,
       updateCategory,
       deleteCategory,
+      toggleCategoryInUse,
+      activatePresetCategory,
+      reorderCategories,
+      deleteUnusedCategories,
+      addSubCategory,
+      updateSubCategory,
+      deleteSubCategory,
       addTag,
       deleteTag,
       addTransaction,
       updateTransaction,
       deleteTransaction,
+      setOverallBudget,
       addBudget,
+      upsertBudget,
       updateBudget,
       deleteBudget,
+      addSavingsPlan,
+      updateSavingsPlan,
+      deleteSavingsPlan,
+      recordSavingsDeposit,
+      toggleSavingsInstallment,
       addEstimateGroup,
       deleteEstimateGroup,
       addEstimateItem,
       updateEstimateItem,
       deleteEstimateItem,
-      addDebt,
-      updateDebt,
-      deleteDebt,
-      recordDebtPayment,
-      addSubscription,
-      updateSubscription,
-      deleteSubscription,
-      recordSubscriptionPayment,
-      addSinkingFund,
-      updateSinkingFund,
-      deleteSinkingFund,
-      contributeSinkingFund,
-      spendFromSinkingFund,
-      addInsurance,
-      updateInsurance,
-      deleteInsurance,
-      recordInsurancePayment,
       exportStateJson,
       importStateJson,
       resetDemoData,
@@ -1737,16 +1797,14 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
   );
 
   return (
-    <FinanceContext.Provider value={contextValue}>
-      {children}
-    </FinanceContext.Provider>
+    <FinanceContext.Provider value={value}>{children}</FinanceContext.Provider>
   );
 };
 
 export function useFinance(): FinanceContextValue {
   const ctx = useContext(FinanceContext);
   if (!ctx) {
-    throw new Error('useFinance must be used inside FinanceProvider');
+    throw new Error('useFinance must be used within FinanceProvider');
   }
   return ctx;
 }
