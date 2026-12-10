@@ -443,6 +443,7 @@ interface FinanceContextValue {
         categoryId?: string;
         date?: string;
         note?: string;
+        createTransaction?: boolean;
       }
     ): void;
     (
@@ -473,6 +474,7 @@ interface FinanceContextValue {
         categoryId?: string;
         date?: string;
         note?: string;
+        createTransaction?: boolean;
       }
     ): void;
     (subId: string, accountId?: string, date?: string, note?: string): void;
@@ -520,6 +522,7 @@ interface FinanceContextValue {
         categoryId?: string;
         date?: string;
         note?: string;
+        createExpense?: boolean;
       }
     ): void;
     (
@@ -551,6 +554,7 @@ interface FinanceContextValue {
         date?: string;
         cashValueIncrement?: number;
         note?: string;
+        createTransaction?: boolean;
       }
     ): void;
     (insId: string, accountId?: string, date?: string, note?: string): void;
@@ -1802,6 +1806,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
             categoryId?: string;
             date?: string;
             note?: string;
+            createTransaction?: boolean;
           },
       arg3?: string,
       arg4?: string,
@@ -1843,6 +1848,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
           : undefined;
         const nextStatus = nextRemaining <= 0 ? 'paid_off' : target.status;
 
+        const shouldCreateTx = opts.createTransaction !== false;
         const resolvedAccId =
           opts.accountId !== undefined
             ? opts.accountId || undefined
@@ -1861,7 +1867,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
         let nextAccounts = prev.accounts;
         let nextTransactions = prev.transactions;
 
-        if (resolvedAccId) {
+        if (shouldCreateTx && resolvedAccId) {
           const baseCur = activeProfile.baseCurrency;
           const baseAmt =
             target.currency.toUpperCase() === baseCur.toUpperCase()
@@ -1978,6 +1984,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
             categoryId?: string;
             date?: string;
             note?: string;
+            createTransaction?: boolean;
           },
       arg3?: string,
       arg4?: string
@@ -2000,6 +2007,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
           target.cycle
         );
 
+        const shouldCreateTx = opts.createTransaction !== false;
         const resolvedAccId =
           opts.accountId !== undefined
             ? opts.accountId || undefined
@@ -2018,7 +2026,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
         let nextAccounts = prev.accounts;
         let nextTransactions = prev.transactions;
 
-        if (resolvedAccId && payAmt > 0) {
+        if (shouldCreateTx && resolvedAccId && payAmt > 0) {
           const baseCur = activeProfile.baseCurrency;
           const baseAmt =
             target.currency.toUpperCase() === baseCur.toUpperCase()
@@ -2170,10 +2178,11 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
         let nextAccounts = prev.accounts;
         let nextTransactions = prev.transactions;
 
+        const shouldTransfer = opts.createTransfer !== false;
         const fromAccId = opts.fromAccountId || opts.accountId;
         const toAccId = opts.toAccountId || target.linkedAccountId;
 
-        if (fromAccId && toAccId && fromAccId !== toAccId) {
+        if (shouldTransfer && fromAccId && toAccId && fromAccId !== toAccId) {
           const baseCur = activeProfile.baseCurrency;
           const baseAmt =
             target.currency.toUpperCase() === baseCur.toUpperCase()
@@ -2240,6 +2249,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
             categoryId?: string;
             date?: string;
             note?: string;
+            createExpense?: boolean;
           },
       arg3?: string,
       arg4?: string,
@@ -2263,6 +2273,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
         if (!target) return prev;
 
         const nextSaved = Math.max(0, roundMoney2(target.savedAmount - amt));
+        const shouldCreateExp = opts.createExpense !== false;
         const resolvedAccId =
           opts.accountId !== undefined
             ? opts.accountId || undefined
@@ -2281,7 +2292,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
         let nextAccounts = prev.accounts;
         let nextTransactions = prev.transactions;
 
-        if (resolvedAccId) {
+        if (shouldCreateExp && resolvedAccId) {
           const baseCur = activeProfile.baseCurrency;
           const baseAmt =
             target.currency.toUpperCase() === baseCur.toUpperCase()
@@ -2391,6 +2402,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
             date?: string;
             cashValueIncrement?: number;
             note?: string;
+            createTransaction?: boolean;
           },
       arg3?: string,
       arg4?: string
@@ -2418,6 +2430,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
             ? roundMoney2((target.cashValue || 0) + opts.cashValueIncrement)
             : target.cashValue;
 
+        const shouldCreateTx = opts.createTransaction !== false;
         const resolvedAccId =
           opts.accountId !== undefined
             ? opts.accountId || undefined
@@ -2436,7 +2449,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
         let nextAccounts = prev.accounts;
         let nextTransactions = prev.transactions;
 
-        if (resolvedAccId && payAmt > 0) {
+        if (shouldCreateTx && resolvedAccId && payAmt > 0) {
           const baseCur = activeProfile.baseCurrency;
           const baseAmt =
             target.currency.toUpperCase() === baseCur.toUpperCase()
