@@ -9,7 +9,9 @@ import React, {
 } from 'react';
 import {
   BehaviorTag,
+  BillingCycle,
   BudgetTarget,
+  DebtItem,
   EstimateSubItem,
   FinanceAccount,
   FinanceCategory,
@@ -17,12 +19,16 @@ import {
   FinanceState,
   FinanceSubCategory,
   FinanceTransaction,
+  InsuranceItem,
   LanguageCode,
   MonthlyEstimateGroup,
   OverallBudgetConfig,
   SavingsPlanDeposit,
   SavingsPlanItem,
   SavingsPlanStatus,
+  SinkingFundItem,
+  SinkingFundStatus,
+  SubscriptionItem,
 } from '../types/finance';
 import { PresetCategoryTemplate } from '../data/presetCategories';
 import { convertCurrencyAmount } from '../utils/financeCalc';
@@ -66,9 +72,16 @@ function hydrateWithSubCategories(base: FinanceState): FinanceState {
     ...base,
     overallBudgets: Array.isArray(base.overallBudgets) ? base.overallBudgets : [],
     savingsPlans: Array.isArray(base.savingsPlans) ? base.savingsPlans : [],
+    debts: Array.isArray(base.debts) ? base.debts : [],
+    subscriptions: Array.isArray(base.subscriptions) ? base.subscriptions : [],
+    sinkingFunds: Array.isArray(base.sinkingFunds) ? base.sinkingFunds : [],
+    insurances: Array.isArray(base.insurances) ? base.insurances : [],
   };
 
-  if (Array.isArray(withArrays.subCategories) && withArrays.subCategories.length > 0) {
+  if (
+    Array.isArray(withArrays.subCategories) &&
+    withArrays.subCategories.length > 0
+  ) {
     return withArrays;
   }
   const legacySubs = loadLegacySubCategories();
@@ -105,6 +118,10 @@ function createGuestEmptyState(
     overallBudgets: [],
     savingsPlans: [],
     estimates: [],
+    debts: [],
+    subscriptions: [],
+    sinkingFunds: [],
+    insurances: [],
     exchangeRatesToTHB: {
       THB: 1,
       USD: 35.5,
@@ -121,7 +138,11 @@ function loadUserStateFromLocal(userId: string): FinanceState {
     const rawUser = localStorage.getItem(userKey);
     if (rawUser) {
       const parsed = JSON.parse(rawUser) as FinanceState;
-      if (parsed && Array.isArray(parsed.profiles) && parsed.profiles.length > 0) {
+      if (
+        parsed &&
+        Array.isArray(parsed.profiles) &&
+        parsed.profiles.length > 0
+      ) {
         return hydrateWithSubCategories({
           ...createSeedFinanceState(),
           ...parsed,
@@ -152,6 +173,30 @@ function loadUserStateFromLocal(userId: string): FinanceState {
 function roundMoney2(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.round(value * 100) / 100;
+}
+
+function advanceIsoDateByCycle(isoDate: string, cycle: BillingCycle): string {
+  const parts = (isoDate || getTodayDateString()).split('-');
+  if (parts.length !== 3) return isoDate || getTodayDateString();
+  const y = Number(parts[0]);
+  const m = Number(parts[1]) - 1;
+  const d = Number(parts[2]);
+  const dt = new Date(y, m, d);
+  if (Number.isNaN(dt.getTime())) return isoDate;
+
+  if (cycle === 'weekly') {
+    dt.setDate(dt.getDate() + 7);
+  } else if (cycle === 'quarterly') {
+    dt.setMonth(dt.getMonth() + 3);
+  } else if (cycle === 'yearly') {
+    dt.setFullYear(dt.getFullYear() + 1);
+  } else {
+    dt.setMonth(dt.getMonth() + 1);
+  }
+
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(
+    dt.getDate()
+  ).padStart(2, '0')}`;
 }
 
 function resolveDeltaForAccount(
@@ -377,6 +422,139 @@ interface FinanceContextValue {
     accountId?: string,
     date?: string
   ) => void;
+
+  // Debt, Subscription, Sinking Fund & Insurance actions (Plans & Bills)
+  addDebt: (
+    debt: Omit<DebtItem, 'id' | 'profileId' | 'createdAt'> & {
+      createdAt?: string;
+    }
+  ) => void;
+  updateDebt: (
+    debtId: string,
+    patch: Partial<Omit<DebtItem, 'id' | 'profileId'>>
+  ) => void;
+  deleteDebt: (debtId: string) => void;
+  recordDebtPayment: {
+    (
+      debtId: string,
+      options?: {
+        amount?: number;
+        accountId?: string;
+        categoryId?: string;
+        date?: string;
+        note?: string;
+      }
+    ): void;
+    (
+      debtId: string,
+      amount: number,
+      accountId?: string,
+      date?: string,
+      note?: string
+    ): void;
+  };
+
+  addSubscription: (
+    sub: Omit<SubscriptionItem, 'id' | 'profileId' | 'createdAt'> & {
+      createdAt?: string;
+    }
+  ) => void;
+  updateSubscription: (
+    subId: string,
+    patch: Partial<Omit<SubscriptionItem, 'id' | 'profileId'>>
+  ) => void;
+  deleteSubscription: (subId: string) => void;
+  recordSubscriptionPayment: {
+    (
+      subId: string,
+      options?: {
+        amount?: number;
+        accountId?: string;
+        categoryId?: string;
+        date?: string;
+        note?: string;
+      }
+    ): void;
+    (subId: string, accountId?: string, date?: string, note?: string): void;
+  };
+
+  addSinkingFund: (
+    fund: Omit<SinkingFundItem, 'id' | 'profileId' | 'createdAt'> & {
+      savedAmount?: number;
+      status?: SinkingFundStatus;
+      createdAt?: string;
+    }
+  ) => void;
+  updateSinkingFund: (
+    fundId: string,
+    patch: Partial<Omit<SinkingFundItem, 'id' | 'profileId'>>
+  ) => void;
+  deleteSinkingFund: (fundId: string) => void;
+  contributeSinkingFund: {
+    (
+      fundId: string,
+      options: {
+        amount: number;
+        fromAccountId?: string;
+        toAccountId?: string;
+        accountId?: string;
+        createTransfer?: boolean;
+        date?: string;
+        note?: string;
+      }
+    ): void;
+    (
+      fundId: string,
+      amount: number,
+      fromAccountId?: string,
+      toAccountId?: string,
+      date?: string
+    ): void;
+  };
+  spendFromSinkingFund: {
+    (
+      fundId: string,
+      options: {
+        amount: number;
+        accountId?: string;
+        categoryId?: string;
+        date?: string;
+        note?: string;
+      }
+    ): void;
+    (
+      fundId: string,
+      amount: number,
+      accountId?: string,
+      categoryId?: string,
+      date?: string
+    ): void;
+  };
+
+  addInsurance: (
+    ins: Omit<InsuranceItem, 'id' | 'profileId' | 'createdAt'> & {
+      createdAt?: string;
+    }
+  ) => void;
+  updateInsurance: (
+    insId: string,
+    patch: Partial<Omit<InsuranceItem, 'id' | 'profileId'>>
+  ) => void;
+  deleteInsurance: (insId: string) => void;
+  recordInsurancePayment: {
+    (
+      insId: string,
+      options?: {
+        amount?: number;
+        accountId?: string;
+        categoryId?: string;
+        date?: string;
+        cashValueIncrement?: number;
+        note?: string;
+      }
+    ): void;
+    (insId: string, accountId?: string, date?: string, note?: string): void;
+  };
 
   // Monthly estimate actions
   addEstimateGroup: (title: string, kind: 'income' | 'expense') => void;
@@ -631,6 +809,16 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
         ),
         savingsPlans: (prev.savingsPlans || []).filter(
           (s) => s.profileId !== profileId
+        ),
+        debts: (prev.debts || []).filter((d) => d.profileId !== profileId),
+        subscriptions: (prev.subscriptions || []).filter(
+          (s) => s.profileId !== profileId
+        ),
+        sinkingFunds: (prev.sinkingFunds || []).filter(
+          (s) => s.profileId !== profileId
+        ),
+        insurances: (prev.insurances || []).filter(
+          (i) => i.profileId !== profileId
         ),
         estimates: prev.estimates.filter((e) => e.profileId !== profileId),
       };
@@ -890,11 +1078,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
       setState((prev) => {
         const updated = prev.categories.map((cat) => {
           if (!orderMap.has(cat.id)) return cat;
-          if (
-            kindScope &&
-            cat.type !== kindScope &&
-            cat.type !== 'both'
-          ) {
+          if (kindScope && cat.type !== kindScope && cat.type !== 'both') {
             return cat;
           }
           return {
@@ -1475,7 +1659,6 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
           (d) => d.installmentIndex === installmentIndex
         );
 
-        // หากงวดนี้ถูกติ๊กออมไปแล้ว -> ยกเลิกการออมงวดนี้และคืนยอดบัญชีที่ผูกไว้
         if (existingDeposit) {
           const nextSaved = Math.max(
             0,
@@ -1513,7 +1696,6 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
           };
         }
 
-        // หากยังไม่ได้ออมงวดนี้ -> บันทึกฝากออมงวดนี้
         const amt = roundMoney2(amount);
         if (!Number.isFinite(amt) || amt <= 0) return prev;
 
@@ -1563,6 +1745,754 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
       });
     },
     []
+  );
+
+  /* ==================== 1. Debts & Installments ==================== */
+
+  const addDebt = useCallback(
+    (
+      debtInput: Omit<DebtItem, 'id' | 'profileId' | 'createdAt'> & {
+        createdAt?: string;
+      }
+    ) => {
+      const created: DebtItem = {
+        ...debtInput,
+        id: `debt-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        profileId: activeProfile.id,
+        totalAmount: roundMoney2(debtInput.totalAmount),
+        remainingAmount: roundMoney2(debtInput.remainingAmount),
+        monthlyPayment: roundMoney2(debtInput.monthlyPayment),
+        createdAt: debtInput.createdAt || new Date().toISOString(),
+      };
+      setState((prev) => ({
+        ...prev,
+        debts: [created, ...(prev.debts || [])],
+      }));
+    },
+    [activeProfile.id]
+  );
+
+  const updateDebt = useCallback(
+    (debtId: string, patch: Partial<Omit<DebtItem, 'id' | 'profileId'>>) => {
+      setState((prev) => ({
+        ...prev,
+        debts: (prev.debts || []).map((d) =>
+          d.id === debtId ? { ...d, ...patch } : d
+        ),
+      }));
+    },
+    []
+  );
+
+  const deleteDebt = useCallback((debtId: string) => {
+    setState((prev) => ({
+      ...prev,
+      debts: (prev.debts || []).filter((d) => d.id !== debtId),
+    }));
+  }, []);
+
+  const recordDebtPayment = useCallback(
+    (
+      debtId: string,
+      arg2?:
+        | number
+        | {
+            amount?: number;
+            accountId?: string;
+            categoryId?: string;
+            date?: string;
+            note?: string;
+          },
+      arg3?: string,
+      arg4?: string,
+      arg5?: string
+    ) => {
+      const opts =
+        typeof arg2 === 'number'
+          ? {
+              amount: arg2,
+              accountId: arg3,
+              date: arg4,
+              note: arg5,
+            }
+          : arg2 || {};
+
+      setState((prev) => {
+        const target = (prev.debts || []).find((d) => d.id === debtId);
+        if (!target) return prev;
+
+        const rawPay =
+          typeof opts.amount === 'number' && Number.isFinite(opts.amount)
+            ? opts.amount
+            : target.monthlyPayment > 0
+              ? target.monthlyPayment
+              : target.remainingAmount;
+        const payAmt = Math.max(0, roundMoney2(rawPay));
+        if (payAmt <= 0) return prev;
+
+        const nextRemaining = Math.max(
+          0,
+          roundMoney2(target.remainingAmount - payAmt)
+        );
+        const nextPaidInstallments =
+          typeof target.paidInstallments === 'number'
+            ? target.paidInstallments + 1
+            : 1;
+        const nextDueDate = target.nextDueDate
+          ? advanceIsoDateByCycle(target.nextDueDate, 'monthly')
+          : undefined;
+        const nextStatus = nextRemaining <= 0 ? 'paid_off' : target.status;
+
+        const resolvedAccId =
+          opts.accountId !== undefined
+            ? opts.accountId || undefined
+            : target.linkedAccountId || undefined;
+        const fallbackExpCat =
+          prev.categories.find(
+            (c) =>
+              (c.profileId === activeProfile.id || !c.profileId) &&
+              c.type === 'expense'
+          )?.id ||
+          prev.categories[0]?.id ||
+          'cat-bills';
+        const resolvedCatId =
+          opts.categoryId || target.linkedCategoryId || fallbackExpCat;
+
+        let nextAccounts = prev.accounts;
+        let nextTransactions = prev.transactions;
+
+        if (resolvedAccId) {
+          const baseCur = activeProfile.baseCurrency;
+          const baseAmt =
+            target.currency.toUpperCase() === baseCur.toUpperCase()
+              ? payAmt
+              : roundMoney2(
+                  convertCurrencyAmount(
+                    payAmt,
+                    target.currency,
+                    baseCur,
+                    prev.exchangeRatesToTHB
+                  )
+                );
+
+          const tx: FinanceTransaction = {
+            id: `tx-debt-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+            profileId: activeProfile.id,
+            type: 'expense',
+            amount: payAmt,
+            currency: target.currency,
+            exchangeRateToBase: payAmt > 0 ? baseAmt / payAmt : 1,
+            baseAmount: baseAmt,
+            accountId: resolvedAccId,
+            categoryId: resolvedCatId,
+            tagIds: [],
+            date: opts.date || getTodayDateString(),
+            note: opts.note?.trim() || `${target.name}`,
+            createdAt: new Date().toISOString(),
+          };
+
+          nextAccounts = applyAccountDelta(
+            prev.accounts,
+            tx,
+            1,
+            baseCur,
+            prev.exchangeRatesToTHB
+          );
+          nextTransactions = [tx, ...prev.transactions];
+        }
+
+        return {
+          ...prev,
+          accounts: nextAccounts,
+          transactions: nextTransactions,
+          debts: (prev.debts || []).map((d) =>
+            d.id === debtId
+              ? {
+                  ...d,
+                  remainingAmount: nextRemaining,
+                  paidInstallments: nextPaidInstallments,
+                  nextDueDate,
+                  status: nextStatus,
+                }
+              : d
+          ),
+        };
+      });
+    },
+    [activeProfile.id, activeProfile.baseCurrency]
+  );
+
+  /* ==================== 2. Subscriptions ==================== */
+
+  const addSubscription = useCallback(
+    (
+      subInput: Omit<SubscriptionItem, 'id' | 'profileId' | 'createdAt'> & {
+        createdAt?: string;
+      }
+    ) => {
+      const created: SubscriptionItem = {
+        ...subInput,
+        id: `sub-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        profileId: activeProfile.id,
+        amount: roundMoney2(subInput.amount),
+        createdAt: subInput.createdAt || new Date().toISOString(),
+      };
+      setState((prev) => ({
+        ...prev,
+        subscriptions: [created, ...(prev.subscriptions || [])],
+      }));
+    },
+    [activeProfile.id]
+  );
+
+  const updateSubscription = useCallback(
+    (
+      subId: string,
+      patch: Partial<Omit<SubscriptionItem, 'id' | 'profileId'>>
+    ) => {
+      setState((prev) => ({
+        ...prev,
+        subscriptions: (prev.subscriptions || []).map((s) =>
+          s.id === subId ? { ...s, ...patch } : s
+        ),
+      }));
+    },
+    []
+  );
+
+  const deleteSubscription = useCallback((subId: string) => {
+    setState((prev) => ({
+      ...prev,
+      subscriptions: (prev.subscriptions || []).filter((s) => s.id !== subId),
+    }));
+  }, []);
+
+  const recordSubscriptionPayment = useCallback(
+    (
+      subId: string,
+      arg2?:
+        | string
+        | {
+            amount?: number;
+            accountId?: string;
+            categoryId?: string;
+            date?: string;
+            note?: string;
+          },
+      arg3?: string,
+      arg4?: string
+    ) => {
+      const opts =
+        typeof arg2 === 'string'
+          ? { accountId: arg2, date: arg3, note: arg4 }
+          : arg2 || {};
+
+      setState((prev) => {
+        const target = (prev.subscriptions || []).find((s) => s.id === subId);
+        if (!target) return prev;
+
+        const payAmt =
+          typeof opts.amount === 'number' && Number.isFinite(opts.amount)
+            ? roundMoney2(opts.amount)
+            : roundMoney2(target.amount);
+        const nextBillingDate = advanceIsoDateByCycle(
+          target.nextBillingDate,
+          target.cycle
+        );
+
+        const resolvedAccId =
+          opts.accountId !== undefined
+            ? opts.accountId || undefined
+            : target.linkedAccountId || undefined;
+        const fallbackExpCat =
+          prev.categories.find(
+            (c) =>
+              (c.profileId === activeProfile.id || !c.profileId) &&
+              c.type === 'expense'
+          )?.id ||
+          prev.categories[0]?.id ||
+          'cat-bills';
+        const resolvedCatId =
+          opts.categoryId || target.linkedCategoryId || fallbackExpCat;
+
+        let nextAccounts = prev.accounts;
+        let nextTransactions = prev.transactions;
+
+        if (resolvedAccId && payAmt > 0) {
+          const baseCur = activeProfile.baseCurrency;
+          const baseAmt =
+            target.currency.toUpperCase() === baseCur.toUpperCase()
+              ? payAmt
+              : roundMoney2(
+                  convertCurrencyAmount(
+                    payAmt,
+                    target.currency,
+                    baseCur,
+                    prev.exchangeRatesToTHB
+                  )
+                );
+
+          const tx: FinanceTransaction = {
+            id: `tx-sub-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+            profileId: activeProfile.id,
+            type: 'expense',
+            amount: payAmt,
+            currency: target.currency,
+            exchangeRateToBase: payAmt > 0 ? baseAmt / payAmt : 1,
+            baseAmount: baseAmt,
+            accountId: resolvedAccId,
+            categoryId: resolvedCatId,
+            tagIds: [],
+            date: opts.date || getTodayDateString(),
+            note: opts.note?.trim() || `${target.name}`,
+            createdAt: new Date().toISOString(),
+          };
+
+          nextAccounts = applyAccountDelta(
+            prev.accounts,
+            tx,
+            1,
+            baseCur,
+            prev.exchangeRatesToTHB
+          );
+          nextTransactions = [tx, ...prev.transactions];
+        }
+
+        return {
+          ...prev,
+          accounts: nextAccounts,
+          transactions: nextTransactions,
+          subscriptions: (prev.subscriptions || []).map((s) =>
+            s.id === subId ? { ...s, nextBillingDate } : s
+          ),
+        };
+      });
+    },
+    [activeProfile.id, activeProfile.baseCurrency]
+  );
+
+  /* ==================== 3. Sinking Funds ==================== */
+
+  const addSinkingFund = useCallback(
+    (
+      fundInput: Omit<SinkingFundItem, 'id' | 'profileId' | 'createdAt'> & {
+        savedAmount?: number;
+        status?: SinkingFundStatus;
+        createdAt?: string;
+      }
+    ) => {
+      const saved = roundMoney2(fundInput.savedAmount ?? 0);
+      const target = roundMoney2(fundInput.targetAmount);
+      const created: SinkingFundItem = {
+        ...fundInput,
+        id: `sf-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        profileId: activeProfile.id,
+        targetAmount: target,
+        savedAmount: saved,
+        status:
+          fundInput.status ||
+          (target > 0 && saved >= target ? 'completed' : 'active'),
+        createdAt: fundInput.createdAt || new Date().toISOString(),
+      };
+      setState((prev) => ({
+        ...prev,
+        sinkingFunds: [created, ...(prev.sinkingFunds || [])],
+      }));
+    },
+    [activeProfile.id]
+  );
+
+  const updateSinkingFund = useCallback(
+    (
+      fundId: string,
+      patch: Partial<Omit<SinkingFundItem, 'id' | 'profileId'>>
+    ) => {
+      setState((prev) => ({
+        ...prev,
+        sinkingFunds: (prev.sinkingFunds || []).map((f) =>
+          f.id === fundId ? { ...f, ...patch } : f
+        ),
+      }));
+    },
+    []
+  );
+
+  const deleteSinkingFund = useCallback((fundId: string) => {
+    setState((prev) => ({
+      ...prev,
+      sinkingFunds: (prev.sinkingFunds || []).filter((f) => f.id !== fundId),
+    }));
+  }, []);
+
+  const contributeSinkingFund = useCallback(
+    (
+      fundId: string,
+      arg2:
+        | number
+        | {
+            amount: number;
+            fromAccountId?: string;
+            toAccountId?: string;
+            accountId?: string;
+            createTransfer?: boolean;
+            date?: string;
+            note?: string;
+          },
+      arg3?: string,
+      arg4?: string,
+      arg5?: string
+    ) => {
+      const opts =
+        typeof arg2 === 'number'
+          ? {
+              amount: arg2,
+              fromAccountId: arg3,
+              toAccountId: arg4,
+              date: arg5,
+            }
+          : arg2;
+
+      const amt = roundMoney2(opts.amount);
+      if (!Number.isFinite(amt) || amt <= 0) return;
+
+      setState((prev) => {
+        const target = (prev.sinkingFunds || []).find((f) => f.id === fundId);
+        if (!target) return prev;
+
+        const nextSaved = roundMoney2(target.savedAmount + amt);
+        const nextStatus: SinkingFundStatus =
+          target.targetAmount > 0 && nextSaved >= target.targetAmount
+            ? 'completed'
+            : target.status === 'paused'
+              ? 'paused'
+              : 'active';
+
+        let nextAccounts = prev.accounts;
+        let nextTransactions = prev.transactions;
+
+        const fromAccId = opts.fromAccountId || opts.accountId;
+        const toAccId = opts.toAccountId || target.linkedAccountId;
+
+        if (fromAccId && toAccId && fromAccId !== toAccId) {
+          const baseCur = activeProfile.baseCurrency;
+          const baseAmt =
+            target.currency.toUpperCase() === baseCur.toUpperCase()
+              ? amt
+              : roundMoney2(
+                  convertCurrencyAmount(
+                    amt,
+                    target.currency,
+                    baseCur,
+                    prev.exchangeRatesToTHB
+                  )
+                );
+
+          const tx: FinanceTransaction = {
+            id: `tx-sf-in-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+            profileId: activeProfile.id,
+            type: 'transfer',
+            amount: amt,
+            currency: target.currency,
+            exchangeRateToBase: amt > 0 ? baseAmt / amt : 1,
+            baseAmount: baseAmt,
+            accountId: fromAccId,
+            toAccountId: toAccId,
+            categoryId: target.linkedCategoryId || 'cat-transfer',
+            tagIds: [],
+            date: opts.date || getTodayDateString(),
+            note: opts.note?.trim() || `${target.name}`,
+            createdAt: new Date().toISOString(),
+          };
+
+          nextAccounts = applyAccountDelta(
+            prev.accounts,
+            tx,
+            1,
+            baseCur,
+            prev.exchangeRatesToTHB
+          );
+          nextTransactions = [tx, ...prev.transactions];
+        }
+
+        return {
+          ...prev,
+          accounts: nextAccounts,
+          transactions: nextTransactions,
+          sinkingFunds: (prev.sinkingFunds || []).map((f) =>
+            f.id === fundId
+              ? { ...f, savedAmount: nextSaved, status: nextStatus }
+              : f
+          ),
+        };
+      });
+    },
+    [activeProfile.id, activeProfile.baseCurrency]
+  );
+
+  const spendFromSinkingFund = useCallback(
+    (
+      fundId: string,
+      arg2:
+        | number
+        | {
+            amount: number;
+            accountId?: string;
+            categoryId?: string;
+            date?: string;
+            note?: string;
+          },
+      arg3?: string,
+      arg4?: string,
+      arg5?: string
+    ) => {
+      const opts =
+        typeof arg2 === 'number'
+          ? {
+              amount: arg2,
+              accountId: arg3,
+              categoryId: arg4,
+              date: arg5,
+            }
+          : arg2;
+
+      const amt = roundMoney2(opts.amount);
+      if (!Number.isFinite(amt) || amt <= 0) return;
+
+      setState((prev) => {
+        const target = (prev.sinkingFunds || []).find((f) => f.id === fundId);
+        if (!target) return prev;
+
+        const nextSaved = Math.max(0, roundMoney2(target.savedAmount - amt));
+        const resolvedAccId =
+          opts.accountId !== undefined
+            ? opts.accountId || undefined
+            : target.linkedAccountId || undefined;
+        const fallbackExpCat =
+          prev.categories.find(
+            (c) =>
+              (c.profileId === activeProfile.id || !c.profileId) &&
+              c.type === 'expense'
+          )?.id ||
+          prev.categories[0]?.id ||
+          'cat-shopping';
+        const resolvedCatId =
+          opts.categoryId || target.linkedCategoryId || fallbackExpCat;
+
+        let nextAccounts = prev.accounts;
+        let nextTransactions = prev.transactions;
+
+        if (resolvedAccId) {
+          const baseCur = activeProfile.baseCurrency;
+          const baseAmt =
+            target.currency.toUpperCase() === baseCur.toUpperCase()
+              ? amt
+              : roundMoney2(
+                  convertCurrencyAmount(
+                    amt,
+                    target.currency,
+                    baseCur,
+                    prev.exchangeRatesToTHB
+                  )
+                );
+
+          const tx: FinanceTransaction = {
+            id: `tx-sf-out-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+            profileId: activeProfile.id,
+            type: 'expense',
+            amount: amt,
+            currency: target.currency,
+            exchangeRateToBase: amt > 0 ? baseAmt / amt : 1,
+            baseAmount: baseAmt,
+            accountId: resolvedAccId,
+            categoryId: resolvedCatId,
+            tagIds: [],
+            date: opts.date || getTodayDateString(),
+            note: opts.note?.trim() || `${target.name}`,
+            createdAt: new Date().toISOString(),
+          };
+
+          nextAccounts = applyAccountDelta(
+            prev.accounts,
+            tx,
+            1,
+            baseCur,
+            prev.exchangeRatesToTHB
+          );
+          nextTransactions = [tx, ...prev.transactions];
+        }
+
+        return {
+          ...prev,
+          accounts: nextAccounts,
+          transactions: nextTransactions,
+          sinkingFunds: (prev.sinkingFunds || []).map((f) =>
+            f.id === fundId ? { ...f, savedAmount: nextSaved } : f
+          ),
+        };
+      });
+    },
+    [activeProfile.id, activeProfile.baseCurrency]
+  );
+
+  /* ==================== 4. Insurance ==================== */
+
+  const addInsurance = useCallback(
+    (
+      insInput: Omit<InsuranceItem, 'id' | 'profileId' | 'createdAt'> & {
+        createdAt?: string;
+      }
+    ) => {
+      const created: InsuranceItem = {
+        ...insInput,
+        id: `ins-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        profileId: activeProfile.id,
+        premiumAmount: roundMoney2(insInput.premiumAmount),
+        createdAt: insInput.createdAt || new Date().toISOString(),
+      };
+      setState((prev) => ({
+        ...prev,
+        insurances: [created, ...(prev.insurances || [])],
+      }));
+    },
+    [activeProfile.id]
+  );
+
+  const updateInsurance = useCallback(
+    (
+      insId: string,
+      patch: Partial<Omit<InsuranceItem, 'id' | 'profileId'>>
+    ) => {
+      setState((prev) => ({
+        ...prev,
+        insurances: (prev.insurances || []).map((ins) =>
+          ins.id === insId ? { ...ins, ...patch } : ins
+        ),
+      }));
+    },
+    []
+  );
+
+  const deleteInsurance = useCallback((insId: string) => {
+    setState((prev) => ({
+      ...prev,
+      insurances: (prev.insurances || []).filter((ins) => ins.id !== insId),
+    }));
+  }, []);
+
+  const recordInsurancePayment = useCallback(
+    (
+      insId: string,
+      arg2?:
+        | string
+        | {
+            amount?: number;
+            accountId?: string;
+            categoryId?: string;
+            date?: string;
+            cashValueIncrement?: number;
+            note?: string;
+          },
+      arg3?: string,
+      arg4?: string
+    ) => {
+      const opts =
+        typeof arg2 === 'string'
+          ? { accountId: arg2, date: arg3, note: arg4 }
+          : arg2 || {};
+
+      setState((prev) => {
+        const target = (prev.insurances || []).find((ins) => ins.id === insId);
+        if (!target) return prev;
+
+        const payAmt =
+          typeof opts.amount === 'number' && Number.isFinite(opts.amount)
+            ? roundMoney2(opts.amount)
+            : roundMoney2(target.premiumAmount);
+        const nextRenewalDate = advanceIsoDateByCycle(
+          target.renewalDate,
+          target.cycle
+        );
+        const nextCashValue =
+          typeof opts.cashValueIncrement === 'number' &&
+          Number.isFinite(opts.cashValueIncrement)
+            ? roundMoney2((target.cashValue || 0) + opts.cashValueIncrement)
+            : target.cashValue;
+
+        const resolvedAccId =
+          opts.accountId !== undefined
+            ? opts.accountId || undefined
+            : target.linkedAccountId || undefined;
+        const fallbackExpCat =
+          prev.categories.find(
+            (c) =>
+              (c.profileId === activeProfile.id || !c.profileId) &&
+              c.type === 'expense'
+          )?.id ||
+          prev.categories[0]?.id ||
+          'cat-bills';
+        const resolvedCatId =
+          opts.categoryId || target.linkedCategoryId || fallbackExpCat;
+
+        let nextAccounts = prev.accounts;
+        let nextTransactions = prev.transactions;
+
+        if (resolvedAccId && payAmt > 0) {
+          const baseCur = activeProfile.baseCurrency;
+          const baseAmt =
+            target.currency.toUpperCase() === baseCur.toUpperCase()
+              ? payAmt
+              : roundMoney2(
+                  convertCurrencyAmount(
+                    payAmt,
+                    target.currency,
+                    baseCur,
+                    prev.exchangeRatesToTHB
+                  )
+                );
+
+          const tx: FinanceTransaction = {
+            id: `tx-ins-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+            profileId: activeProfile.id,
+            type: 'expense',
+            amount: payAmt,
+            currency: target.currency,
+            exchangeRateToBase: payAmt > 0 ? baseAmt / payAmt : 1,
+            baseAmount: baseAmt,
+            accountId: resolvedAccId,
+            categoryId: resolvedCatId,
+            tagIds: [],
+            date: opts.date || getTodayDateString(),
+            note: opts.note?.trim() || `${target.name}`,
+            createdAt: new Date().toISOString(),
+          };
+
+          nextAccounts = applyAccountDelta(
+            prev.accounts,
+            tx,
+            1,
+            baseCur,
+            prev.exchangeRatesToTHB
+          );
+          nextTransactions = [tx, ...prev.transactions];
+        }
+
+        return {
+          ...prev,
+          accounts: nextAccounts,
+          transactions: nextTransactions,
+          insurances: (prev.insurances || []).map((ins) =>
+            ins.id === insId
+              ? {
+                  ...ins,
+                  renewalDate: nextRenewalDate,
+                  cashValue: nextCashValue,
+                }
+              : ins
+          ),
+        };
+      });
+    },
+    [activeProfile.id, activeProfile.baseCurrency]
   );
 
   /* ==================== Monthly Estimates ==================== */
@@ -1732,6 +2662,23 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
       deleteSavingsPlan,
       recordSavingsDeposit,
       toggleSavingsInstallment,
+      addDebt,
+      updateDebt,
+      deleteDebt,
+      recordDebtPayment,
+      addSubscription,
+      updateSubscription,
+      deleteSubscription,
+      recordSubscriptionPayment,
+      addSinkingFund,
+      updateSinkingFund,
+      deleteSinkingFund,
+      contributeSinkingFund,
+      spendFromSinkingFund,
+      addInsurance,
+      updateInsurance,
+      deleteInsurance,
+      recordInsurancePayment,
       addEstimateGroup,
       deleteEstimateGroup,
       addEstimateItem,
@@ -1785,6 +2732,23 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
       deleteSavingsPlan,
       recordSavingsDeposit,
       toggleSavingsInstallment,
+      addDebt,
+      updateDebt,
+      deleteDebt,
+      recordDebtPayment,
+      addSubscription,
+      updateSubscription,
+      deleteSubscription,
+      recordSubscriptionPayment,
+      addSinkingFund,
+      updateSinkingFund,
+      deleteSinkingFund,
+      contributeSinkingFund,
+      spendFromSinkingFund,
+      addInsurance,
+      updateInsurance,
+      deleteInsurance,
+      recordInsurancePayment,
       addEstimateGroup,
       deleteEstimateGroup,
       addEstimateItem,
