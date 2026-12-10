@@ -236,25 +236,24 @@
     border-color 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* ==================== Soft UI Tactile Capsules (สีเดียวกับพื้นหลังเว็บ #F3F3F1) ==================== */
+/* ==================== Sidebar Soft Surface & Reference-Exact Hard-Bevel Capsules (Homes & Experiences) ==================== */
 
-/* แผงฐาน Round Card Soft Surface (Desktop Sidebar & iPad Rail) */
+/* แผงฐาน Round Card Soft Surface (Desktop Sidebar & iPad Rail — โทนสีเดียวกับพื้นเว็บ #F3F3F1) */
 .gf-soft-sidebar {
   background:
     linear-gradient(180deg, #f5f5f3 0%, #f1f1ef 100%) padding-box,
     linear-gradient(
       180deg,
-      rgba(255, 255, 255, 0.96) 0%,
-      rgba(212, 211, 205, 0.48) 100%
+      rgba(255, 255, 255, 0.98) 0%,
+      rgba(205, 204, 198, 0.45) 100%
     ) border-box;
   border: 1px solid transparent;
   box-shadow:
-    4px 8px 20px 0px rgba(196, 195, 188, 0.44),
-    -4px -4px 14px 0px rgba(255, 255, 255, 0.92),
-    inset 0 2px 4px rgba(255, 255, 255, 0.96);
+    0 14px 30px -10px rgba(24, 24, 27, 0.12),
+    0 -3px 10px 0px rgba(255, 255, 255, 0.92),
+    inset 0 2px 3px rgba(255, 255, 255, 0.98);
 }
 
-/* แผงฐานแคปซูลล่างมือถือ Soft Surface */
 .gf-soft-nav-pill {
   border-radius: 999px;
   background:
@@ -262,22 +261,22 @@
     linear-gradient(
       180deg,
       rgba(255, 255, 255, 0.98) 0%,
-      rgba(212, 211, 205, 0.5) 100%
+      rgba(205, 204, 198, 0.45) 100%
     ) border-box;
   border: 1px solid transparent;
   box-shadow:
-    4px 8px 20px 0px rgba(196, 195, 188, 0.48),
-    -4px -4px 12px 0px rgba(255, 255, 255, 0.92),
-    inset 0 2px 4px rgba(255, 255, 255, 0.98);
+    0 12px 26px -8px rgba(24, 24, 27, 0.14),
+    0 -3px 10px 0px rgba(255, 255, 255, 0.92),
+    inset 0 2px 3px rgba(255, 255, 255, 0.98);
 }
 
-/* ปุ่มเมนู Soft UI Capsule (ใช้ร่วมกันทั้ง Desktop, iPad และแผงเมนูด้านล่างมือถือ) */
+/* ปุ่มเมนู Sidebar Desktop & iPad (Homes ขอบ Hard Bevel Chamfer คมชัด / Experiences แอ่งหลุมลึกขอบขาวสว่าง) */
 .gf-soft-menu-btn,
 .gf-soft-nav-btn {
   position: relative;
   isolation: isolate;
   border-radius: 999px;
-  color: #3f3f46;
+  color: #18181b;
   background-color: transparent;
   border: 0;
   transform: translate3d(0, 0, 0) scale(1);
@@ -286,10 +285,6 @@
     color 240ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
   -webkit-tap-highlight-color: transparent;
-}
-
-.gf-soft-nav-btn {
-  border-radius: 999px;
 }
 
 .gf-soft-menu-btn > *,
@@ -301,11 +296,13 @@
 
 .gf-soft-menu-btn svg,
 .gf-soft-nav-btn svg {
-  filter:
-    drop-shadow(0 1px 0 rgba(255, 255, 255, 0.95))
-    drop-shadow(0 1.5px 2px rgba(166, 165, 158, 0.26));
+  filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.95));
 }
 
+/* เลเยอร์ที่ 1 (::before): ปุ่มนูนขอบ Hard Bevel Chamfer แบบ Homes
+   - ขอบ Chamfer หนา 3.5px ไล่เฉดคมจากสันขาวด้านบน (#FFFFFF) ลงมาเป็นสันเทาอ่อนด้านล่าง (#D6D6D2)
+   - ผิวหน้าตรงกลางสีขาวนวล (#F8F8F6) ตัดให้เห็นเส้นขอบสัน Bevel ชัดเจนโดยไม่ฟุ้ง
+   - เงาตกกระทบด้านล่างกระชับคม ไม่ฟุ้งกระจาย */
 .gf-soft-menu-btn::before,
 .gf-soft-nav-btn::before {
   content: "";
@@ -314,18 +311,22 @@
   z-index: 0;
   border-radius: 999px;
   background:
-    linear-gradient(180deg, #f8f8f6 0%, #f3f3f1 100%) padding-box,
+    linear-gradient(180deg, #f8f8f6 0%, #fbfbfa 52%, #f6f6f4 100%) padding-box,
     linear-gradient(
       180deg,
-      rgba(255, 255, 255, 1) 0%,
-      rgba(212, 211, 205, 0.52) 100%
+      #ffffff 0%,
+      #ffffff 34%,
+      #ecece9 56%,
+      #dededa 80%,
+      #d4d4d0 100%
     ) border-box;
-  border: 1px solid transparent;
+  border: 3.5px solid transparent;
   box-shadow:
-    4px 6px 16px 0px rgba(196, 195, 188, 0.52),
-    2px 4px 10px 0px rgba(168, 167, 160, 0.16),
-    -4px -4px 12px 0px rgba(255, 255, 255, 0.94),
-    inset 0px 2px 4px rgba(255, 255, 255, 1);
+    0 4px 9px -2px rgba(24, 24, 27, 0.14),
+    0 1.5px 3px -1px rgba(24, 24, 27, 0.1),
+    0 -1px 2px 0px rgba(255, 255, 255, 0.85),
+    inset 0 1px 1px rgba(24, 24, 27, 0.03),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.65);
   opacity: 1;
   transition:
     opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -333,6 +334,7 @@
   pointer-events: none;
 }
 
+/* เลเยอร์ที่ 2 (::after): ปุ่มบุ๋มลึกแบบ Experiences */
 .gf-soft-menu-btn::after,
 .gf-soft-nav-btn::after {
   content: "";
@@ -341,16 +343,28 @@
   z-index: 1;
   border-radius: 999px;
   background:
-    #eaeae7 padding-box,
     linear-gradient(
       180deg,
-      rgba(208, 207, 201, 0.45) 0%,
-      rgba(255, 255, 255, 0.94) 100%
+      #d4d4d1 0%,
+      #e1e1de 28%,
+      #e8e8e5 74%,
+      #efefec 100%
+    ) padding-box,
+    linear-gradient(
+      180deg,
+      rgba(235, 235, 232, 0.85) 0%,
+      rgba(255, 255, 255, 1) 45%,
+      rgba(255, 255, 255, 1) 100%
     ) border-box;
-  border: 1px solid transparent;
+  border: 2.5px solid transparent;
   box-shadow:
-    inset 3px 4px 10px rgba(166, 165, 158, 0.3),
-    inset -3px -4px 8px rgba(255, 255, 255, 0.88);
+    0 2px 6px rgba(255, 255, 255, 0.98),
+    0 1px 2px rgba(24, 24, 27, 0.04),
+    inset 0 7px 11px -2px rgba(24, 24, 27, 0.2),
+    inset 0 2.5px 4px rgba(24, 24, 27, 0.14),
+    inset 6px 0 9px -3px rgba(24, 24, 27, 0.12),
+    inset -6px 0 9px -3px rgba(24, 24, 27, 0.12),
+    inset 0 -3px 6px rgba(255, 255, 255, 0.72);
   opacity: 0;
   transition:
     opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -358,6 +372,7 @@
   pointer-events: none;
 }
 
+/* Hover: ค่อยๆ ละลายชั้นนูนและยุบตัวลงอย่างสมูท */
 .gf-soft-menu-btn:hover,
 .gf-soft-nav-btn:hover {
   color: #18181b;
@@ -366,52 +381,57 @@
 
 .gf-soft-menu-btn:hover::before,
 .gf-soft-nav-btn:hover::before {
-  opacity: 0.22;
+  opacity: 0.18;
   box-shadow:
-    2px 3px 8px 0px rgba(196, 195, 188, 0.3),
-    -2px -2px 6px 0px rgba(255, 255, 255, 0.82),
-    inset 0px 1px 2px rgba(255, 255, 255, 0.92);
+    0 2px 5px -2px rgba(24, 24, 27, 0.07),
+    inset 0 1px 1px rgba(255, 255, 255, 0.85);
 }
 
 .gf-soft-menu-btn:hover::after,
 .gf-soft-nav-btn:hover::after {
-  opacity: 0.78;
+  opacity: 0.82;
 }
 
+/* Active (กำลังกด/แตะค้าง): ยุบตัวลงลึกและกระชับ */
 .gf-soft-menu-btn:active,
 .gf-soft-nav-btn:active {
   color: #18181b;
   transform: translate3d(0, 1.5px, 0) scale(0.968);
-  transition: transform 95ms cubic-bezier(0.2, 0, 0, 1);
+  transition: transform 90ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .gf-soft-menu-btn:active > *,
 .gf-soft-nav-btn:active > * {
   transform: scale(0.985);
-  transition: transform 95ms cubic-bezier(0.2, 0, 0, 1);
+  transition: transform 90ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .gf-soft-menu-btn:active::before,
 .gf-soft-nav-btn:active::before {
   opacity: 0;
-  transition: opacity 95ms ease;
+  transition: opacity 90ms ease;
 }
 
 .gf-soft-menu-btn:active::after,
 .gf-soft-nav-btn:active::after {
   opacity: 1;
   box-shadow:
-    inset 4px 5px 12px rgba(158, 157, 150, 0.36),
-    inset -3px -4px 9px rgba(255, 255, 255, 0.9);
+    0 2px 6px rgba(255, 255, 255, 0.98),
+    inset 0 8px 13px -2px rgba(24, 24, 27, 0.24),
+    inset 0 3px 5px rgba(24, 24, 27, 0.16),
+    inset 7px 0 10px -3px rgba(24, 24, 27, 0.14),
+    inset -7px 0 10px -3px rgba(24, 24, 27, 0.14),
+    inset 0 -3px 6px rgba(255, 255, 255, 0.68);
   transition:
-    opacity 95ms ease,
-    box-shadow 95ms ease;
+    opacity 90ms ease,
+    box-shadow 90ms ease;
 }
 
+/* Selected (เมนูที่เลือกอยู่): ค้างสถานะแอ่งบุ๋มลึกขอบขาวสว่างแบบปุ่ม Experiences */
 .gf-soft-menu-btn-active,
 .gf-soft-nav-btn-active {
   color: #18181b !important;
-  transform: translate3d(0, 0.5px, 0) scale(0.988);
+  transform: translate3d(0, 0.5px, 0) scale(0.99);
 }
 
 .gf-soft-menu-btn-active::before,
@@ -426,7 +446,7 @@
 
 .gf-soft-menu-btn-active:hover,
 .gf-soft-nav-btn-active:hover {
-  transform: translate3d(0, 0.5px, 0) scale(0.988);
+  transform: translate3d(0, 0.5px, 0) scale(0.99);
 }
 
 .gf-soft-menu-btn-active:active,

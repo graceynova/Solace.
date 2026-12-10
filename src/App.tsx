@@ -52,6 +52,8 @@ interface AppWorkspaceProps {
   authRecord: StoredAuthRecord | null;
   cutoutAvatars: Record<string, string>;
   profileAvatars: Record<string, string>;
+  isPasswordRecovery: boolean;
+  onClearPasswordRecovery: () => void;
   onAvatarsChanged: (next: Record<string, string>) => void;
   onStartGoogleOAuth: () => Promise<void>;
   onSignIn: (nextSession: AuthSession) => void;
@@ -61,6 +63,8 @@ interface AppWorkspaceProps {
 const AppWorkspace: React.FC<AppWorkspaceProps> = ({
   authRecord,
   cutoutAvatars,
+  isPasswordRecovery,
+  onClearPasswordRecovery,
   onAvatarsChanged,
   onStartGoogleOAuth,
   onSignIn,
@@ -81,6 +85,12 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
   useEffect(() => {
     document.title = 'silkysolace.';
   }, []);
+
+  useEffect(() => {
+    if (isPasswordRecovery) {
+      setAuthViewOpen(true);
+    }
+  }, [isPasswordRecovery]);
 
   const handleOpenAddModal = () => {
     setEditingTx(null);
@@ -129,9 +139,8 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
       {/* ดันเนื้อหาด้านบนลงมาเท่าความสูงของ Mobile Freeze Header เพื่อไม่ให้บังเนื้อหาช่วงบนของทุกหน้า */}
       <div className="h-[68px] shrink-0 md:hidden" aria-hidden="true" />
 
-      {/* ==================== Top Bar สำหรับทั้งคอมพิวเตอร์และไอแพด (โลโก้ silkysolace. มุมซ้ายบน แยกอิสระจาก Sidebar) ==================== */}
+      {/* ==================== Top Bar สำหรับทั้งคอมพิวเตอร์และไอแพด ==================== */}
       <header className="hidden md:flex items-center justify-between px-6 xl:px-7 pt-5 pb-2 select-none">
-        {/* มุมซ้ายบน: โลโก้ silkysolace. แยกอิสระจาก Side Menu ทั้งบนคอมและไอแพด */}
         <button
           type="button"
           onClick={() => handleSelectTab('overview')}
@@ -141,7 +150,7 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
           <SolaceLogo size="md" />
         </button>
 
-        {/* มุมขวาบนสำหรับ iPad (768px - 1279px): ปุ่มสลับภาษา ไทย / EN ขนาดเล็ก (ซ่อนอีเมล) */}
+        {/* มุมขวาบนสำหรับ iPad (768px - 1279px): ปุ่มสลับภาษา ไทย / EN ขนาดเล็ก */}
         <div className="flex xl:hidden items-center">
           <div className="inline-flex items-center rounded-full bg-white p-0.5 ring-1 ring-[#18181B]/10 shadow-2xs">
             <button
@@ -237,11 +246,19 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
               <div className="rounded-2xl bg-white ring-1 ring-[#18181B]/10 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="text-xs text-[#18181B]">
                   {lang === 'th'
-                    ? 'ยังไม่ทราบผู้ใช้งาน · ยังไม่ได้บันทึกข้อมูล (กรุณาเข้าสู่ระบบด้วย Google เพื่อโหลดและบันทึกข้อมูลของคุณ)'
-                    : 'Unknown User · Data not saved yet (Please sign in with Google to load and save your records)'}
+                    ? 'ยังไม่ทราบผู้ใช้งาน · ยังไม่ได้บันทึกข้อมูล (กรุณาเข้าสู่ระบบด้วย Google หรืออีเมลที่ยืนยันแล้ว)'
+                    : 'Unknown User · Data not saved yet (Please sign in with Google or verified email)'}
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setAuthViewOpen(true)}
+                    className="rounded-xl bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10 px-3.5 py-1.5 text-xs transition cursor-pointer"
+                  >
+                    {lang === 'th' ? 'อีเมล / สมัครสมาชิก' : 'Email / Sign up'}
+                  </button>
+
                   <button
                     type="button"
                     onClick={onStartGoogleOAuth}
@@ -267,6 +284,8 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
                   onSignIn={onSignIn}
                   onSignOut={onSignOut}
                   onBackToApp={() => setAuthViewOpen(false)}
+                  isPasswordRecovery={isPasswordRecovery}
+                  onClearPasswordRecovery={onClearPasswordRecovery}
                 />
               ) : (
                 <>
@@ -314,7 +333,7 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
               )}
             </PageTransition>
 
-            {/* Compact Mobile Footer: กระชับสั้นบรรทัดเดียว ไม่เหลือพื้นที่ว่างโล่งยาวด้านล่าง */}
+            {/* Compact Mobile Footer */}
             <footer className="md:hidden pt-3 pb-1 text-center text-[11px] text-[#71717A] tabular-nums select-none">
               <span>silkysolace. · © 2026</span>
             </footer>
@@ -362,6 +381,7 @@ export function App() {
   const [profileAvatars, setProfileAvatars] = useState<Record<string, string>>(
     () => loadProfileAvatars()
   );
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(false);
 
   useEffect(() => {
     const syncAllAvatars = () => {
@@ -392,44 +412,43 @@ export function App() {
 
     let active = true;
 
+    const mapSupabaseUser = (user: any): StoredAuthRecord => {
+      const providerRaw = user?.app_metadata?.provider;
+      const provider: 'google' | 'email' =
+        providerRaw === 'google' ? 'google' : 'email';
+
+      return {
+        userId: user.id,
+        email: user.email,
+        name:
+          (user.user_metadata?.full_name as string) ||
+          (user.user_metadata?.name as string) ||
+          user.email.split('@')[0] ||
+          'User',
+        provider,
+        signedInAt: new Date().toISOString(),
+      };
+    };
+
     supabase.auth.getSession().then(({ data }) => {
       if (!active) return;
       const user = data.session?.user;
       if (user && user.email) {
-        const record: StoredAuthRecord = {
-          userId: user.id,
-          email: user.email,
-          name:
-            (user.user_metadata?.full_name as string) ||
-            (user.user_metadata?.name as string) ||
-            user.email.split('@')[0] ||
-            'Google User',
-          provider: 'google',
-          signedInAt: new Date().toISOString(),
-        };
-        setAuthRecord(record);
+        setAuthRecord(mapSupabaseUser(user));
       } else {
         setAuthRecord(null);
       }
     });
 
     const { data: listener } = supabase.auth.onAuthStateChange(
-      (_event, nextSession) => {
+      (event, nextSession) => {
         if (!active) return;
+        if (event === 'PASSWORD_RECOVERY') {
+          setIsPasswordRecovery(true);
+        }
         const user = nextSession?.user;
         if (user && user.email) {
-          const record: StoredAuthRecord = {
-            userId: user.id,
-            email: user.email,
-            name:
-              (user.user_metadata?.full_name as string) ||
-              (user.user_metadata?.name as string) ||
-              user.email.split('@')[0] ||
-              'Google User',
-            provider: 'google',
-            signedInAt: new Date().toISOString(),
-          };
-          setAuthRecord(record);
+          setAuthRecord(mapSupabaseUser(user));
         } else {
           setAuthRecord(null);
         }
@@ -485,6 +504,27 @@ export function App() {
         return;
       }
 
+      // เมื่อเชื่อมต่อ Supabase แล้ว onAuthStateChange จะอัปเดต authRecord พร้อม userId จริงให้อัตโนมัติ
+      if (isSupabaseConfigured && supabase) {
+        supabase.auth.getSession().then(({ data }) => {
+          const user = data.session?.user;
+          if (user && user.email) {
+            setAuthRecord({
+              userId: user.id,
+              email: user.email,
+              name:
+                nextSession.name ||
+                (user.user_metadata?.full_name as string) ||
+                user.email.split('@')[0] ||
+                'User',
+              provider: nextSession.provider,
+              signedInAt: nextSession.signedInAt,
+            });
+          }
+        });
+        return;
+      }
+
       const record: StoredAuthRecord = {
         ...nextSession,
         userId: `local-${nextSession.email.trim().toLowerCase()}`,
@@ -507,6 +547,7 @@ export function App() {
       await supabase.auth.signOut();
     }
     setAuthRecord(null);
+    setIsPasswordRecovery(false);
     try {
       window.localStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
     } catch {
@@ -521,6 +562,8 @@ export function App() {
         authRecord={authRecord}
         cutoutAvatars={cutoutAvatars}
         profileAvatars={profileAvatars}
+        isPasswordRecovery={isPasswordRecovery}
+        onClearPasswordRecovery={() => setIsPasswordRecovery(false)}
         onAvatarsChanged={handleAvatarsChanged}
         onStartGoogleOAuth={handleStartGoogleOAuth}
         onSignIn={handleSignIn}
