@@ -26,36 +26,6 @@ import { getTodayDateString } from './store/seedData';
 import { FinanceTransaction } from './types/finance';
 
 const AUTH_SESSION_STORAGE_KEY = 'grace_finance_auth_session_v1';
-const ACTIVE_TAB_STORAGE_KEY = 'silkysolace_active_tab_v1';
-
-const VALID_NAV_TABS: NavTab[] = [
-  'overview',
-  'transactions',
-  'commitments',
-  'budgets',
-  'analytics',
-  'calendar',
-  'accounts',
-  'settings',
-  'profile',
-];
-
-function isValidNavTab(val: string | null | undefined): val is NavTab {
-  return Boolean(val && VALID_NAV_TABS.includes(val as NavTab));
-}
-
-function resolveInitialNavTab(): NavTab {
-  if (typeof window === 'undefined') return 'overview';
-  const fromHash = window.location.hash.replace(/^#\/?/, '').trim();
-  if (isValidNavTab(fromHash)) return fromHash;
-  try {
-    const saved = window.sessionStorage.getItem(ACTIVE_TAB_STORAGE_KEY);
-    if (isValidNavTab(saved)) return saved;
-  } catch {
-    // ignore storage errors
-  }
-  return 'overview';
-}
 
 interface StoredAuthRecord extends AuthSession {
   userId: string;
@@ -104,9 +74,7 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
   const { activeProfile, isAuthenticated, setLanguage } = useFinance();
   const lang = activeProfile.language;
 
-  const [activeTab, setActiveTab] = useState<NavTab>(() =>
-    resolveInitialNavTab()
-  );
+  const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [authViewOpen, setAuthViewOpen] = useState<boolean>(false);
 
   const [modalOpen, setModalOpen] = useState<boolean>(false);
@@ -117,31 +85,6 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
 
   useEffect(() => {
     document.title = 'silkysolace.';
-  }, []);
-
-  // ซิงก์ activeTab กับ URL Hash + sessionStorage เพื่อให้ Pull-to-Refresh อยู่ที่หน้าเดิมเสมอ
-  useEffect(() => {
-    try {
-      window.sessionStorage.setItem(ACTIVE_TAB_STORAGE_KEY, activeTab);
-    } catch {
-      // ignore
-    }
-    const targetHash = `#${activeTab}`;
-    if (window.location.hash !== targetHash && !window.location.hash.includes('access_token=')) {
-      window.history.replaceState(null, '', targetHash);
-    }
-  }, [activeTab]);
-
-  useEffect(() => {
-    const onHashChange = () => {
-      const fromHash = window.location.hash.replace(/^#\/?/, '').trim();
-      if (isValidNavTab(fromHash)) {
-        setAuthViewOpen(false);
-        setActiveTab(fromHash);
-      }
-    };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
   useEffect(() => {
@@ -194,8 +137,8 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
 
   return (
     <div className="min-h-screen bg-[#F3F3F1] text-[#18181B] flex flex-col">
-      {/* ดันเนื้อหาด้านบนลงมาเท่าความสูงของ Mobile Freeze Header */}
-      <div className="h-[72px] shrink-0 md:hidden" aria-hidden="true" />
+      {/* ดันเนื้อหาด้านบนลงมาเท่าความสูงของ Mobile Freeze Header เพื่อไม่ให้บังเนื้อหาช่วงบนของทุกหน้า */}
+      <div className="h-[68px] shrink-0 md:hidden" aria-hidden="true" />
 
       {/* ==================== Top Bar สำหรับทั้งคอมพิวเตอร์และไอแพด ==================== */}
       <header className="hidden md:flex items-center justify-between px-6 xl:px-7 pt-5 pb-2 select-none">
@@ -298,7 +241,7 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
         />
 
         <div className="flex-1 min-w-0 flex flex-col">
-          {/* แถบแจ้งเตือนเมื่อยังไม่ได้เข้าสู่ระบบ */}
+          {/* แถบแจ้งเตือนชัดเจนเมื่อ Logout / ยังไม่ได้เข้าสู่ระบบ */}
           {!isAuthenticated && !authViewOpen && (
             <div className="px-4 sm:px-6 xl:px-8 pt-2 max-w-[1400px] w-full mx-auto">
               <div className="rounded-2xl bg-white ring-1 ring-[#18181B]/10 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -312,7 +255,7 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
                   <button
                     type="button"
                     onClick={() => setAuthViewOpen(true)}
-                    className="rounded-xl bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10 px-3.5 py-1.5 text-xs transition cursor-pointer whitespace-nowrap"
+                    className="rounded-xl bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10 px-3.5 py-1.5 text-xs transition cursor-pointer"
                   >
                     {lang === 'th' ? 'อีเมล / สมัครสมาชิก' : 'Email / Sign up'}
                   </button>
@@ -320,7 +263,7 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
                   <button
                     type="button"
                     onClick={onStartGoogleOAuth}
-                    className="rounded-xl gf-tactile-dark text-white px-3.5 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    className="rounded-xl bg-[#18181B] hover:opacity-90 text-white px-3.5 py-1.5 text-xs flex items-center gap-1.5 transition cursor-pointer"
                   >
                     <span>G</span>
                     <span>
@@ -334,7 +277,7 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
             </div>
           )}
 
-          <main className="flex-1 px-4 sm:px-6 xl:px-8 pt-2 md:pt-1 pb-2 md:pb-8 max-w-[1400px] w-full mx-auto">
+          <main className="gf-compact-footer-main flex-1 px-4 sm:px-6 xl:px-8 pt-2 md:pt-1 pb-0 md:pb-3 max-w-[1400px] w-full mx-auto">
             <PageTransition pageKey={authViewOpen ? 'auth' : activeTab}>
               {authViewOpen ? (
                 <AuthPage
@@ -391,8 +334,8 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
               )}
             </PageTransition>
 
-            {/* Compact Mobile Footer */}
-            <footer className="md:hidden pt-3 pb-1 text-center text-[11px] text-[#71717A] tabular-nums select-none">
+            {/* Compact Mobile Footer (กระชับพื้นที่ด้านล่างสุด) */}
+            <footer className="md:hidden pt-0 pb-1 text-center text-[11px] leading-none text-[#71717A] tabular-nums select-none">
               <span>silkysolace. · © 2026</span>
             </footer>
           </main>
@@ -407,7 +350,7 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
         cutoutAvatarUrl={activeCutoutAvatar}
       />
 
-      {/* Add / Edit Transaction Screen */}
+      {/* Add / Edit Transaction Screen (Fullscreen on Mobile, Modal on iPad & Desktop) */}
       <TransactionModal
         open={modalOpen}
         editingTx={editingTx}
@@ -418,6 +361,9 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
         }}
       />
 
+      {/* Welcome Splash Pop-up */}
+      <WelcomeSplashModal />
+
       <style>{`
         @keyframes avatarFloatSmooth {
           0%, 100% {
@@ -425,6 +371,21 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
           }
           50% {
             transform: translate3d(0, -14px, 0);
+          }
+        }
+
+        /* ลดพื้นที่ว่างด้านล่างเกินความจำเป็นของทุกหน้า (ทับคลาส pb-24 / pb-28 / pb-20 เดิม) */
+        .gf-compact-footer-main > div > div[class*="pb-24"],
+        .gf-compact-footer-main > div > div[class*="pb-28"],
+        .gf-compact-footer-main > div > div[class*="pb-20"] {
+          padding-bottom: 0.75rem !important;
+        }
+
+        @media (max-width: 767px) {
+          .gf-compact-footer-main > div > div[class*="pb-24"],
+          .gf-compact-footer-main > div > div[class*="pb-28"],
+          .gf-compact-footer-main > div > div[class*="pb-20"] {
+            padding-bottom: 0.5rem !important;
           }
         }
       `}</style>
@@ -614,7 +575,6 @@ export function App() {
 
   return (
     <FinanceProvider authUserId={authRecord?.userId ?? null}>
-      <WelcomeSplashModal />
       <StarCursorTrail />
       <AppWorkspace
         authRecord={authRecord}

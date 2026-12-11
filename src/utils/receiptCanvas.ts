@@ -67,7 +67,6 @@ function buildSerratedPaperPath(
   ctx.beginPath();
   ctx.moveTo(x, y + toothH);
 
-  // Top serrated edge
   for (let i = 0; i < count; i += 1) {
     const midX = x + i * step + step / 2;
     const nextX = x + (i + 1) * step;
@@ -75,10 +74,8 @@ function buildSerratedPaperPath(
     ctx.lineTo(nextX, y + toothH);
   }
 
-  // Right edge
   ctx.lineTo(x + w, y + h - toothH);
 
-  // Bottom serrated edge (right to left)
   for (let i = count - 1; i >= 0; i -= 1) {
     const midX = x + i * step + step / 2;
     const prevX = x + i * step;
@@ -294,10 +291,8 @@ export async function renderReceiptToCanvas(
   if (!ctx) return canvas;
 
   ctx.scale(scale, scale);
-  // พื้นหลังนอกตัวใบเสร็จโปร่งใส 100%
   ctx.clearRect(0, 0, canvasW, canvasH);
 
-  // 1. วาดเงาบางๆ ใต้ขอบใบเสร็จ + ตัดทรงฟันปลา (Serrated Paper)
   ctx.save();
   buildSerratedPaperPath(ctx, outerPad, outerPad, paperW, paperH, 12, 7);
   ctx.shadowColor = 'rgba(24, 24, 27, 0.14)';
@@ -307,7 +302,6 @@ export async function renderReceiptToCanvas(
   ctx.fill();
   ctx.restore();
 
-  // Clip ภายในทรงใบเสร็จ
   ctx.save();
   buildSerratedPaperPath(ctx, outerPad, outerPad, paperW, paperH, 12, 7);
   ctx.clip();
@@ -348,7 +342,6 @@ export async function renderReceiptToCanvas(
   const centerX = outerPad + paperW / 2;
   let y = outerPad + 28;
 
-  // 2. หัวใบเสร็จ: Monogram S + silkysolace. (Italic)
   if (isFirstHeader) {
     drawSolaceMonogram(ctx, centerX, y, 54, palette.ink);
     y += 58;
@@ -390,7 +383,6 @@ export async function renderReceiptToCanvas(
     y += 38;
   }
 
-  // 3. เมทาดาต้า (DATE, LEDGER, ACCOUNT, FILTER)
   drawDoubleRule(ctx, leftX, rightX, y, palette.subtleLine);
   y += 12;
 
@@ -422,20 +414,27 @@ export async function renderReceiptToCanvas(
     }
     y += 4;
   } else {
-    ctx.font = monoFont;
+    ctx.font =
+      '500 10px "Prompt", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textBaseline = 'top';
     ctx.fillStyle = palette.muted;
     ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.fillText(`CONTINUED FROM PAGE ${activePage.pageNumber - 1}`, leftX, y);
+    ctx.fillText(`CONTINUED (P.${activePage.pageNumber - 1})`, leftX, y);
+
+    ctx.fillStyle = palette.ink;
     ctx.textAlign = 'right';
-    ctx.fillText(receipt.dateRangeLabel, rightX, y);
+    const fittedDate = truncateTextToWidth(
+      ctx,
+      receipt.dateRangeLabel,
+      contentW - 145
+    );
+    ctx.fillText(fittedDate, rightX, y);
     y += 22;
   }
 
   drawDoubleRule(ctx, leftX, rightX, y, palette.subtleLine);
   y += 14;
 
-  // 4. หัวตาราง ITEM / AMOUNT
   ctx.font =
     '700 10.5px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.fillStyle = palette.muted;
@@ -449,7 +448,6 @@ export async function renderReceiptToCanvas(
   drawDashedRule(ctx, leftX, rightX, y, palette.subtleLine);
   y += 10;
 
-  // 5. รายการทีละบรรทัดพร้อมจุดไข่ปลา
   if (itemsToDraw.length === 0) {
     ctx.font = monoFont;
     ctx.fillStyle = palette.muted;
@@ -534,7 +532,6 @@ export async function renderReceiptToCanvas(
     });
   }
 
-  // 6. ส่วนสรุปยอดท้ายบิล
   y += 4;
   drawDoubleRule(ctx, leftX, rightX, y, palette.subtleLine);
   y += 14;
@@ -637,7 +634,6 @@ export async function renderReceiptToCanvas(
 
   ctx.restore();
 
-  // ขอบบางรอบรอยหยักกระดาษเพื่อให้ PNG พื้นหลังใสเห็นขอบชัดเจน
   ctx.save();
   buildSerratedPaperPath(ctx, outerPad, outerPad, paperW, paperH, 12, 7);
   ctx.strokeStyle = 'rgba(24, 24, 27, 0.09)';
@@ -646,6 +642,23 @@ export async function renderReceiptToCanvas(
   ctx.restore();
 
   return canvas;
+}
+
+function buildBaseReceiptFilename(receipt: BuiltReceiptData): string {
+  const cleanDate = receipt.dateRangeLabel
+    .replace(/[^a-zA-Z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .toLowerCase();
+  return `silkysolace-receipt-${cleanDate || 'bill'}`;
+}
+
+function triggerDownloadDataUrl(dataUrl: string, filename: string): void {
+  const link = document.createElement('a');
+  link.href = dataUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
 }
 
 export async function downloadReceiptPng(
@@ -659,19 +672,29 @@ export async function downloadReceiptPng(
     opts.pageIndex === 'all'
       ? 'full'
       : `page-${(typeof opts.pageIndex === 'number' ? opts.pageIndex : 0) + 1}`;
-  const cleanDate = receipt.dateRangeLabel
-    .replace(/[^a-zA-Z0-9-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .toLowerCase();
   const filename =
-    opts.filename || `silkysolace-receipt-${cleanDate || 'bill'}-${suffix}.png`;
+    opts.filename || `${buildBaseReceiptFilename(receipt)}-${suffix}.png`;
 
-  const link = document.createElement('a');
-  link.href = dataUrl;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-
+  triggerDownloadDataUrl(dataUrl, filename);
   return dataUrl;
+}
+
+export async function downloadAllReceiptPagesPng(
+  receipt: BuiltReceiptData
+): Promise<number> {
+  const base = buildBaseReceiptFilename(receipt);
+  const count = Math.max(1, receipt.pages.length);
+
+  for (let i = 0; i < count; i += 1) {
+    const canvas = await renderReceiptToCanvas(receipt, { pageIndex: i });
+    const dataUrl = canvas.toDataURL('image/png');
+    triggerDownloadDataUrl(dataUrl, `${base}-page-${i + 1}-of-${count}.png`);
+    if (i < count - 1) {
+      await new Promise<void>((resolve) => {
+        window.setTimeout(resolve, 180);
+      });
+    }
+  }
+
+  return count;
 }

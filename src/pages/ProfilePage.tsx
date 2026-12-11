@@ -357,7 +357,6 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
       return;
     }
 
-    // เมื่อล็อกอินอยู่แล้ว กดปุ่ม Log out เพื่อออกจากระบบทันที
     if (isSupabaseConfigured && supabase) {
       await supabase.auth.signOut();
       try {
@@ -498,20 +497,9 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
         </SmoothReveal>
       )}
 
-      {/* แถวบน: ซ้าย Big Floating Avatar ใหญ่ลอยอิสระ | ขวา All Profiles & Profile Details (รูปแบบเดิม) */}
+      {/* ซ้าย (7 คอลัมน์): การ์ดข้อมูลโปรไฟล์ | ขวา (5 คอลัมน์): น้อง Big Floating Avatar (บนมือถือจะเรียงอยู่ด้านล่าง) */}
       <SmoothReveal delayMs={getStaggerDelay(2)}>
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-          <div className="lg:col-span-5 flex flex-col justify-center">
-            <BigFloatingAvatarStage
-              profileId={activeProfile.id}
-              lang={lang}
-              onStatusMessage={(kind, msg) => {
-                setStatusKind(kind);
-                setStatusMsg(msg);
-              }}
-            />
-          </div>
-
           <div className="lg:col-span-7 flex flex-col gap-5">
             {/* All Profiles / Switch Profile */}
             <section className="rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 space-y-4">
@@ -731,6 +719,17 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                 </button>
               </div>
             </section>
+          </div>
+
+          <div className="lg:col-span-5 flex flex-col justify-center">
+            <BigFloatingAvatarStage
+              profileId={activeProfile.id}
+              lang={lang}
+              onStatusMessage={(kind, msg) => {
+                setStatusKind(kind);
+                setStatusMsg(msg);
+              }}
+            />
           </div>
         </div>
       </SmoothReveal>

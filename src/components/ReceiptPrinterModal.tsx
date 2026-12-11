@@ -13,7 +13,10 @@ import {
   ReceiptLineItem,
   ReceiptPaperTone,
 } from '../utils/receiptBuilder';
-import { downloadReceiptPng } from '../utils/receiptCanvas';
+import {
+  downloadAllReceiptPagesPng,
+  downloadReceiptPng,
+} from '../utils/receiptCanvas';
 import { MinimalDatePicker } from './MinimalDatePicker';
 import { SolaceLogo } from './SolaceLogo';
 
@@ -27,6 +30,13 @@ export interface ReceiptPrinterModalProps {
 }
 
 type PrinterPhase = 'idle' | 'printing' | 'ready_to_tear' | 'tearing' | 'torn';
+
+interface DeckSwipeMotion {
+  fromIdx: number;
+  toIdx: number;
+  direction: 1 | -1;
+  phase: 'swingOut' | 'tuckBack';
+}
 
 const TEAR_THRESHOLD_PX = 76;
 
@@ -97,12 +107,9 @@ const SerratedEdgeSvg: React.FC<{
   );
 };
 
-/**
- * แถบรอยฉีกแบบค่อยๆ ขาดไล่จากซ้ายไปขวาตามระยะการดึง (0 -> 1)
- */
 const ProgressiveTearSeam: React.FC<{
   paperFill: string;
-  progress: number; // 0..1
+  progress: number;
 }> = ({ paperFill, progress }) => {
   const clamped = Math.max(0, Math.min(1, progress));
   const rippedPct = clamped * 100;
@@ -110,12 +117,10 @@ const ProgressiveTearSeam: React.FC<{
 
   return (
     <div className="relative w-full max-w-[336px] mx-auto select-none">
-      {/* ส่วนที่ฉีกขาดแล้ว (เผยให้เห็นช่องว่างและขอบฟันปลาที่แยกออกจากกัน) */}
       <div
         style={{ height: `${Math.max(8, 8 + gapPx)}px` }}
         className="relative w-full overflow-hidden transition-[height] duration-75"
       >
-        {/* แถบกระดาษด้านซ้ายที่ขาดออกจากเครื่องแล้ว */}
         <div
           style={{
             width: `${rippedPct}%`,
@@ -129,7 +134,6 @@ const ProgressiveTearSeam: React.FC<{
           </div>
         </div>
 
-        {/* แถบกระดาษด้านขวาที่ยังติดอยู่กับสล็อตเครื่องปริ้นท์ */}
         <div
           style={{
             left: `${rippedPct}%`,
@@ -141,7 +145,6 @@ const ProgressiveTearSeam: React.FC<{
           <div className="w-full h-full border-t border-dashed border-black/30" />
         </div>
 
-        {/* จุดปลายรอยฉีกที่กำลังเคลื่อนไล่จากซ้ายไปขวา */}
         {clamped > 0.02 && clamped < 0.99 && (
           <div
             style={{
@@ -153,85 +156,6 @@ const ProgressiveTearSeam: React.FC<{
             ✂
           </div>
         )}
-      </div>
-    </div>
-  );
-};
-
-/**
- * ปลายบิลยาวที่ไหลลงไปพับกองกับพื้นด้วยแรงโน้มถ่วง (Gravity Floor Pile)
- */
-const GravityFloorPile: React.FC<{
-  paperTone: ReceiptPaperTone;
-  extraPagesCount: number;
-  extraItemsCount: number;
-  isPrinting: boolean;
-  feedDurationMs: number;
-  lang: 'th' | 'en';
-}> = ({
-  paperTone,
-  extraPagesCount,
-  extraItemsCount,
-  isPrinting,
-  feedDurationMs,
-  lang,
-}) => {
-  const { paperBg, paperShade, mutedColor } = getPaperColors(paperTone);
-  const foldLayers = Math.min(4, Math.max(1, extraPagesCount));
-
-  return (
-    <div
-      style={{
-        perspective: '720px',
-        animation: isPrinting
-          ? `gravityPileAppear ${Math.max(700, feedDurationMs)}ms ease-out forwards`
-          : 'none',
-      }}
-      className="relative w-full max-w-[336px] mx-auto -mt-[2px] flex flex-col items-center pointer-events-none select-none"
-    >
-      {/* ส่วนโค้งแรกที่แตะพื้นและพับหักมุมด้วยแรงโน้มถ่วง */}
-      <div
-        style={{
-          backgroundColor: paperShade,
-          backgroundImage: `linear-gradient(180deg, ${paperShade} 0%, ${paperBg} 42%, rgba(24,24,27,0.10) 100%)`,
-          transformOrigin: 'top center',
-          transform: 'rotateX(58deg)',
-        }}
-        className="w-full h-12 rounded-b-xl shadow-[0_14px_24px_-6px_rgba(24,24,27,0.24)] border-t border-dashed border-black/25 flex items-center justify-center"
-      >
-        <span
-          style={{ color: mutedColor }}
-          className="font-mono text-[10px] tracking-widest uppercase"
-        >
-          {lang === 'th'
-            ? `+ อีก ${extraItemsCount} รายการ (${extraPagesCount} แผ่นพับกองด้านล่าง)`
-            : `+ ${extraItemsCount} more items (${extraPagesCount} pages piled)`}
-        </span>
-      </div>
-
-      {/* ชั้นกระดาษที่พับซ้อนทับกันบนพื้นตามจำนวนแผ่น */}
-      <div className="relative -mt-4 w-[94%] flex flex-col items-center">
-        {Array.from({ length: foldLayers }).map((_, idx) => {
-          const offsetX = idx % 2 === 0 ? -4 - idx * 2 : 5 + idx * 2;
-          const rotDeg = idx % 2 === 0 ? -1.4 - idx * 0.4 : 1.5 + idx * 0.4;
-          const widthPct = 100 - idx * 3;
-          return (
-            <div
-              key={idx}
-              style={{
-                width: `${widthPct}%`,
-                backgroundColor: idx % 2 === 0 ? paperBg : paperShade,
-                transform: `translate3d(${offsetX}px, ${-idx * 2}px, 0) rotate(${rotDeg}deg)`,
-                boxShadow:
-                  '0 6px 14px -4px rgba(24,24,27,0.16), inset 0 1px 0 rgba(255,255,255,0.8)',
-              }}
-              className="h-3.5 rounded-full border border-black/8"
-            />
-          );
-        })}
-
-        {/* เงากระทบพื้นด้านล่างสุด */}
-        <div className="mt-1 h-2.5 w-[86%] rounded-full bg-black/15 blur-[5px]" />
       </div>
     </div>
   );
@@ -332,10 +256,13 @@ const ReceiptPaperSheet: React.FC<{
         )}
 
         <div className="relative z-10 space-y-3">
-          {/* หัวบิล: สัญลักษณ์โลโก้ S + ชื่อเต็ม silkysolace. ตัวเอียง */}
           {isFirstHeader ? (
             <div className="flex flex-col items-center text-center space-y-1">
-              <SolaceLogo variant="monogram" size="md" className="text-[#18181B]" />
+              <SolaceLogo
+                variant="monogram"
+                size="md"
+                className="text-[#18181B]"
+              />
               <div
                 style={{
                   fontFamily:
@@ -355,20 +282,20 @@ const ReceiptPaperSheet: React.FC<{
               </p>
             </div>
           ) : (
-            <div className="flex items-baseline justify-between gap-2">
+            <div className="flex items-center justify-between gap-2">
               <span
                 style={{
                   fontFamily:
                     '"PP Editorial New", "PPEditorialNew-Italic", Georgia, serif',
                   fontStyle: 'italic',
                 }}
-                className="text-lg leading-none"
+                className="text-lg leading-none shrink-0"
               >
                 silkysolace.
               </span>
               <span
                 style={{ color: mutedColor }}
-                className="text-[10px] tabular-nums"
+                className="text-[10px] tabular-nums whitespace-nowrap shrink-0"
               >
                 PAGE {activePage.pageNumber}/{receipt.pages.length} (
                 {receipt.receiptNo})
@@ -376,54 +303,57 @@ const ReceiptPaperSheet: React.FC<{
             </div>
           )}
 
-          {/* Metadata Box */}
           <div className="border-y-[1.5px] border-double border-black/22 py-1.5 space-y-1 text-[10px]">
             {isFirstHeader ? (
               <>
-                <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center justify-between gap-3">
                   <span style={{ color: mutedColor }} className="shrink-0">
                     DATE:
                   </span>
-                  <span className="text-right truncate">
+                  <span className="text-right truncate whitespace-nowrap">
                     {receipt.dateRangeLabel}
                   </span>
                 </div>
-                <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center justify-between gap-3">
                   <span style={{ color: mutedColor }} className="shrink-0">
                     LEDGER:
                   </span>
-                  <span className="text-right truncate">
+                  <span className="text-right truncate whitespace-nowrap">
                     {receipt.ledgerName}
                   </span>
                 </div>
-                <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center justify-between gap-3">
                   <span style={{ color: mutedColor }} className="shrink-0">
                     ACCOUNT:
                   </span>
-                  <span className="text-right truncate">
+                  <span className="text-right truncate whitespace-nowrap">
                     {receipt.accountsLabel}
                   </span>
                 </div>
-                <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center justify-between gap-3">
                   <span style={{ color: mutedColor }} className="shrink-0">
                     FILTER:
                   </span>
-                  <span className="text-right truncate">
+                  <span className="text-right truncate whitespace-nowrap">
                     {receipt.billTypeLabel} · {receipt.categoriesLabel}
                   </span>
                 </div>
               </>
             ) : (
-              <div className="flex items-center justify-between gap-2 text-[10px]">
-                <span style={{ color: mutedColor }}>
-                  CONTINUED FROM PAGE {activePage.pageNumber - 1}
+              <div className="flex items-center justify-between gap-2 text-[9.5px]">
+                <span
+                  style={{ color: mutedColor }}
+                  className="shrink-0 whitespace-nowrap"
+                >
+                  CONT. P.{activePage.pageNumber - 1}
                 </span>
-                <span>{receipt.dateRangeLabel}</span>
+                <span className="text-right truncate whitespace-nowrap">
+                  {receipt.dateRangeLabel}
+                </span>
               </div>
             )}
           </div>
 
-          {/* Table Header */}
           <div
             style={{ color: mutedColor }}
             className="flex items-center justify-between text-[10px] tracking-wider border-b border-dashed border-black/22 pb-1"
@@ -432,7 +362,6 @@ const ReceiptPaperSheet: React.FC<{
             <span>AMOUNT</span>
           </div>
 
-          {/* Line Items */}
           {itemsToRender.length === 0 ? (
             <div
               style={{ color: mutedColor }}
@@ -481,7 +410,7 @@ const ReceiptPaperSheet: React.FC<{
                           aria-hidden="true"
                           className="flex-1 border-b border-dotted border-black/25 min-w-[10px] translate-y-[-3px]"
                         />
-                        <span className="shrink-0 font-semibold text-[11px]">
+                        <span className="shrink-0 font-semibold text-[11px] whitespace-nowrap">
                           {item.signedAmountText}
                         </span>
                       </div>
@@ -501,7 +430,6 @@ const ReceiptPaperSheet: React.FC<{
             </div>
           )}
 
-          {/* Totals & Footer */}
           <div className="pt-2 border-t-[1.5px] border-double border-black/22 space-y-1 tabular-nums">
             {isLastFooter ? (
               <>
@@ -570,7 +498,7 @@ const ReceiptPaperSheet: React.FC<{
                   className="pt-1 border-t border-dashed border-black/25 text-center text-[9.5px] tracking-widest"
                 >
                   ✂ PAGE {activePage.pageNumber} / {receipt.pages.length} ·
-                  TEAR & SWIPE FOR NEXT
+                  ← NEXT | BACK →
                 </p>
               </>
             )}
@@ -644,13 +572,53 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
   const [isPulling, setIsPulling] = useState<boolean>(false);
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [exportNotice, setExportNotice] = useState<string>('');
+
   const [activeTornPageIdx, setActiveTornPageIdx] = useState<number>(0);
   const [deckDragX, setDeckDragX] = useState<number>(0);
+  const [isDeckDragging, setIsDeckDragging] = useState<boolean>(false);
+  const [deckMotion, setDeckMotion] = useState<DeckSwipeMotion | null>(null);
+  const [deckTilt, setDeckTilt] = useState<{
+    rx: number;
+    ry: number;
+    active: boolean;
+  }>({ rx: 0, ry: 0, active: false });
 
   const printTimerRef = useRef<number | null>(null);
   const tearRafRef = useRef<number | null>(null);
+  const swingTimerRef = useRef<number | null>(null);
+  const tuckTimerRef = useRef<number | null>(null);
   const tearDragStartRef = useRef<{ x: number; y: number } | null>(null);
   const deckSwipeStartRef = useRef<{ x: number; y: number } | null>(null);
+  const deckCardRef = useRef<HTMLDivElement | null>(null);
+
+  const resetToIdleState = useRef<() => void>(() => {});
+  resetToIdleState.current = () => {
+    if (printTimerRef.current !== null) {
+      window.clearTimeout(printTimerRef.current);
+      printTimerRef.current = null;
+    }
+    if (tearRafRef.current !== null) {
+      window.cancelAnimationFrame(tearRafRef.current);
+      tearRafRef.current = null;
+    }
+    if (swingTimerRef.current !== null) {
+      window.clearTimeout(swingTimerRef.current);
+      swingTimerRef.current = null;
+    }
+    if (tuckTimerRef.current !== null) {
+      window.clearTimeout(tuckTimerRef.current);
+      tuckTimerRef.current = null;
+    }
+    setPrinterPhase('idle');
+    setPullUpPx(0);
+    setAutoTearProgress(0);
+    setIsPulling(false);
+    setExportNotice('');
+    setActiveTornPageIdx(0);
+    setDeckDragX(0);
+    setIsDeckDragging(false);
+    setDeckMotion(null);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -665,12 +633,7 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
     setDisplayMode('itemized');
     setPaperTone('pure_white');
     setMobilePanel('setup');
-    setPrinterPhase('idle');
-    setPullUpPx(0);
-    setAutoTearProgress(0);
-    setIsPulling(false);
-    setActiveTornPageIdx(0);
-    setExportNotice('');
+    resetToIdleState.current();
   }, [
     open,
     initialBillType,
@@ -698,6 +661,12 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
       }
       if (tearRafRef.current !== null) {
         window.cancelAnimationFrame(tearRafRef.current);
+      }
+      if (swingTimerRef.current !== null) {
+        window.clearTimeout(swingTimerRef.current);
+      }
+      if (tuckTimerRef.current !== null) {
+        window.clearTimeout(tuckTimerRef.current);
       }
     };
   }, [open, onClose]);
@@ -758,7 +727,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
     ]
   );
 
-  // ความเร็วไหลกระดาษสมูทสม่ำเสมอตามความยาวรายการ
   const feedDurationMs = useMemo(() => {
     const count = Math.min(28, builtReceipt.allItems.length);
     return Math.min(2400, Math.max(1250, 1100 + count * 42));
@@ -767,11 +735,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
   if (!open || typeof document === 'undefined') return null;
 
   const totalPages = builtReceipt.pages.length;
-  const isLongMultiPage = totalPages > 1;
-  const extraItemsOnFloor = Math.max(
-    0,
-    builtReceipt.allItems.length - RECEIPT_ITEMS_PER_PAGE
-  );
   const { paperBg } = getPaperColors(paperTone);
 
   const toggleAccount = (accId: string) => {
@@ -787,17 +750,7 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
   };
 
   const triggerThermalPrint = () => {
-    if (printTimerRef.current !== null) {
-      window.clearTimeout(printTimerRef.current);
-    }
-    if (tearRafRef.current !== null) {
-      window.cancelAnimationFrame(tearRafRef.current);
-    }
-    setExportNotice('');
-    setPullUpPx(0);
-    setAutoTearProgress(0);
-    setIsPulling(false);
-    setActiveTornPageIdx(0);
+    resetToIdleState.current();
     setMobilePanel('printer');
     setPrintRunId((n) => n + 1);
     setPrinterPhase('printing');
@@ -832,7 +785,27 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
     }
   };
 
-  // แอนิเมชันฉีกรอยขาดไล่จากระยะปัจจุบันไปจนครบ 100% แล้วปล่อยบิลหลุดออกมาเป็น PNG พื้นหลังใส
+  const handleSaveAllPagesPng = async () => {
+    if (isExporting) return;
+    setIsExporting(true);
+    try {
+      const count = await downloadAllReceiptPagesPng(builtReceipt);
+      setExportNotice(
+        lang === 'th'
+          ? `✓ ดาวน์โหลดครบทั้ง ${count} แผ่น (PNG พื้นหลังใส) แล้วครับ`
+          : `✓ Downloaded all ${count} transparent PNG pages`
+      );
+    } catch {
+      setExportNotice(
+        lang === 'th'
+          ? 'ไม่สามารถดาวน์โหลดไฟล์ทั้งหมดได้ กรุณาลองอีกครั้ง'
+          : 'Could not download all PNGs. Please try again.'
+      );
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   const animateAndFinishTearOff = (startProgress = 0) => {
     if (printerPhase === 'tearing' || printerPhase === 'torn') return;
     if (tearRafRef.current !== null) {
@@ -848,7 +821,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
     const step = (now: number) => {
       const elapsed = now - startedAt;
       const tNorm = Math.min(1, elapsed / duration);
-      // ค่อยๆ ฉีกขาดเนียนๆ เร่งปลายเล็กน้อยเหมือนกระดาษหลุด
       const eased = 1 - Math.pow(1 - tNorm, 2);
       const current = startVal + (1 - startVal) * eased;
       setAutoTearProgress(current);
@@ -869,7 +841,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
     tearRafRef.current = window.requestAnimationFrame(step);
   };
 
-  // Tear-Off Gesture: กดค้างที่บิลแล้วลาก/ปัดขึ้นด้านบนเพื่อค่อยๆ ฉีกรอยขาด
   const handleReceiptTearPointerDown = (
     e: React.PointerEvent<HTMLDivElement>
   ) => {
@@ -913,30 +884,98 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
     }
   };
 
-  // Multi-Page Torn Stack Swipe (ปัดซ้าย-ขวาดูแผ่นถัดไป)
-  const handleDeckSwipeDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (totalPages <= 1) return;
-    deckSwipeStartRef.current = { x: e.clientX, y: e.clientY };
-  };
+  // Swipe Next (ปัดซ้าย -> ไปหน้าถัดไป +1) / Swipe Back (ปัดขวา -> กลับหน้าก่อนหน้า -1)
+  const triggerDeckPageSwitch = (
+    nextIdx: number,
+    explicitDirection?: 1 | -1
+  ) => {
+    if (totalPages <= 1 || deckMotion !== null) return;
+    const clampedNext = Math.max(0, Math.min(totalPages - 1, nextIdx));
+    if (clampedNext === activeTornPageIdx) return;
 
-  const handleDeckSwipeMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!deckSwipeStartRef.current) return;
-    const dx = e.clientX - deckSwipeStartRef.current.x;
-    const dy = e.clientY - deckSwipeStartRef.current.y;
-    if (Math.abs(dx) > Math.abs(dy)) {
-      setDeckDragX(Math.max(-120, Math.min(120, dx * 0.65)));
-    }
-  };
+    const direction: 1 | -1 =
+      explicitDirection ?? (clampedNext > activeTornPageIdx ? 1 : -1);
+    const fromIdx = activeTornPageIdx;
 
-  const handleDeckSwipeUp = () => {
-    if (!deckSwipeStartRef.current) return;
-    deckSwipeStartRef.current = null;
-    if (deckDragX <= -36 && activeTornPageIdx < totalPages - 1) {
-      setActiveTornPageIdx((p) => p + 1);
-    } else if (deckDragX >= 36 && activeTornPageIdx > 0) {
-      setActiveTornPageIdx((p) => p - 1);
+    if (swingTimerRef.current !== null) {
+      window.clearTimeout(swingTimerRef.current);
     }
+    if (tuckTimerRef.current !== null) {
+      window.clearTimeout(tuckTimerRef.current);
+    }
+
     setDeckDragX(0);
+    setIsDeckDragging(false);
+    setDeckTilt({ rx: 0, ry: 0, active: false });
+    setDeckMotion({
+      fromIdx,
+      toIdx: clampedNext,
+      direction,
+      phase: 'swingOut',
+    });
+
+    swingTimerRef.current = window.setTimeout(() => {
+      setActiveTornPageIdx(clampedNext);
+      setDeckMotion({
+        fromIdx,
+        toIdx: clampedNext,
+        direction,
+        phase: 'tuckBack',
+      });
+    }, 260);
+
+    tuckTimerRef.current = window.setTimeout(() => {
+      setDeckMotion(null);
+    }, 780);
+  };
+
+  const handleDeckPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (totalPages <= 1 || deckMotion !== null) return;
+    deckSwipeStartRef.current = { x: e.clientX, y: e.clientY };
+    setIsDeckDragging(true);
+    setDeckTilt({ rx: 0, ry: 0, active: false });
+  };
+
+  const handleDeckPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isDeckDragging && deckSwipeStartRef.current) {
+      const dx = e.clientX - deckSwipeStartRef.current.x;
+      const dy = e.clientY - deckSwipeStartRef.current.y;
+      if (Math.abs(dx) > Math.abs(dy)) {
+        setDeckDragX(Math.max(-165, Math.min(165, dx * 0.75)));
+      }
+      return;
+    }
+
+    if (deckMotion !== null || !deckCardRef.current) return;
+    const rect = deckCardRef.current.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+    setDeckTilt({
+      rx: Number(((0.5 - ny) * 8).toFixed(2)),
+      ry: Number(((nx - 0.5) * 10).toFixed(2)),
+      active: true,
+    });
+  };
+
+  const handleDeckPointerLeave = () => {
+    setDeckTilt({ rx: 0, ry: 0, active: false });
+  };
+
+  const handleDeckPointerUp = () => {
+    if (!isDeckDragging) return;
+    const currentX = deckDragX;
+    deckSwipeStartRef.current = null;
+    setIsDeckDragging(false);
+    setDeckDragX(0);
+
+    // ปัดซ้าย (currentX <= -36) = Swipe Next (ไปหน้าถัดไป)
+    // ปัดขวา (currentX >= 36) = Swipe Back (ย้อนกลับหน้าก่อนหน้า)
+    if (currentX <= -36 && activeTornPageIdx < totalPages - 1) {
+      triggerDeckPageSwitch(activeTornPageIdx + 1, 1);
+    } else if (currentX >= 36 && activeTornPageIdx > 0) {
+      triggerDeckPageSwitch(activeTornPageIdx - 1, -1);
+    }
   };
 
   const liveTearProgress =
@@ -946,6 +985,38 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
         ? Math.min(0.95, pullUpPx / TEAR_THRESHOLD_PX)
         : 0;
   const tearProgressPct = Math.round(liveTearProgress * 100);
+
+  const frontDeckTransform = (() => {
+    if (deckMotion?.phase === 'swingOut') {
+      const sign = deckMotion.direction;
+      return `perspective(900px) translate3d(${-sign * 135}px, -12px, 0) rotateZ(${
+        -sign * 9.5
+      }deg) scale(0.94)`;
+    }
+    if (deckMotion?.phase === 'tuckBack') {
+      return 'perspective(900px) translate3d(0px, 0px, 0) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1)';
+    }
+    if (isDeckDragging && deckDragX !== 0) {
+      const rot = (deckDragX * 0.055).toFixed(2);
+      return `perspective(900px) translate3d(${deckDragX.toFixed(
+        1
+      )}px, ${Math.min(10, Math.abs(deckDragX) * 0.05).toFixed(
+        1
+      )}px, 0) rotateZ(${rot}deg)`;
+    }
+    if (deckTilt.active) {
+      return `perspective(900px) translate3d(0px, -4px, 0) rotateX(${deckTilt.rx}deg) rotateY(${deckTilt.ry}deg) rotateZ(0deg) scale(1.01)`;
+    }
+    return 'perspective(900px) translate3d(0px, 0px, 0) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1)';
+  })();
+
+  const frontDeckTransition = isDeckDragging
+    ? 'none'
+    : deckMotion?.phase === 'swingOut'
+      ? 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease'
+      : deckMotion?.phase === 'tuckBack'
+        ? 'transform 520ms cubic-bezier(0.22, 1, 0.36, 1), opacity 420ms ease'
+        : 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1)';
 
   return createPortal(
     <div
@@ -962,7 +1033,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
         }}
         className="w-full h-[100dvh] md:h-[90dvh] md:max-w-5xl rounded-none md:rounded-[32px] bg-[#F3F3F1] md:ring-1 md:ring-[#18181B]/12 md:shadow-2xl flex flex-col overflow-hidden"
       >
-        {/* Top Modal Header */}
         <div className="shrink-0 bg-white px-4 sm:px-6 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3 border-b border-[#18181B]/8 flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
@@ -991,7 +1061,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
           </button>
         </div>
 
-        {/* Mobile Tab Switcher */}
         <div className="lg:hidden shrink-0 bg-white px-4 py-2 border-b border-[#18181B]/8">
           <div className="grid grid-cols-2 rounded-2xl bg-[#F3F3F1] p-1 text-xs">
             <button
@@ -1019,16 +1088,13 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
           </div>
         </div>
 
-        {/* Main 2-Column Body */}
         <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
-          {/* ==================== LEFT: OPTIONS PANEL ==================== */}
           <div
             className={`${
               mobilePanel === 'setup' ? 'flex' : 'hidden'
             } lg:flex lg:col-span-5 flex-col min-h-0 bg-white lg:border-r border-[#18181B]/8`}
           >
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4">
-              {/* 1. Bill Type */}
               <div className="space-y-1.5">
                 <label className="text-xs text-[#71717A]">
                   {lang === 'th' ? 'ประเภทธุรกรรม' : 'Bill Type'}
@@ -1060,7 +1126,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                 </div>
               </div>
 
-              {/* 2. Display Mode */}
               <div className="space-y-1.5">
                 <label className="text-xs text-[#71717A]">
                   {lang === 'th' ? 'รูปแบบรายละเอียดบนบิล' : 'Receipt Format'}
@@ -1091,7 +1156,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                 </div>
               </div>
 
-              {/* 3. Date Range */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <label className="text-xs text-[#71717A]">
@@ -1166,7 +1230,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                 )}
               </div>
 
-              {/* 4. Accounts Multi-Select */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <label className="text-xs text-[#71717A]">
@@ -1217,7 +1280,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                 </div>
               </div>
 
-              {/* 5. Categories: กล่อง Slide Vertically แสดง 1 หมวดต่อ 1 บรรทัด ไม่กินพื้นที่ */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
                   <label className="text-xs text-[#71717A]">
@@ -1237,7 +1299,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                 </div>
 
                 <div className="max-h-36 overflow-y-auto overscroll-contain rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/8 divide-y divide-[#18181B]/6">
-                  {/* แถวแรก: ทุกหมวดหมู่ */}
                   <button
                     type="button"
                     onClick={() => setSelectedCategoryIds([])}
@@ -1271,15 +1332,7 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                             : 'text-[#52525B] hover:bg-[#EFEFEE] hover:text-[#18181B]'
                         }`}
                       >
-                        <span className="flex items-center gap-2 min-w-0">
-                          <span
-                            style={{
-                              backgroundColor: cat.color || '#18181B',
-                            }}
-                            className="h-2 w-2 rounded-full shrink-0"
-                          />
-                          <span className="truncate">{catLabel}</span>
-                        </span>
+                        <span className="truncate">{catLabel}</span>
                         <span
                           className={`h-4 w-4 rounded-full text-[10px] flex items-center justify-center shrink-0 ${
                             checked
@@ -1295,7 +1348,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                 </div>
               </div>
 
-              {/* 6. Paper Tone (เพิ่มสีขาวล้วน Pure White ครบ 3 โทน) */}
               <div className="space-y-1.5">
                 <label className="text-xs text-[#71717A]">
                   {lang === 'th' ? 'สีกระดาษใบเสร็จ' : 'Receipt Paper Tone'}
@@ -1346,7 +1398,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
               </div>
             </div>
 
-            {/* Bottom Print Trigger Button */}
             <div className="shrink-0 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-[#18181B]/8 bg-white space-y-2">
               <div className="flex items-center justify-between text-xs text-[#71717A] tabular-nums px-0.5">
                 <span>
@@ -1381,15 +1432,13 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
             </div>
           </div>
 
-          {/* ==================== RIGHT: THERMAL PRINTER STAGE ==================== */}
           <div
             className={`${
               mobilePanel === 'printer' ? 'flex' : 'hidden'
             } lg:flex lg:col-span-7 flex-col min-h-0 bg-[#ECEAE4] relative overflow-hidden`}
           >
-            {/* Status & Gesture Guidance Banner */}
             <div className="shrink-0 px-4 sm:px-6 pt-3.5 pb-2 flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs text-[#52525B]">
+              <div className="text-xs text-[#52525B] min-w-0 flex-1">
                 {printerPhase === 'idle' && (
                   <span>
                     {lang === 'th'
@@ -1423,7 +1472,7 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                   </span>
                 )}
                 {printerPhase === 'torn' && (
-                  <span className="text-[#15803D] font-medium">
+                  <span className="text-[#15803D] font-medium truncate block">
                     {exportNotice ||
                       (lang === 'th'
                         ? '✓ ฉีกใบเสร็จเรียบร้อยแล้ว'
@@ -1446,20 +1495,17 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
               {printerPhase === 'torn' && (
                 <button
                   type="button"
-                  onClick={triggerThermalPrint}
-                  className="rounded-full gf-tactile-light px-3.5 py-1.5 text-[11px] text-[#18181B] cursor-pointer whitespace-nowrap"
+                  onClick={() => resetToIdleState.current()}
+                  className="rounded-full gf-tactile-dark px-4 py-1.5 text-[11px] text-white cursor-pointer whitespace-nowrap"
                 >
-                  ↻ {lang === 'th' ? 'ปริ้นท์ใหม่' : 'Print Again'}
+                  ✓ {lang === 'th' ? 'เสร็จสิ้น (Done)' : 'Done'}
                 </button>
               )}
             </div>
 
-            {/* Main Scrollable Printer / Torn Stack Stage */}
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 pb-8 pt-1 flex flex-col items-center">
               {printerPhase !== 'torn' ? (
-                /* ===== 1. เครื่องปริ้นท์เมทัลลิก + กระดาษไหลสมูท + รอยฉีกขาดไล่ซ้ายไปขวา + ปลายบิลกองพื้น ===== */
                 <div className="w-full max-w-[390px] flex flex-col items-center">
-                  {/* Metallic Printer Slot Housing */}
                   <div
                     style={{
                       background:
@@ -1488,7 +1534,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                     />
                   </div>
 
-                  {/* แถบ Progress ระหว่างกำลังฉีกรอยขาด */}
                   {(isPulling || printerPhase === 'tearing') && (
                     <div className="z-30 -mt-2 mb-1 rounded-full bg-[#18181B] text-white px-3 py-1 text-[10px] tabular-nums shadow-md">
                       {tearProgressPct >= 95
@@ -1501,7 +1546,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                     </div>
                   )}
 
-                  {/* ช่องรับกระดาษใต้สล็อต */}
                   <div className="relative z-10 w-full -mt-5 pt-2 pb-6 overflow-hidden flex flex-col items-center">
                     {printerPhase === 'idle' ? (
                       <div className="mt-10 rounded-3xl bg-white/80 ring-1 ring-[#18181B]/8 px-6 py-8 text-center space-y-3 max-w-[300px]">
@@ -1559,7 +1603,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                             : ''
                         }`}
                       >
-                        {/* รอยฉีกที่ค่อยๆ ขาดจากซ้ายไปขวาเมื่อดึงขึ้น */}
                         {liveTearProgress > 0.01 && (
                           <ProgressiveTearSeam
                             paperFill={paperBg}
@@ -1567,47 +1610,49 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                           />
                         )}
 
-                        {/* ตัวบิลหลักขนาดพอดีหน้าจอมือถือ (แผ่นแรก) */}
                         <ReceiptPaperSheet
                           receipt={builtReceipt}
-                          mode={isLongMultiPage ? 'single_page' : 'continuous'}
+                          mode={totalPages > 1 ? 'single_page' : 'continuous'}
                           pageIndex={0}
                           showTopSerrated={false}
-                          showBottomSerrated={!isLongMultiPage}
+                          showBottomSerrated={true}
                         />
-
-                        {/* หากบิลยาวเกิน 1 หน้า แสดงปลายบิลพับกองลงพื้นด้วยแรงโน้มถ่วง */}
-                        {isLongMultiPage && (
-                          <GravityFloorPile
-                            paperTone={paperTone}
-                            extraPagesCount={totalPages - 1}
-                            extraItemsCount={extraItemsOnFloor}
-                            isPrinting={printerPhase === 'printing'}
-                            feedDurationMs={feedDurationMs}
-                            lang={lang}
-                          />
-                        )}
                       </div>
                     )}
                   </div>
                 </div>
               ) : (
-                /* ===== 2. หลังฉีกบิลออกแล้ว: กองบิลซ้อนพอดีจอมือถือแบบปัดซ้าย-ขวา (Swipe) ===== */
                 <div className="w-full max-w-[380px] flex flex-col items-center space-y-4 pt-2">
                   <div
-                    onPointerDown={handleDeckSwipeDown}
-                    onPointerMove={handleDeckSwipeMove}
-                    onPointerUp={handleDeckSwipeUp}
-                    onPointerCancel={handleDeckSwipeUp}
-                    className="relative w-full flex justify-center touch-pan-y"
+                    ref={deckCardRef}
+                    onPointerDown={handleDeckPointerDown}
+                    onPointerMove={handleDeckPointerMove}
+                    onPointerLeave={handleDeckPointerLeave}
+                    onPointerUp={handleDeckPointerUp}
+                    onPointerCancel={handleDeckPointerUp}
+                    style={{
+                      touchAction: totalPages > 1 ? 'none' : 'pan-y',
+                    }}
+                    className={`relative w-full flex justify-center ${
+                      totalPages > 1 ? 'cursor-grab active:cursor-grabbing' : ''
+                    }`}
                   >
                     {totalPages > 1 && activeTornPageIdx < totalPages - 1 && (
                       <div
                         aria-hidden="true"
                         style={{
                           transform:
-                            'translate3d(10px, 8px, 0) rotate(2.2deg) scale(0.97)',
-                          opacity: 0.65,
+                            deckMotion?.phase === 'swingOut' &&
+                            deckMotion.direction === 1
+                              ? 'translate3d(0px, 0px, 0) rotateZ(0deg) scale(1)'
+                              : 'translate3d(12px, 8px, 0) rotateZ(2.5deg) scale(0.96)',
+                          opacity:
+                            deckMotion?.phase === 'swingOut' &&
+                            deckMotion.direction === 1
+                              ? 1
+                              : 0.68,
+                          transition:
+                            'transform 360ms cubic-bezier(0.22, 1, 0.36, 1), opacity 360ms ease',
                         }}
                         className="pointer-events-none absolute inset-x-0 top-0"
                       >
@@ -1623,19 +1668,16 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                     <div
                       style={{
                         animation:
-                          'receiptTornPop 340ms cubic-bezier(0.22, 1, 0.36, 1) both',
-                        transform: `translate3d(${deckDragX}px, 0, 0) rotate(${
-                          deckDragX * 0.03
-                        }deg)`,
-                        transition:
-                          deckDragX === 0
-                            ? 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)'
-                            : 'none',
+                          deckMotion === null
+                            ? 'receiptTornPop 340ms cubic-bezier(0.22, 1, 0.36, 1) both'
+                            : undefined,
+                        transform: frontDeckTransform,
+                        opacity: deckMotion?.phase === 'swingOut' ? 0.72 : 1,
+                        transition: frontDeckTransition,
                         filter: 'drop-shadow(0 18px 30px rgba(24,24,27,0.18))',
+                        willChange: 'transform, opacity',
                       }}
-                      className={`relative z-10 w-full ${
-                        totalPages > 1 ? 'cursor-grab active:cursor-grabbing' : ''
-                      }`}
+                      className="relative z-10 w-full"
                     >
                       <ReceiptPaperSheet
                         receipt={builtReceipt}
@@ -1648,13 +1690,19 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
 
                   {totalPages > 1 && (
                     <div className="flex items-center justify-center gap-3 pt-1">
+                      {/* ปัดขวา / กด ← = Swipe Back (ย้อนกลับหน้าก่อนหน้า) */}
                       <button
                         type="button"
-                        disabled={activeTornPageIdx <= 0}
+                        disabled={activeTornPageIdx <= 0 || deckMotion !== null}
                         onClick={() =>
-                          setActiveTornPageIdx((p) => Math.max(0, p - 1))
+                          triggerDeckPageSwitch(activeTornPageIdx - 1, -1)
                         }
-                        aria-label="Previous receipt page"
+                        aria-label="Swipe Back (Previous receipt page)"
+                        title={
+                          lang === 'th'
+                            ? 'ย้อนกลับ (ปัดขวา)'
+                            : 'Swipe Back (Right)'
+                        }
                         className="h-9 w-9 rounded-full bg-white hover:bg-[#F7F7F6] text-[#18181B] ring-1 ring-[#18181B]/10 flex items-center justify-center text-sm cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
                       >
                         ←
@@ -1665,15 +1713,22 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                         {activeTornPageIdx + 1} / {totalPages}
                       </span>
 
+                      {/* ปัดซ้าย / กด → = Swipe Next (ไปหน้าถัดไป) */}
                       <button
                         type="button"
-                        disabled={activeTornPageIdx >= totalPages - 1}
-                        onClick={() =>
-                          setActiveTornPageIdx((p) =>
-                            Math.min(totalPages - 1, p + 1)
-                          )
+                        disabled={
+                          activeTornPageIdx >= totalPages - 1 ||
+                          deckMotion !== null
                         }
-                        aria-label="Next receipt page"
+                        onClick={() =>
+                          triggerDeckPageSwitch(activeTornPageIdx + 1, 1)
+                        }
+                        aria-label="Swipe Next (Next receipt page)"
+                        title={
+                          lang === 'th'
+                            ? 'หน้าถัดไป (ปัดซ้าย)'
+                            : 'Swipe Next (Left)'
+                        }
                         className="h-9 w-9 rounded-full bg-white hover:bg-[#F7F7F6] text-[#18181B] ring-1 ring-[#18181B]/10 flex items-center justify-center text-sm cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
                       >
                         →
@@ -1706,13 +1761,13 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                       <button
                         type="button"
                         disabled={isExporting}
-                        onClick={() => void handleSavePng('all')}
+                        onClick={() => void handleSaveAllPagesPng()}
                         className="rounded-full gf-tactile-light px-4 py-2 text-xs text-[#18181B] cursor-pointer disabled:opacity-60"
                       >
                         ⬇{' '}
                         {lang === 'th'
-                          ? 'บันทึกใบเสร็จยาวแผ่นเดียว'
-                          : 'Save Full Long PNG'}
+                          ? `ดาวน์โหลด All PNG (${totalPages} ใบ)`
+                          : `Download All PNGs (${totalPages})`}
                       </button>
                     )}
                   </div>
@@ -1735,29 +1790,12 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
           }
         }
 
-        /* ไหลสมูทต่อเนื่องสม่ำเสมอเหมือนมอเตอร์เครื่องปริ้นท์ความร้อนจริง */
         @keyframes receiptThermalFeedSmooth {
           0% {
             transform: translate3d(0, -100%, 0);
           }
           100% {
             transform: translate3d(0, 0%, 0);
-          }
-        }
-
-        /* ปลายบิลยาวค่อยๆ แตะพื้นและพับกองด้วยแรงโน้มถ่วงเมื่อไหลลงมาถึงขอบล่าง */
-        @keyframes gravityPileAppear {
-          0%, 58% {
-            opacity: 0;
-            transform: translate3d(0, -14px, 0) scaleY(0.35);
-          }
-          82% {
-            opacity: 0.9;
-            transform: translate3d(0, 2px, 0) scaleY(1.04);
-          }
-          100% {
-            opacity: 1;
-            transform: translate3d(0, 0, 0) scaleY(1);
           }
         }
 

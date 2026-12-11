@@ -7,6 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   BehaviorTag,
   BillingCycle,
@@ -45,6 +46,138 @@ const GUEST_LANG_KEY = 'grace_finance_guest_lang_v1';
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+type CloudTableConfig = {
+  table: 'grace_finance_states' | 'user_finance_states';
+  column: 'payload' | 'state_json';
+};
+
+const CLOUD_TABLE_CANDIDATES: CloudTableConfig[] = [
+  { table: 'grace_finance_states', column: 'payload' },
+  { table: 'user_finance_states', column: 'state_json' },
+];
+
+function isMissingTableError(
+  error: { code?: string; message?: string } | null | undefined
+): boolean {
+  if (!error) return false;
+  const code = String(error.code || '');
+  const msg = String(error.message || '').toLowerCase();
+  return (
+    code === 'PGRST205' ||
+    code === '42P01' ||
+    msg.includes('could not find the table') ||
+    msg.includes('does not exist')
+  );
+}
+
+function getOrderedCandidates(preferred: CloudTableConfig): CloudTableConfig[] {
+  return [
+    preferred,
+    ...CLOUD_TABLE_CANDIDATES.filter((c) => c.table !== preferred.table),
+  ];
+}
+
+async function fetchCloudStateRow(
+  client: SupabaseClient,
+  userId: string,
+  preferred: CloudTableConfig
+): Promise<{
+  payload?: FinanceState;
+  updatedAt?: string;
+  matchedConfig?: CloudTableConfig;
+  error?: string;
+}> {
+  const candidates = getOrderedCandidates(preferred);
+  let lastError = '';
+  let allMissing = true;
+
+  for (const cfg of candidates) {
+    const { data, error } = await client
+      .from(cfg.table)
+      .select(`${cfg.column}, updated_at`)
+      .eq('user_id', userId)
+      .maybeSingle();
+
+    if (error) {
+      lastError = error.message;
+      if (isMissingTableError(error)) {
+        continue;
+      }
+      allMissing = false;
+      return { error: error.message };
+    }
+
+    allMissing = false;
+    const row = data as Record<string, unknown> | null;
+    const payload = row ? (row[cfg.column] as FinanceState | undefined) : undefined;
+    const updatedAt =
+      row && typeof row.updated_at === 'string' ? row.updated_at : undefined;
+    return {
+      payload,
+      updatedAt,
+      matchedConfig: cfg,
+    };
+  }
+
+  if (allMissing) {
+    return {
+      error:
+        'ยังไม่พบตารางเก็บข้อมูลบน Supabase (กรุณารันคำสั่ง SQL สร้างตาราง grace_finance_states ใน Supabase SQL Editor 1 ครั้ง)',
+    };
+  }
+
+  return { error: lastError || 'Cloud fetch failed' };
+}
+
+async function upsertCloudStateRow(
+  client: SupabaseClient,
+  userId: string,
+  statePayload: FinanceState,
+  updatedAtIso: string,
+  preferred: CloudTableConfig
+): Promise<{
+  ok: boolean;
+  matchedConfig?: CloudTableConfig;
+  error?: string;
+}> {
+  const candidates = getOrderedCandidates(preferred);
+  let lastError = '';
+  let allMissing = true;
+
+  for (const cfg of candidates) {
+    const record: Record<string, unknown> = {
+      user_id: userId,
+      [cfg.column]: statePayload,
+      updated_at: updatedAtIso,
+    };
+
+    const { error } = await client
+      .from(cfg.table)
+      .upsert(record, { onConflict: 'user_id' });
+
+    if (error) {
+      lastError = error.message;
+      if (isMissingTableError(error)) {
+        continue;
+      }
+      allMissing = false;
+      return { ok: false, error: error.message };
+    }
+
+    return { ok: true, matchedConfig: cfg };
+  }
+
+  if (allMissing) {
+    return {
+      ok: false,
+      error:
+        'ยังไม่พบตารางเก็บข้อมูลบน Supabase (กรุณารันคำสั่ง SQL สร้างตาราง grace_finance_states ใน Supabase SQL Editor 1 ครั้ง)',
+    };
+  }
+
+  return { ok: false, error: lastError || 'Cloud save failed' };
+}
 
 function getUserStorageKey(userId: string): string {
   return `grace_finance_state_user_${userId}`;
@@ -632,8 +765,14 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(() =>
     authUserId ? loadLocalUpdatedAt(authUserId) : null
   );
+  const [activeCloudTable, setActiveCloudTable] = useState<CloudTableConfig>(
+    CLOUD_TABLE_CANDIDATES[0]
+  );
 
   const stateRef = useRef<FinanceState>(state);
+  const activeCloudTableRef = useRef<CloudTableConfig>(
+    CLOUD_TABLE_CANDIDATES[0]
+  );
   const hydratedCloudUserRef = useRef<string | null>(null);
   const isApplyingCloudRef = useRef<boolean>(false);
   const hasPendingLocalSaveRef = useRef<boolean>(false);
@@ -645,6 +784,14 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
+
+  const rememberCloudTable = useCallback((cfg?: CloudTableConfig) => {
+    if (!cfg) return;
+    if (activeCloudTableRef.current.table !== cfg.table) {
+      activeCloudTableRef.current = cfg;
+      setActiveCloudTable(cfg);
+    }
+  }, []);
 
   const applyRemoteCloudPayload = useCallback(
     (userId: string, remotePayload: FinanceState, remoteUpdatedAt: string) => {
@@ -681,7 +828,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
     []
   );
 
-  // 1. สลับข้อมูลและซิงก์แบบเทียบเวลา 2 ทาง (Two-Way) ทันทีเมื่อ Login / Logout
+  // 1. สลับข้อมูลและซิงก์แบบเทียบเวลา 2 ทาง (รองรับทั้ง grace_finance_states และ user_finance_states)
   useEffect(() => {
     if (!authUserId) {
       hydratedCloudUserRef.current = null;
@@ -715,51 +862,46 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
     setCloudStatus('syncing');
     setCloudError(null);
 
-    client
-      .from('grace_finance_states')
-      .select('payload, updated_at')
-      .eq('user_id', authUserId)
-      .maybeSingle()
-      .then(async ({ data, error }) => {
+    fetchCloudStateRow(client, authUserId, activeCloudTableRef.current).then(
+      async (res) => {
         if (!active) return;
-        if (error) {
-          console.error('[silkysolace] Supabase fetch failed:', error.message);
-          hydratedCloudUserRef.current = authUserId;
-          setCloudError(error.message);
+        hydratedCloudUserRef.current = authUserId;
+
+        if (res.error) {
+          console.error('[silkysolace] Supabase fetch failed:', res.error);
+          setCloudError(res.error);
           setCloudStatus('error');
           return;
         }
 
-        hydratedCloudUserRef.current = authUserId;
+        rememberCloudTable(res.matchedConfig);
+        const targetCfg = res.matchedConfig || activeCloudTableRef.current;
 
-        const remotePayload = data?.payload as FinanceState | undefined;
+        const remotePayload = res.payload;
         const hasValidRemote = Boolean(
           remotePayload &&
             Array.isArray(remotePayload.profiles) &&
             remotePayload.profiles.length > 0
         );
-        const remoteMs = parseIsoMs(data?.updated_at);
+        const remoteMs = parseIsoMs(res.updatedAt);
         const localMs = parseIsoMs(localTs);
 
         if (hasValidRemote && remotePayload) {
-          // หากเครื่องนี้มีแก้ไขล่าสุดใหม่กว่า Cloud ชัดเจน (> 2 วินาที) ให้ส่งขึ้น Cloud แทนที่จะโดนทับ
           if (localMs > 0 && localMs > remoteMs + 2000) {
             const pushIso = new Date().toISOString();
-            const { error: pushErr } = await client
-              .from('grace_finance_states')
-              .upsert(
-                {
-                  user_id: authUserId,
-                  payload: localState,
-                  updated_at: pushIso,
-                },
-                { onConflict: 'user_id' }
-              );
+            const pushRes = await upsertCloudStateRow(
+              client,
+              authUserId,
+              localState,
+              pushIso,
+              targetCfg
+            );
             if (!active) return;
-            if (pushErr) {
-              setCloudError(pushErr.message);
+            if (!pushRes.ok) {
+              setCloudError(pushRes.error || 'Cloud push failed');
               setCloudStatus('error');
             } else {
+              rememberCloudTable(pushRes.matchedConfig);
               lastSyncAtRef.current = pushIso;
               setLastSyncAt(pushIso);
               saveLocalUpdatedAt(authUserId, pushIso);
@@ -770,32 +912,28 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
             applyRemoteCloudPayload(
               authUserId,
               remotePayload,
-              data?.updated_at || new Date().toISOString()
+              res.updatedAt || new Date().toISOString()
             );
           }
         } else {
-          // บน Cloud ยังไม่มีข้อมูลของบัญชีนี้ -> อัปโหลดข้อมูลชุดปัจจุบันขึ้น Cloud ทันที
           const nowIso = new Date().toISOString();
-          const { error: upsertErr } = await client
-            .from('grace_finance_states')
-            .upsert(
-              {
-                user_id: authUserId,
-                payload: localState,
-                updated_at: nowIso,
-              },
-              { onConflict: 'user_id' }
-            );
-
+          const upsertRes = await upsertCloudStateRow(
+            client,
+            authUserId,
+            localState,
+            nowIso,
+            targetCfg
+          );
           if (!active) return;
-          if (upsertErr) {
+          if (!upsertRes.ok) {
             console.error(
               '[silkysolace] Initial cloud push failed:',
-              upsertErr.message
+              upsertRes.error
             );
-            setCloudError(upsertErr.message);
+            setCloudError(upsertRes.error || 'Initial cloud push failed');
             setCloudStatus('error');
           } else {
+            rememberCloudTable(upsertRes.matchedConfig);
             lastSyncAtRef.current = nowIso;
             setLastSyncAt(nowIso);
             saveLocalUpdatedAt(authUserId, nowIso);
@@ -803,14 +941,15 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
             setCloudStatus('synced');
           }
         }
-      });
+      }
+    );
 
     return () => {
       active = false;
     };
-  }, [authUserId, applyRemoteCloudPayload]);
+  }, [authUserId, applyRemoteCloudPayload, rememberCloudTable]);
 
-  // 2. Supabase Realtime + Focus / Online Sync (รับข้อมูลอัปเดตจากอุปกรณ์อื่นอัตโนมัติ)
+  // 2. Supabase Realtime + Focus / Online Sync
   useEffect(() => {
     if (!authUserId || !isSupabaseConfigured || !supabase) return;
     if (!UUID_REGEX.test(authUserId)) return;
@@ -823,23 +962,21 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
       if (nowMs - lastFocusPullMsRef.current < 3000) return;
       lastFocusPullMsRef.current = nowMs;
 
-      client
-        .from('grace_finance_states')
-        .select('payload, updated_at')
-        .eq('user_id', authUserId)
-        .maybeSingle()
-        .then(({ data, error }) => {
-          if (error || !data?.payload) return;
-          const remoteMs = parseIsoMs(data.updated_at);
+      fetchCloudStateRow(client, authUserId, activeCloudTableRef.current).then(
+        (res) => {
+          if (res.error || !res.payload) return;
+          rememberCloudTable(res.matchedConfig);
+          const remoteMs = parseIsoMs(res.updatedAt);
           const localMs = parseIsoMs(lastSyncAtRef.current);
           if (remoteMs > 0 && localMs > 0 && remoteMs <= localMs + 1000) return;
 
           applyRemoteCloudPayload(
             authUserId,
-            data.payload as FinanceState,
-            data.updated_at || new Date().toISOString()
+            res.payload,
+            res.updatedAt || new Date().toISOString()
           );
-        });
+        }
+      );
     };
 
     const handleVisibility = () => {
@@ -848,28 +985,29 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
       }
     };
 
-    // Realtime subscription สำหรับรับอัปเดตทันทีจากเครื่องอื่น
     const channel = client
-      .channel(`gf-sync-${authUserId}`)
+      .channel(`gf-sync-${activeCloudTable.table}-${authUserId}`)
       .on(
         'postgres_changes',
         {
           event: '*',
           schema: 'public',
-          table: 'grace_finance_states',
+          table: activeCloudTable.table,
           filter: `user_id=eq.${authUserId}`,
         },
         (change: any) => {
           if (hasPendingLocalSaveRef.current) return;
           const nextRow = change?.new;
-          if (!nextRow?.payload) return;
-          const remoteMs = parseIsoMs(nextRow.updated_at);
+          const nextPayload = (nextRow?.payload ??
+            nextRow?.state_json) as FinanceState | undefined;
+          if (!nextPayload) return;
+          const remoteMs = parseIsoMs(nextRow?.updated_at);
           const localMs = parseIsoMs(lastSyncAtRef.current);
           if (remoteMs > 0 && localMs > 0 && remoteMs <= localMs + 1000) return;
           applyRemoteCloudPayload(
             authUserId,
-            nextRow.payload as FinanceState,
-            nextRow.updated_at || new Date().toISOString()
+            nextPayload,
+            nextRow?.updated_at || new Date().toISOString()
           );
         }
       )
@@ -885,7 +1023,12 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
       document.removeEventListener('visibilitychange', handleVisibility);
       void client.removeChannel(channel);
     };
-  }, [authUserId, applyRemoteCloudPayload]);
+  }, [
+    authUserId,
+    activeCloudTable.table,
+    applyRemoteCloudPayload,
+    rememberCloudTable,
+  ]);
 
   // 3. บันทึกลง localStorage เฉพาะตอนที่เข้าสู่ระบบแล้วเท่านั้น
   useEffect(() => {
@@ -910,7 +1053,6 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
 
     if (hydratedCloudUserRef.current !== authUserId) return;
 
-    // อัปเดตเวลาแก้ไขในเครื่องทันทีเมื่อผู้ใช้แก้ไขข้อมูล
     const localEditIso = new Date().toISOString();
     saveLocalUpdatedAt(authUserId, localEditIso);
 
@@ -923,34 +1065,31 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
     const timer = window.setTimeout(() => {
       setCloudStatus('syncing');
       const nowIso = new Date().toISOString();
-      client
-        .from('grace_finance_states')
-        .upsert(
-          {
-            user_id: authUserId,
-            payload: state,
-            updated_at: nowIso,
-          },
-          { onConflict: 'user_id' }
-        )
-        .then(({ error }) => {
-          hasPendingLocalSaveRef.current = false;
-          if (error) {
-            console.error('[silkysolace] Auto-sync failed:', error.message);
-            setCloudError(error.message);
-            setCloudStatus('error');
-          } else {
-            lastSyncAtRef.current = nowIso;
-            setLastSyncAt(nowIso);
-            saveLocalUpdatedAt(authUserId, nowIso);
-            setCloudError(null);
-            setCloudStatus('synced');
-          }
-        });
+      upsertCloudStateRow(
+        client,
+        authUserId,
+        state,
+        nowIso,
+        activeCloudTableRef.current
+      ).then((res) => {
+        hasPendingLocalSaveRef.current = false;
+        if (!res.ok) {
+          console.error('[silkysolace] Auto-sync failed:', res.error);
+          setCloudError(res.error || 'Auto-sync failed');
+          setCloudStatus('error');
+        } else {
+          rememberCloudTable(res.matchedConfig);
+          lastSyncAtRef.current = nowIso;
+          setLastSyncAt(nowIso);
+          saveLocalUpdatedAt(authUserId, nowIso);
+          setCloudError(null);
+          setCloudStatus('synced');
+        }
+      });
     }, 700);
 
     return () => window.clearTimeout(timer);
-  }, [state, authUserId]);
+  }, [state, authUserId, rememberCloudTable]);
 
   const activeProfile = useMemo(() => {
     return (
@@ -976,7 +1115,6 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
       setCloudError(null);
 
       try {
-        // ตรวจสอบ user.id จาก Session จริงเพื่อให้ตรงกับ RLS ของ Supabase
         const { data: sessionData } = await client.auth.getSession();
         const verifiedUserId = sessionData.session?.user?.id || authUserId;
 
@@ -988,27 +1126,28 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
           return { ok: false, error: msg };
         }
 
-        // 1. ดึงข้อมูลล่าสุดจาก Cloud มาตรวจสอบก่อนเสมอ (ยกเว้นสั่ง force push)
         if (mode !== 'push') {
-          const { data: remoteRow, error: fetchErr } = await client
-            .from('grace_finance_states')
-            .select('payload, updated_at')
-            .eq('user_id', verifiedUserId)
-            .maybeSingle();
+          const fetchRes = await fetchCloudStateRow(
+            client,
+            verifiedUserId,
+            activeCloudTableRef.current
+          );
 
-          if (fetchErr) {
+          if (fetchRes.error) {
             setCloudStatus('error');
-            setCloudError(fetchErr.message);
-            return { ok: false, error: fetchErr.message };
+            setCloudError(fetchRes.error);
+            return { ok: false, error: fetchRes.error };
           }
 
-          const remotePayload = remoteRow?.payload as FinanceState | undefined;
+          rememberCloudTable(fetchRes.matchedConfig);
+
+          const remotePayload = fetchRes.payload;
           const hasValidRemote = Boolean(
             remotePayload &&
               Array.isArray(remotePayload.profiles) &&
               remotePayload.profiles.length > 0
           );
-          const remoteMs = parseIsoMs(remoteRow?.updated_at);
+          const remoteMs = parseIsoMs(fetchRes.updatedAt);
           const localMs = parseIsoMs(
             loadLocalUpdatedAt(verifiedUserId) || lastSyncAtRef.current
           );
@@ -1021,32 +1160,29 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
             applyRemoteCloudPayload(
               verifiedUserId,
               remotePayload,
-              remoteRow?.updated_at || new Date().toISOString()
+              fetchRes.updatedAt || new Date().toISOString()
             );
             return { ok: true, action: 'pulled' };
           }
         }
 
-        // 2. ส่งข้อมูลชุดปัจจุบันจากเครื่องนี้ขึ้น Cloud
         const nowIso = new Date().toISOString();
-        const { error: upsertErr } = await client
-          .from('grace_finance_states')
-          .upsert(
-            {
-              user_id: verifiedUserId,
-              payload: stateRef.current,
-              updated_at: nowIso,
-            },
-            { onConflict: 'user_id' }
-          );
+        const upsertRes = await upsertCloudStateRow(
+          client,
+          verifiedUserId,
+          stateRef.current,
+          nowIso,
+          activeCloudTableRef.current
+        );
 
-        if (upsertErr) {
-          console.error('[silkysolace] Manual syncNow failed:', upsertErr.message);
+        if (!upsertRes.ok) {
+          console.error('[silkysolace] Manual syncNow failed:', upsertRes.error);
           setCloudStatus('error');
-          setCloudError(upsertErr.message);
-          return { ok: false, error: upsertErr.message };
+          setCloudError(upsertRes.error || 'Cloud sync failed');
+          return { ok: false, error: upsertRes.error || 'Cloud sync failed' };
         }
 
+        rememberCloudTable(upsertRes.matchedConfig);
         lastSyncAtRef.current = nowIso;
         setLastSyncAt(nowIso);
         saveLocalUpdatedAt(verifiedUserId, nowIso);
@@ -1061,7 +1197,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
         return { ok: false, error: msg };
       }
     },
-    [authUserId, applyRemoteCloudPayload]
+    [authUserId, applyRemoteCloudPayload, rememberCloudTable]
   );
 
   const switchProfile = useCallback((profileId: string) => {
