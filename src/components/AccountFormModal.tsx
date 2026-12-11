@@ -1,8 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { DropdownSelect } from './DropdownSelect';
-import { MiniCalculatorModal } from './MiniCalculatorModal';
 import { AccountKind, CardColorMode } from '../types/finance';
+import {
+  BANK_LOGO_PRESETS,
+  BankLogoBadge,
+  isImageDataOrUrl,
+} from '../utils/bankLogos';
 import {
   CARD_SOLID_PRESETS,
   getCardBackgroundStyle,
@@ -14,6 +17,8 @@ import {
 } from '../utils/cardStyle';
 import { formatMoney } from '../utils/financeCalc';
 import { t } from '../utils/i18n';
+import { DropdownSelect } from './DropdownSelect';
+import { MiniCalculatorModal } from './MiniCalculatorModal';
 
 export type CardFormKind = AccountKind | 'debit_card';
 
@@ -40,6 +45,7 @@ export interface AccountFormValues {
   last4: string;
   expiry: string;
   artworkUrl: string;
+  bankLogoUrl: string;
 }
 
 interface AccountFormModalProps {
@@ -95,6 +101,7 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
   const [step, setStep] = useState<'design' | 'details'>('design');
   const [showArtworkInfo, setShowArtworkInfo] = useState(false);
   const [artworkError, setArtworkError] = useState('');
+  const [bankLogoError, setBankLogoError] = useState('');
   const [calcField, setCalcField] = useState<'balance' | 'creditLimit' | null>(
     null
   );
@@ -131,12 +138,14 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
             ? initialValues.gradientAngle
             : 135,
         textColor: normalizedText,
+        bankLogoUrl: initialValues.bankLogoUrl || '',
       });
       setCustomTextDraft(normalizedText || '#FFFFFF');
       setTextPresets(loadTextColorPresets());
       setStep('design');
       setShowArtworkInfo(false);
       setArtworkError('');
+      setBankLogoError('');
       setCalcField(null);
     }
     return () => {
@@ -222,6 +231,39 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
     reader.readAsDataURL(file);
   };
 
+  const handleBankLogoFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      setBankLogoError(
+        lang === 'th'
+          ? 'กรุณาเลือกไฟล์รูปภาพโลโก้ (PNG, JPG, WEBP)'
+          : 'Please select a valid image file.'
+      );
+      return;
+    }
+
+    if (file.size > MAX_ARTWORK_BYTES) {
+      setBankLogoError(
+        lang === 'th'
+          ? 'ไฟล์โลโก้ต้องไม่เกิน 5 MB'
+          : 'Logo file must be under 5 MB.'
+      );
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setBankLogoError('');
+        setForm((prev) => ({ ...prev, bankLogoUrl: reader.result as string }));
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleAddTextPreset = () => {
     const hex = normalizeHexColor(customTextDraft, '#FFFFFF');
     setForm((prev) => ({ ...prev, textColor: hex }));
@@ -244,7 +286,6 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
   };
 
   const handlePreviewPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    // ปิด Hover Tilt บนมือถือและจอทัชสกรีน
     if (
       e.pointerType !== 'mouse' ||
       (typeof window !== 'undefined' && window.innerWidth < 768)
@@ -278,7 +319,7 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
     });
   };
 
-  const handlePreviewPointerLeave = () => {
+  const handlePreviewMouseLeave = () => {
     if (previewRafRef.current !== null) {
       window.cancelAnimationFrame(previewRafRef.current);
       previewRafRef.current = null;
@@ -310,6 +351,7 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
       ? form.last4.replace(/\D/g, '').slice(0, 4)
       : '',
     expiry: supportsExpiry(form.kind) ? form.expiry.trim() : '',
+    bankLogoUrl: (form.bankLogoUrl || '').trim(),
   });
 
   const handleDetailsSubmit = (e: React.FormEvent) => {
@@ -434,7 +476,7 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
           </div>
 
           {/* ============================================================ */}
-          {/* STEP 1: CARD DESIGN                                          */}
+          {/* STEP 1: CARD DESIGN & BANK LOGO                              */}
           {/* ============================================================ */}
           {step === 'design' ? (
             <div className="space-y-4">
@@ -444,17 +486,17 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
                 </h2>
                 <p className="text-xs text-[#52525B]">
                   {lang === 'th'
-                    ? 'เลือกสีบัตร ปรับสีตัวหนังสือ และอัปโหลดรูปลายบัตร'
-                    : 'Pick solid card color, text color presets, and card artwork'}
+                    ? 'เลือกสีบัตร ปรับสีตัวหนังสือ ลายบัตร และโลโก้ธนาคาร'
+                    : 'Pick card color, text color, artwork & bank logo'}
                 </p>
               </div>
 
-              {/* เวทีแสดงบัตรตรงกลาง */}
+              {/* เวทีแสดงตัวอย่างหน้าบัตร (ซ่อนโลโก้ธนาคารบนหน้าบัตรตามที่กำหนด) */}
               <div className="relative flex items-center justify-center py-1">
                 <div
                   ref={previewHostRef}
                   onPointerMove={handlePreviewPointerMove}
-                  onPointerLeave={handlePreviewPointerLeave}
+                  onPointerLeave={handlePreviewMouseLeave}
                   style={
                     {
                       perspective: '1100px',
@@ -615,7 +657,7 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
                 })}
               </div>
 
-              {/* กล่องปรับจูนสีพื้นหลัง สีตัวหนังสือ และลายบัตร (Preview วงกลมทั้งหมด) */}
+              {/* กล่องปรับจูนสีพื้นหลัง สีตัวหนังสือ ลายบัตร และโลโก้ธนาคาร */}
               <div className="rounded-2xl bg-white/95 ring-1 ring-[#18181B]/8 shadow-[0_4px_16px_-6px_rgba(24,24,27,0.06)] p-4 space-y-3.5">
                 {/* 1. จูนสีพื้นหลังเองอิสระ */}
                 <div className="space-y-2">
@@ -757,7 +799,7 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
                   </div>
                 </div>
 
-                {/* 3. อัปโหลดรูปลายบัตร */}
+                {/* 3. อัปโหลดรูปลายบัตร (Card Artwork) */}
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#18181B]/8">
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs text-[#52525B]">
@@ -829,6 +871,102 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
                 {artworkError && (
                   <p className="text-xs text-[#E11D48]">{artworkError}</p>
                 )}
+
+                {/* 4. โลโก้ธนาคาร / กระเป๋าเงิน (ซ่อนบนหน้าบัตร แสดงเฉพาะหน้า Transfer) */}
+                <div className="space-y-2.5 pt-3 border-t border-[#18181B]/8">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="block text-xs text-[#52525B]">
+                        {lang === 'th'
+                          ? 'โลโก้ธนาคาร / กระเป๋าเงิน'
+                          : 'Bank / Wallet Logo'}
+                      </span>
+                      <span className="block text-[10px] text-[#71717A]">
+                        {lang === 'th'
+                          ? 'ซ่อนบนหน้าบัตร · แสดงเฉพาะหน้า Transfer'
+                          : 'Hidden on card face · Shown on Transfer screen only'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      {form.bankLogoUrl && (
+                        <>
+                          <BankLogoBadge
+                            bankLogoUrl={form.bankLogoUrl}
+                            size="sm"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setForm((prev) => ({ ...prev, bankLogoUrl: '' }))
+                            }
+                            className="text-[11px] text-[#E11D48] hover:underline cursor-pointer"
+                          >
+                            {lang === 'th' ? 'ลบโลโก้' : 'Clear'}
+                          </button>
+                        </>
+                      )}
+
+                      <label className="inline-flex items-center rounded-xl gf-tactile-light px-3 py-1 text-xs cursor-pointer whitespace-nowrap">
+                        {isImageDataOrUrl(form.bankLogoUrl)
+                          ? lang === 'th'
+                            ? 'เปลี่ยนโลโก้'
+                            : 'Change'
+                          : lang === 'th'
+                            ? '+ อัปโหลดโลโก้'
+                            : '+ Upload Logo'}
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                          onChange={handleBankLogoFile}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* แถบเลือกโลโก้ธนาคารสำเร็จรูป (เลื่อนแนวนอนได้) */}
+                  <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1 -mx-0.5 px-0.5 no-scrollbar">
+                    {BANK_LOGO_PRESETS.map((preset) => {
+                      const isPicked = form.bankLogoUrl === preset.key;
+                      return (
+                        <button
+                          key={preset.key}
+                          type="button"
+                          onClick={() =>
+                            setForm((prev) => ({
+                              ...prev,
+                              bankLogoUrl: isPicked ? '' : preset.key,
+                            }))
+                          }
+                          title={
+                            lang === 'th' ? preset.labelTh : preset.labelEn
+                          }
+                          className={`inline-flex items-center gap-1.5 rounded-full pl-1 pr-2.5 py-1 text-[11px] transition cursor-pointer shrink-0 whitespace-nowrap ring-1 ${
+                            isPicked
+                              ? 'bg-[#18181B] text-white ring-[#18181B]'
+                              : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-[#18181B]/10'
+                          }`}
+                        >
+                          <span
+                            style={{
+                              backgroundColor: preset.bgColor,
+                              color: preset.textColor,
+                            }}
+                            className="h-5 w-5 rounded-full text-[9px] font-bold flex items-center justify-center shrink-0"
+                          >
+                            {preset.shortMark}
+                          </span>
+                          <span>{preset.shortMark}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {bankLogoError && (
+                    <p className="text-xs text-[#E11D48]">{bankLogoError}</p>
+                  )}
+                </div>
               </div>
 
               {/* แถบปุ่มล่าง */}
@@ -1078,7 +1216,7 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
                 </div>
               )}
 
-              {/* ยอดเริ่มต้น (โหมดเพิ่ม) และวงเงินบัตรเครดิต — กดแล้วเปิด Mini Calculator */}
+              {/* ยอดเริ่มต้น (โหมดเพิ่ม) และวงเงินบัตรเครดิต */}
               {(!selectedLinkedBank || form.kind === 'credit_card') && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   {mode === 'add' && !selectedLinkedBank && (

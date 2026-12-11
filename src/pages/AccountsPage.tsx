@@ -123,7 +123,6 @@ export const AccountsPage: React.FC = () => {
     [state.accounts, activeProfile.id]
   );
 
-  // สถานะพลิกการ์ด Total Balance (ด้านหน้า) <-> Total Net Worth (ด้านหลัง)
   const [isSummaryFlipped, setIsSummaryFlipped] = useState<boolean>(false);
 
   const [selectedAccountId, setSelectedAccountId] = useState<string>('');
@@ -132,7 +131,6 @@ export const AccountsPage: React.FC = () => {
       ? selectedAccountId
       : profileAccounts[0]?.id || '';
 
-  // สถานะ Motion สลับบัตร 2 เฟส (Swing-Out -> Tuck-Behind) + Hover Tilt (เฉพาะเมาส์บนคอม)
   const dragStartRef = useRef<{ x: number; y: number } | null>(null);
   const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({
     x: 0,
@@ -152,11 +150,9 @@ export const AccountsPage: React.FC = () => {
   const swingTimerRef = useRef<number | null>(null);
   const tuckTimerRef = useRef<number | null>(null);
 
-  // สถานะ Pop-up Modal สำหรับเพิ่มหรือแก้ไขบัตร
   const [modalMode, setModalMode] = useState<'add' | 'edit' | null>(null);
   const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
 
-  // ตัวเลขปรับยอด (+ / -) เปิดผ่าน Mini Calculator ของเว็บ
   const [adjustDeltaStr, setAdjustDeltaStr] = useState<string>('');
   const [adjustCalcOpen, setAdjustCalcOpen] = useState<boolean>(false);
 
@@ -284,6 +280,7 @@ export const AccountsPage: React.FC = () => {
             target.iconType === 'custom' && target.iconValue
               ? target.iconValue
               : '',
+          bankLogoUrl: target.bankLogoUrl || '',
         };
       }
     }
@@ -304,6 +301,7 @@ export const AccountsPage: React.FC = () => {
       last4: '',
       expiry: '',
       artworkUrl: '',
+      bankLogoUrl: '',
     };
   }, [modalMode, editingAccountId, profileAccounts, baseCurrency]);
 
@@ -383,7 +381,6 @@ export const AccountsPage: React.FC = () => {
       return;
     }
 
-    // ปิด Hover Tilt บนมือถือและจอทัชสกรีน
     if (
       e.pointerType !== 'mouse' ||
       (typeof window !== 'undefined' && window.innerWidth < 768)
@@ -476,6 +473,7 @@ export const AccountsPage: React.FC = () => {
     const cleanExpiry = supportsExpiry(values.kind)
       ? values.expiry.trim() || undefined
       : undefined;
+    const cleanBankLogo = (values.bankLogoUrl || '').trim() || undefined;
 
     if (modalMode === 'edit' && editingAccountId) {
       updateAccount(editingAccountId, {
@@ -492,6 +490,7 @@ export const AccountsPage: React.FC = () => {
         last4: cleanLast4,
         expiry: cleanExpiry,
         currency: resolvedCurrency,
+        bankLogoUrl: cleanBankLogo,
         ...(Number.isFinite(parsedBalance) ? { balance: parsedBalance } : {}),
         ...(values.kind === 'credit_card' &&
         Number.isFinite(parsedLimit) &&
@@ -527,6 +526,7 @@ export const AccountsPage: React.FC = () => {
         archived: false,
         iconType: values.artworkUrl ? 'custom' : 'preset',
         iconValue: values.artworkUrl || storedKind,
+        bankLogoUrl: cleanBankLogo,
         ...(hasLimit ? { creditLimit: parsedLimit } : {}),
       };
 
@@ -716,7 +716,6 @@ export const AccountsPage: React.FC = () => {
                           ? acc.iconValue
                           : '';
 
-                      // ใช้ค่าความทึบ [0, 0] เมื่อมีรูปเพื่อให้สีรูปภาพสดใสตรงต้นฉบับ
                       const cardBgStyle = getCardBackgroundStyle(
                         {
                           colorMode: 'solid',
@@ -875,7 +874,6 @@ export const AccountsPage: React.FC = () => {
                               artUrl ? 'shadow-sm' : 'shadow-md'
                             } overflow-hidden`}
                           >
-                            {/* แถวบน: ย่อขนาดฟอนต์บนมือถือให้กระชับสมดุล */}
                             <div className="relative z-10 flex items-start justify-between gap-2">
                               <div className="min-w-0">
                                 <p
@@ -900,7 +898,6 @@ export const AccountsPage: React.FC = () => {
                               )}
                             </div>
 
-                            {/* แถวกลาง: ตัวเลขยอดเงินปรับขนาดเล็กลงบนมือถือ */}
                             <div className="relative z-10 my-auto">
                               <div
                                 style={{ color: textColors.primary }}
@@ -917,7 +914,6 @@ export const AccountsPage: React.FC = () => {
                               </div>
                             </div>
 
-                            {/* แถวล่าง */}
                             <div
                               style={{ color: textColors.secondary }}
                               className="relative z-10 flex items-center justify-between text-[11px] sm:text-sm tabular-nums"
@@ -953,7 +949,7 @@ export const AccountsPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* ฝั่งขวา: ซ่อนปุ่มชื่อบัตรบนมือถือ (แสดงเฉพาะ iPad / Desktop) + ข้อมูลสรุป + ปรับยอดด้วย Mini Calculator */}
+              {/* ฝั่งขวา: ข้อมูลสรุป + ปรับยอดด้วย Mini Calculator + ปุ่ม Edit/Delete */}
               <div className="lg:col-span-6 space-y-4">
                 {profileAccounts.length > 1 && (
                   <div className="hidden md:flex flex-wrap items-center gap-2">

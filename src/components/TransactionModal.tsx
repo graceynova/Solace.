@@ -3,20 +3,28 @@ import { createPortal } from 'react-dom';
 import { useFinance } from '../store/financeStore';
 import { getTodayDateString } from '../store/seedData';
 import {
-  FinanceAccount,
   FinanceCategory,
   FinanceSubCategory,
   FinanceTransaction,
   LanguageCode,
   TransactionType,
 } from '../types/finance';
-import { convertCurrencyAmount, formatMoney } from '../utils/financeCalc';
+import { BankLogoBadge } from '../utils/bankLogos';
+import {
+  convertCurrencyAmount,
+  formatMoney,
+  getEffectiveAccountBalance,
+} from '../utils/financeCalc';
 import { t } from '../utils/i18n';
 import { AmountCalculator } from './AmountCalculator';
 import { CategoryManagerModal } from './CategoryManagerModal';
 import { ExchangeRateSettingsModal } from './ExchangeRateSettingsModal';
 import { MinimalDatePicker } from './MinimalDatePicker';
-import { TransactionAccountPickerModal } from './TransactionAccountPickerModal';
+import { MiniCalculatorModal } from './MiniCalculatorModal';
+import {
+  EXTERNAL_ACCOUNT_ID,
+  TransactionAccountPickerModal,
+} from './TransactionAccountPickerModal';
 import { TransactionTagPickerModal } from './TransactionTagPickerModal';
 
 export interface TransactionModalProps {
@@ -56,90 +64,21 @@ function isImageIcon(val?: string): boolean {
   );
 }
 
-function renderAccountKindIcon(acc: FinanceAccount, active: boolean) {
-  if (isImageIcon(acc.iconValue)) {
-    return (
-      <img
-        src={acc.iconValue}
-        alt={acc.name}
-        className="h-full w-full object-cover"
-      />
-    );
-  }
-
-  const stroke = active ? '#FFFFFF' : '#18181B';
-
-  if (acc.kind === 'credit_card') {
-    return (
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke={stroke}
-        strokeWidth="1.8"
-        className="h-5 w-5"
-        aria-hidden="true"
-      >
-        <rect x="2.75" y="5.25" width="18.5" height="13.5" rx="2.5" />
-        <path d="M2.75 9.75h18.5M6.5 14.5h3.5" strokeLinecap="round" />
-      </svg>
-    );
-  }
-
-  if (acc.kind === 'cash') {
-    return (
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke={stroke}
-        strokeWidth="1.8"
-        className="h-5 w-5"
-        aria-hidden="true"
-      >
-        <rect x="2.75" y="6" width="18.5" height="12" rx="2.25" />
-        <circle cx="12" cy="12" r="2.75" />
-        <path d="M6 9.5v5M18 9.5v5" strokeLinecap="round" />
-      </svg>
-    );
-  }
-
-  if (acc.kind === 'ewallet') {
-    return (
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke={stroke}
-        strokeWidth="1.8"
-        className="h-5 w-5"
-        aria-hidden="true"
-      >
-        <path
-          d="M4 7.5A2.5 2.5 0 0 1 6.5 5h10.75A2.75 2.75 0 0 1 20 7.75v8.5A2.75 2.75 0 0 1 17.25 19H6.5A2.5 2.5 0 0 1 4 16.5v-9Z"
-          strokeLinejoin="round"
-        />
-        <path d="M15.5 12h4.5" strokeLinecap="round" />
-        <circle cx="16.25" cy="12" r="0.9" fill={stroke} />
-      </svg>
-    );
-  }
-
-  // Default: bank account icon
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke={stroke}
-      strokeWidth="1.8"
-      className="h-5 w-5"
-      aria-hidden="true"
-    >
-      <path
-        d="M3.5 9.5 12 4.5l8.5 5M5.5 10v7M9.75 10v7M14.25 10v7M18.5 10v7M3.5 19h17"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
+const TagOutlineGlyph: React.FC = () => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className="h-4 w-4 shrink-0"
+    aria-hidden="true"
+  >
+    <path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82Z" />
+    <circle cx="7" cy="7" r="1.25" fill="currentColor" />
+  </svg>
+);
 
 export const TransactionModal: React.FC<TransactionModalProps> = ({
   open,
@@ -201,6 +140,12 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [timeStr, setTimeStr] = useState<string>('');
   const [note, setNote] = useState<string>('');
   const [receiptImages, setReceiptImages] = useState<string[]>([]);
+
+  // Transfer Fee states (ตรงตามวิดีโอ)
+  const [feeAmount, setFeeAmount] = useState<number>(0);
+  const [feePayer, setFeePayer] = useState<'payment' | 'receive'>('payment');
+  const [feeModalOpen, setFeeModalOpen] = useState<boolean>(false);
+  const [feeCalcOpen, setFeeCalcOpen] = useState<boolean>(false);
 
   const [customRateToBase, setCustomRateToBase] = useState<number | null>(null);
   const [customBaseAmount, setCustomBaseAmount] = useState<number | null>(null);
@@ -267,6 +212,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     setTagPickerOpen(false);
     setFxModalOpen(false);
     setDatePickerOpen(false);
+    setFeeModalOpen(false);
+    setFeeCalcOpen(false);
     setInspectReceiptUrl(null);
 
     if (targetTx) {
@@ -282,6 +229,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       setTimeStr(targetTx.time || '');
       setNote(targetTx.note || '');
       setReceiptImages(targetTx.receiptImages || []);
+      setFeeAmount(0);
+      setFeePayer('payment');
 
       const isForeign =
         targetTx.currency.toUpperCase() !== baseCurrency.toUpperCase();
@@ -296,8 +245,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       }
     } else {
       const defaultAcc = profileAccounts[0]?.id || '';
-      const secondAcc =
-        profileAccounts.find((a) => a.id !== defaultAcc)?.id || '';
       const defaultCat =
         (state.categories || []).find(
           (c) =>
@@ -312,7 +259,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       setAmountStr('');
       setCurrency(profileAccounts[0]?.currency || baseCurrency);
       setAccountId(defaultAcc);
-      setToAccountId(secondAcc);
+      setToAccountId('');
       setCategoryId(defaultCat);
       setSubCategoryId(undefined);
       setSelectedTagIds([]);
@@ -320,6 +267,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       setTimeStr('');
       setNote('');
       setReceiptImages([]);
+      setFeeAmount(0);
+      setFeePayer('payment');
       setCustomRateToBase(null);
       setCustomBaseAmount(null);
     }
@@ -343,19 +292,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       setSubCategoryId(undefined);
     }
   }, [type, modalVisible, targetTx, availableCategories, categoryId]);
-
-  // กรณีสลับมาโหมด Transfer ให้เลือกบัญชีต้นทาง/ปลายทางอัตโนมัติหากยังว่าง
-  useEffect(() => {
-    if (!modalVisible || type !== 'transfer') return;
-    if (!accountId && profileAccounts[0]) {
-      setAccountId(profileAccounts[0].id);
-    }
-    const effectiveFrom = accountId || profileAccounts[0]?.id || '';
-    if ((!toAccountId || toAccountId === effectiveFrom) && profileAccounts.length > 1) {
-      const nextDest = profileAccounts.find((a) => a.id !== effectiveFrom);
-      if (nextDest) setToAccountId(nextDest.id);
-    }
-  }, [modalVisible, type, accountId, toAccountId, profileAccounts]);
 
   useEffect(() => {
     if (!modalVisible) return;
@@ -397,6 +333,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
   const selectedAccount = profileAccounts.find((a) => a.id === accountId);
   const selectedToAccount = profileAccounts.find((a) => a.id === toAccountId);
+  const isFromExternal = accountId === EXTERNAL_ACCOUNT_ID;
+  const isToExternal = toAccountId === EXTERNAL_ACCOUNT_ID;
 
   const handleAmountChange = (nextVal: string) => {
     setAmountStr(nextVal);
@@ -488,22 +426,145 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
     if (type === 'transfer') {
       if (!accountId) {
-        setErrorMsg(t(lang, 'selectAccountError'));
+        setErrorMsg(
+          lang === 'th'
+            ? 'กรุณาเลือก Payment account (บัญชีต้นทาง)'
+            : 'Please select a payment account'
+        );
         return;
       }
-      if (!toAccountId || toAccountId === accountId) {
+      if (!toAccountId) {
+        setErrorMsg(
+          lang === 'th'
+            ? 'กรุณาเลือก Receive account (บัญชีปลายทาง)'
+            : 'Please select a receive account'
+        );
+        return;
+      }
+      if (accountId === toAccountId) {
         setErrorMsg(t(lang, 'differentDestAccountError'));
         return;
       }
+
+      const txDate = date || getTodayDateString();
+      const txTime = timeStr.trim() || undefined;
+      const cleanNote = note.trim();
+      const fallbackExpCat =
+        state.categories.find(
+          (c) =>
+            (c.profileId === activeProfile.id || !c.profileId) &&
+            c.type === 'expense'
+        )?.id ||
+        state.categories[0]?.id ||
+        'cat-bills';
+      const fallbackIncCat =
+        state.categories.find(
+          (c) =>
+            (c.profileId === activeProfile.id || !c.profileId) &&
+            c.type === 'income'
+        )?.id ||
+        state.categories[0]?.id ||
+        'cat-salary';
+
+      // กรณีโอนจากบัญชีภายนอกเข้าบัญชีของเรา
+      if (isFromExternal && !isToExternal) {
+        addTransaction({
+          type: 'income',
+          amount: numericAmount,
+          currency,
+          exchangeRateToBase: isForeignCurrency ? effectiveRateToBase : 1,
+          accountId: toAccountId,
+          categoryId: fallbackIncCat,
+          tagIds: selectedTagIds,
+          date: txDate,
+          time: txTime,
+          note:
+            cleanNote ||
+            (lang === 'th'
+              ? 'รับโอนจากบัญชีภายนอก'
+              : 'Transfer from External account'),
+          receiptImages: receiptImages.length > 0 ? receiptImages : undefined,
+        });
+      } else if (!isFromExternal && isToExternal) {
+        // กรณีโอนจากบัญชีของเราออกไปบัญชีภายนอก
+        addTransaction({
+          type: 'expense',
+          amount: numericAmount,
+          currency,
+          exchangeRateToBase: isForeignCurrency ? effectiveRateToBase : 1,
+          accountId,
+          categoryId: fallbackExpCat,
+          tagIds: selectedTagIds,
+          date: txDate,
+          time: txTime,
+          note:
+            cleanNote ||
+            (lang === 'th'
+              ? 'โอนไปบัญชีภายนอก'
+              : 'Transfer to External account'),
+          receiptImages: receiptImages.length > 0 ? receiptImages : undefined,
+        });
+      } else {
+        // กรณีโอนระหว่างบัญชีในระบบ
+        const transferPayload = {
+          type: 'transfer' as const,
+          amount: numericAmount,
+          currency,
+          exchangeRateToBase: isForeignCurrency ? effectiveRateToBase : 1,
+          accountId,
+          toAccountId,
+          categoryId: 'cat-transfer',
+          tagIds: selectedTagIds,
+          date: txDate,
+          time: txTime,
+          note: cleanNote || undefined,
+          receiptImages: receiptImages.length > 0 ? receiptImages : undefined,
+        };
+
+        if (targetTx) {
+          updateTransaction(targetTx.id, transferPayload);
+        } else {
+          addTransaction(transferPayload);
+        }
+      }
+
+      // หากกำหนดค่าธรรมเนียมการโอน (Fee > 0) ให้สร้างรายการหักจากบัญชีที่เลือกไว้
+      if (feeAmount > 0) {
+        const feeTargetAccountId =
+          feePayer === 'receive' && !isToExternal
+            ? toAccountId
+            : !isFromExternal
+              ? accountId
+              : !isToExternal
+                ? toAccountId
+                : '';
+
+        if (feeTargetAccountId) {
+          addTransaction({
+            type: 'expense',
+            amount: feeAmount,
+            currency,
+            exchangeRateToBase: isForeignCurrency ? effectiveRateToBase : 1,
+            accountId: feeTargetAccountId,
+            categoryId: fallbackExpCat,
+            tagIds: [],
+            date: txDate,
+            time: txTime,
+            note: cleanNote
+              ? `${lang === 'th' ? 'ค่าธรรมเนียมโอน' : 'Transfer Fee'} (${cleanNote})`
+              : lang === 'th'
+                ? 'ค่าธรรมเนียมการโอน'
+                : 'Transfer Fee',
+          });
+        }
+      }
+
+      onClose();
+      return;
     }
 
     const fallbackCategoryId =
-      type === 'transfer'
-        ? 'cat-transfer'
-        : categoryId ||
-          availableCategories[0]?.id ||
-          state.categories[0]?.id ||
-          '';
+      categoryId || availableCategories[0]?.id || state.categories[0]?.id || '';
 
     const payload = {
       type,
@@ -511,10 +572,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       currency,
       exchangeRateToBase: isForeignCurrency ? effectiveRateToBase : 1,
       accountId,
-      toAccountId: type === 'transfer' ? toAccountId : undefined,
+      toAccountId: undefined,
       categoryId: fallbackCategoryId,
-      subCategoryId: type === 'transfer' ? undefined : subCategoryId,
-      tagIds: type === 'transfer' ? [] : selectedTagIds,
+      subCategoryId,
+      tagIds: selectedTagIds,
       date: date || getTodayDateString(),
       time: timeStr.trim() || undefined,
       note: note.trim() || undefined,
@@ -553,6 +614,13 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     );
   };
 
+  const paymentAccBalance = selectedAccount
+    ? getEffectiveAccountBalance(selectedAccount, profileAccounts)
+    : 0;
+  const receiveAccBalance = selectedToAccount
+    ? getEffectiveAccountBalance(selectedToAccount, profileAccounts)
+    : 0;
+
   return createPortal(
     <>
       <div
@@ -568,7 +636,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         }
         className="fixed inset-0 z-[150] flex items-center justify-center bg-black/35 backdrop-blur-xs p-0 md:p-4"
       >
-        {/* Full-screen on mobile (<768px), Rounded Pop-up on iPad/Desktop (>=768px) */}
         <div
           onClick={(e) => e.stopPropagation()}
           className="w-full h-[100dvh] md:h-auto md:max-h-[92vh] md:max-w-lg rounded-none md:rounded-[30px] bg-white md:ring-1 md:ring-[#18181B]/10 md:shadow-2xl flex flex-col overflow-hidden"
@@ -642,6 +709,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                       onClick={() => {
                         setType(itemType);
                         setErrorMsg('');
+                        if (itemType === 'transfer' && !targetTx) {
+                          setAccountId('');
+                          setToAccountId('');
+                        }
                       }}
                       className={`relative py-2 text-xs transition cursor-pointer ${
                         active
@@ -660,7 +731,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             </div>
           </div>
 
-          {/* ==================== 2. MAIN SCROLLABLE AREA ==================== */}
+          {/* ==================== 2. MAIN CONTENT AREA ==================== */}
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-5 py-3.5 space-y-3">
             {errorMsg && (
               <div className="rounded-2xl bg-rose-50 px-3.5 py-2 text-xs text-[#E11D48] ring-1 ring-rose-500/20">
@@ -669,143 +740,112 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             )}
 
             {type === 'transfer' ? (
-              /* ==================== TRANSFER MODE: เฉพาะไอคอนบัญชีเงินเท่านั้น ==================== */
-              <div className="space-y-4 pb-2">
-                {profileAccounts.length < 2 ? (
-                  <div className="rounded-2xl bg-[#F7F7F6] p-6 text-center text-xs text-[#71717A]">
-                    {lang === 'th'
-                      ? 'ต้องมีบัญชีอย่างน้อย 2 บัญชีเพื่อโอนเงินระหว่างบัญชี'
-                      : 'Add at least 2 accounts to transfer funds between accounts.'}
-                  </div>
-                ) : (
-                  <>
-                    {/* บัญชีต้นทาง (From Account Icons) */}
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs text-[#71717A]">
-                          {lang === 'th' ? 'โอนจากบัญชี' : 'From Account'}
+              /* ==================== TRANSFER CARD (ตรงตามวิดีโอ 00:02 - 00:08) ==================== */
+              <div className="pt-4 pb-2">
+                <div className="rounded-[28px] bg-[#F7F7F6] px-4 py-6 sm:p-7 ring-1 ring-[#18181B]/8 grid grid-cols-11 items-start gap-2">
+                  {/* Left: Payment account */}
+                  <button
+                    type="button"
+                    onClick={() => setAccountPickerTarget('from')}
+                    className="col-span-5 flex flex-col items-center text-center group cursor-pointer focus:outline-none"
+                  >
+                    <span className="text-xs text-[#52525B] mb-3 whitespace-nowrap">
+                      {lang === 'th' ? 'บัญชีต้นทาง' : 'Payment account'}
+                    </span>
+
+                    {selectedAccount ? (
+                      <>
+                        <BankLogoBadge
+                          account={selectedAccount}
+                          size="lg"
+                          className="group-hover:scale-105 transition-transform"
+                        />
+                        <span className="mt-2.5 text-xs text-[#18181B] line-clamp-1 w-full px-1">
+                          {selectedAccount.name}
                         </span>
-                        <button
-                          type="button"
-                          onClick={handleSwapTransferAccounts}
-                          className="rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] px-2.5 py-1 text-[11px] text-[#18181B] ring-1 ring-[#18181B]/8 cursor-pointer transition"
-                        >
-                          ⇄ {lang === 'th' ? 'สลับบัญชี' : 'Swap'}
-                        </button>
+                        <span className="mt-0.5 text-[11px] text-[#71717A] tabular-nums">
+                          {formatMoney(
+                            paymentAccBalance,
+                            selectedAccount.currency,
+                            locale
+                          )}
+                        </span>
+                      </>
+                    ) : isFromExternal ? (
+                      <>
+                        <div className="h-16 w-16 rounded-full bg-white ring-1 ring-[#18181B]/12 flex items-center justify-center text-xl shadow-2xs group-hover:scale-105 transition-transform">
+                          🏦
+                        </div>
+                        <span className="mt-2.5 text-xs text-[#18181B] line-clamp-1 w-full">
+                          {lang === 'th' ? 'บัญชีภายนอก' : 'External account'}
+                        </span>
+                      </>
+                    ) : (
+                      <div className="h-16 w-16 rounded-full bg-white group-hover:bg-[#EFEFEE] ring-1 ring-[#18181B]/12 flex items-center justify-center text-2xl text-[#A1A1AA] group-hover:text-[#18181B] shadow-2xs transition">
+                        +
                       </div>
+                    )}
+                  </button>
 
-                      <div className="grid grid-cols-4 gap-x-2 gap-y-3">
-                        {profileAccounts.map((acc) => {
-                          const isSelected = accountId === acc.id;
-                          return (
-                            <button
-                              key={`from-${acc.id}`}
-                              type="button"
-                              onClick={() => {
-                                setAccountId(acc.id);
-                                if (toAccountId === acc.id) {
-                                  const alt = profileAccounts.find(
-                                    (other) => other.id !== acc.id
-                                  );
-                                  setToAccountId(alt?.id || '');
-                                }
-                                if (!isForeignCurrency) {
-                                  setCurrency(acc.currency);
-                                }
-                                if (errorMsg) setErrorMsg('');
-                              }}
-                              className="group flex flex-col items-center text-center focus:outline-none cursor-pointer"
-                            >
-                              <div
-                                style={
-                                  !isImageIcon(acc.iconValue) && isSelected
-                                    ? { backgroundColor: '#18181B' }
-                                    : undefined
-                                }
-                                className={`h-13 w-13 rounded-2xl overflow-hidden flex items-center justify-center transition ${
-                                  isSelected
-                                    ? 'border-2 border-[#18181B] bg-[#18181B] text-white shadow-xs'
-                                    : 'border border-[#18181B]/10 bg-[#F7F7F6] group-hover:bg-[#EFEFEE]'
-                                }`}
-                              >
-                                {renderAccountKindIcon(acc, isSelected)}
-                              </div>
-                              <span
-                                className={`mt-1.5 w-full px-0.5 text-[11px] leading-tight line-clamp-2 ${
-                                  isSelected
-                                    ? 'text-[#18181B]'
-                                    : 'text-[#52525B]'
-                                }`}
-                              >
-                                {acc.name}
-                              </span>
-                            </button>
-                          );
-                        })}
+                  {/* Center: Swap Arrows ⇄ */}
+                  <div className="col-span-1 flex items-center justify-center pt-10">
+                    <button
+                      type="button"
+                      onClick={handleSwapTransferAccounts}
+                      aria-label={
+                        lang === 'th' ? 'สลับบัญชีต้นทาง-ปลายทาง' : 'Swap accounts'
+                      }
+                      title={lang === 'th' ? 'สลับบัญชี' : 'Swap'}
+                      className="h-8 w-8 rounded-full hover:bg-white text-[#52525B] hover:text-[#18181B] flex items-center justify-center text-base cursor-pointer transition"
+                    >
+                      ⇄
+                    </button>
+                  </div>
+
+                  {/* Right: Receive account */}
+                  <button
+                    type="button"
+                    onClick={() => setAccountPickerTarget('to')}
+                    className="col-span-5 flex flex-col items-center text-center group cursor-pointer focus:outline-none"
+                  >
+                    <span className="text-xs text-[#52525B] mb-3 whitespace-nowrap">
+                      {lang === 'th' ? 'บัญชีปลายทาง' : 'Receive account'}
+                    </span>
+
+                    {selectedToAccount ? (
+                      <>
+                        <BankLogoBadge
+                          account={selectedToAccount}
+                          size="lg"
+                          className="group-hover:scale-105 transition-transform"
+                        />
+                        <span className="mt-2.5 text-xs text-[#18181B] line-clamp-1 w-full px-1">
+                          {selectedToAccount.name}
+                        </span>
+                        <span className="mt-0.5 text-[11px] text-[#71717A] tabular-nums">
+                          {formatMoney(
+                            receiveAccBalance,
+                            selectedToAccount.currency,
+                            locale
+                          )}
+                        </span>
+                      </>
+                    ) : isToExternal ? (
+                      <>
+                        <div className="h-16 w-16 rounded-full bg-white ring-1 ring-[#18181B]/12 flex items-center justify-center text-xl shadow-2xs group-hover:scale-105 transition-transform">
+                          🏦
+                        </div>
+                        <span className="mt-2.5 text-xs text-[#18181B] line-clamp-1 w-full">
+                          {lang === 'th' ? 'บัญชีภายนอก' : 'External account'}
+                        </span>
+                      </>
+                    ) : (
+                      <div className="h-16 w-16 rounded-full bg-white group-hover:bg-[#EFEFEE] ring-1 ring-[#18181B]/12 flex items-center justify-center text-2xl text-[#A1A1AA] group-hover:text-[#18181B] shadow-2xs transition">
+                        +
                       </div>
-                    </div>
-
-                    <div className="flex items-center justify-center">
-                      <span className="h-7 w-7 rounded-full bg-[#F7F7F6] ring-1 ring-[#18181B]/8 text-xs text-[#71717A] flex items-center justify-center">
-                        ↓
-                      </span>
-                    </div>
-
-                    {/* บัญชีปลายทาง (To Account Icons) */}
-                    <div className="space-y-2.5">
-                      <span className="block text-xs text-[#71717A]">
-                        {lang === 'th' ? 'โอนเข้าบัญชี' : 'To Account'}
-                      </span>
-
-                      <div className="grid grid-cols-4 gap-x-2 gap-y-3">
-                        {profileAccounts.map((acc) => {
-                          const isSameAsSource = acc.id === accountId;
-                          const isSelected = toAccountId === acc.id;
-                          return (
-                            <button
-                              key={`to-${acc.id}`}
-                              type="button"
-                              disabled={isSameAsSource}
-                              onClick={() => {
-                                setToAccountId(acc.id);
-                                if (errorMsg) setErrorMsg('');
-                              }}
-                              className={`group flex flex-col items-center text-center focus:outline-none ${
-                                isSameAsSource
-                                  ? 'opacity-35 cursor-not-allowed'
-                                  : 'cursor-pointer'
-                              }`}
-                            >
-                              <div
-                                style={
-                                  !isImageIcon(acc.iconValue) && isSelected
-                                    ? { backgroundColor: '#18181B' }
-                                    : undefined
-                                }
-                                className={`h-13 w-13 rounded-2xl overflow-hidden flex items-center justify-center transition ${
-                                  isSelected
-                                    ? 'border-2 border-[#18181B] bg-[#18181B] text-white shadow-xs'
-                                    : 'border border-[#18181B]/10 bg-[#F7F7F6] group-hover:bg-[#EFEFEE]'
-                                }`}
-                              >
-                                {renderAccountKindIcon(acc, isSelected)}
-                              </div>
-                              <span
-                                className={`mt-1.5 w-full px-0.5 text-[11px] leading-tight line-clamp-2 ${
-                                  isSelected
-                                    ? 'text-[#18181B]'
-                                    : 'text-[#52525B]'
-                                }`}
-                              >
-                                {acc.name}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </>
-                )}
+                    )}
+                  </button>
+                </div>
               </div>
             ) : (
               /* ==================== EXPENSE / INCOME MODE: CATEGORY GRID ==================== */
@@ -959,42 +999,49 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
           {/* ==================== 3. FLOATING QUICK-ACTION BAR (เหนือเครื่องคิดเลข) ==================== */}
           <div className="shrink-0 bg-white px-3.5 sm:px-4 pt-2 pb-2.5 border-t border-[#18181B]/6">
-            <div className="flex items-center gap-2">
-              <div className="flex items-center gap-2 min-w-0 flex-1 overflow-x-auto no-scrollbar">
-                {/* Account Selector Pill(s) */}
-                {type === 'transfer' ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setAccountPickerTarget('from')}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] px-3 py-1.5 text-xs text-[#18181B] ring-1 ring-[#18181B]/10 transition cursor-pointer shrink-0 max-w-[140px]"
-                    >
-                      <span className="truncate">
-                        {selectedAccount
-                          ? selectedAccount.name
-                          : lang === 'th'
-                            ? 'ต้นทาง'
-                            : 'From'}
-                      </span>
-                    </button>
+            {type === 'transfer' ? (
+              /* แถบปุ่ม Tag + Fee ฝั่งซ้ายตามวิดีโอ */
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTagPickerOpen(true)}
+                  aria-label={lang === 'th' ? 'เลือกแท็ก' : 'Select Tags'}
+                  title={lang === 'th' ? 'แท็กพฤติกรรม' : 'Behavior Tags'}
+                  className={`h-9 px-3 rounded-full inline-flex items-center justify-center gap-1 transition cursor-pointer shrink-0 ${
+                    selectedTagIds.length > 0
+                      ? 'bg-[#18181B] text-white'
+                      : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10'
+                  }`}
+                >
+                  <TagOutlineGlyph />
+                  {selectedTagIds.length > 0 && (
+                    <span className="text-[11px] leading-none tabular-nums">
+                      {selectedTagIds.length}
+                    </span>
+                  )}
+                </button>
 
-                    <span className="text-xs text-[#A1A1AA] shrink-0">→</span>
-
-                    <button
-                      type="button"
-                      onClick={() => setAccountPickerTarget('to')}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] px-3 py-1.5 text-xs text-[#18181B] ring-1 ring-[#18181B]/10 transition cursor-pointer shrink-0 max-w-[140px]"
-                    >
-                      <span className="truncate">
-                        {selectedToAccount
-                          ? selectedToAccount.name
-                          : lang === 'th'
-                            ? 'ปลายทาง'
-                            : 'To'}
-                      </span>
-                    </button>
-                  </>
-                ) : (
+                <button
+                  type="button"
+                  onClick={() => setFeeModalOpen(true)}
+                  className={`h-9 rounded-full px-3.5 text-xs inline-flex items-center gap-1.5 transition cursor-pointer shrink-0 tabular-nums ${
+                    feeAmount > 0
+                      ? 'bg-[#18181B] text-white'
+                      : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10'
+                  }`}
+                >
+                  <span>{lang === 'th' ? 'ค่าธรรมเนียม' : 'Fee'}</span>
+                  {feeAmount > 0 && (
+                    <span className="text-[11px] opacity-90">
+                      · {formatMoney(feeAmount, currency, locale)}
+                    </span>
+                  )}
+                </button>
+              </div>
+            ) : (
+              /* แถบปุ่มเลือกบัญชี + FX + ไอคอน Tag ขวาสุด สำหรับ Expense / Income */
+              <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 min-w-0 flex-1 overflow-x-auto no-scrollbar">
                   <button
                     type="button"
                     onClick={() => setAccountPickerTarget('from')}
@@ -1012,41 +1059,42 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                       ▾
                     </span>
                   </button>
-                )}
 
-                {/* FX Conversion Pill */}
-                {isForeignCurrency && (
-                  <button
-                    type="button"
-                    onClick={() => setFxModalOpen(true)}
-                    title={
-                      lang === 'th'
-                        ? 'แตะเพื่อปรับเรทหรือแก้ยอดเงินที่ถูกตัดจริง'
-                        : 'Tap to adjust exchange rate or actual charged amount'
-                    }
-                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs tabular-nums transition cursor-pointer shrink-0 ${
-                      hasCustomFxOverride
-                        ? 'bg-[#18181B] text-white'
-                        : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/12'
-                    }`}
-                  >
-                    {numericAmount > 0 ? (
-                      <span>
-                        ≈ {formatMoney(convertedBaseAmount, baseCurrency, locale)}
-                      </span>
-                    ) : (
-                      <span>
-                        1 {currency} = {Number(effectiveRateToBase.toFixed(2))}{' '}
-                        {baseCurrency}
-                      </span>
-                    )}
-                    <span className="text-[10px] opacity-75">✎</span>
-                  </button>
-                )}
-              </div>
+                  {isForeignCurrency && (
+                    <button
+                      type="button"
+                      onClick={() => setFxModalOpen(true)}
+                      title={
+                        lang === 'th'
+                          ? 'แตะเพื่อปรับเรทหรือแก้ยอดเงินที่ถูกตัดจริง'
+                          : 'Tap to adjust exchange rate or actual charged amount'
+                      }
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs tabular-nums transition cursor-pointer shrink-0 ${
+                        hasCustomFxOverride
+                          ? 'bg-[#18181B] text-white'
+                          : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/12'
+                      }`}
+                    >
+                      {numericAmount > 0 ? (
+                        <span>
+                          ≈{' '}
+                          {formatMoney(
+                            convertedBaseAmount,
+                            baseCurrency,
+                            locale
+                          )}
+                        </span>
+                      ) : (
+                        <span>
+                          1 {currency} = {Number(effectiveRateToBase.toFixed(2))}{' '}
+                          {baseCurrency}
+                        </span>
+                      )}
+                      <span className="text-[10px] opacity-75">✎</span>
+                    </button>
+                  )}
+                </div>
 
-              {/* Behavior Tag Icon Button (ย้ายไปขวาสุด + เปลี่ยนจาก #Tag เป็นไอคอนแท็กแทน และซ่อนในโหมด Transfer) */}
-              {type !== 'transfer' && (
                 <button
                   type="button"
                   onClick={() => setTagPickerOpen(true)}
@@ -1058,27 +1106,15 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                       : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10'
                   }`}
                 >
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="h-4 w-4 shrink-0"
-                    aria-hidden="true"
-                  >
-                    <path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82Z" />
-                    <circle cx="7" cy="7" r="1.25" fill="currentColor" />
-                  </svg>
+                  <TagOutlineGlyph />
                   {selectedTagIds.length > 0 && (
                     <span className="text-[11px] leading-none tabular-nums">
                       {selectedTagIds.length}
                     </span>
                   )}
                 </button>
-              )}
-            </div>
+              </div>
+            )}
           </div>
 
           {/* ==================== 4. STICKY BOTTOM CALCULATOR ==================== */}
@@ -1104,7 +1140,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         </div>
       </div>
 
-      {/* Sub-Modal 1: Account Picker */}
+      {/* Sub-Modal 1: Account Picker (แสดงโลโก้แบงค์วงกลม + External account ในโหมด Transfer) */}
       <TransactionAccountPickerModal
         open={accountPickerTarget !== null}
         accounts={profileAccounts}
@@ -1119,11 +1155,17 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             : undefined
         }
         allowUnbound={type !== 'transfer'}
+        allowExternalAccount={type === 'transfer'}
+        showBankLogo={type === 'transfer'}
         title={
           type === 'transfer'
             ? accountPickerTarget === 'to'
-              ? t(lang, 'toAccountLabel')
-              : t(lang, 'fromAccountLabel')
+              ? lang === 'th'
+                ? 'เลือกบัญชีปลายทาง (Receive account)'
+                : 'Select Account'
+              : lang === 'th'
+                ? 'เลือกบัญชีต้นทาง (Payment account)'
+                : 'Select Account'
             : t(lang, 'accountLabel')
         }
         lang={lang}
@@ -1142,7 +1184,132 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         onClose={() => setAccountPickerTarget(null)}
       />
 
-      {/* Sub-Modal 2: Behavior Tag Picker */}
+      {/* Sub-Modal 2: Transfer Fee Modal (เหมือนในวิดีโอ 00:09 - 00:14 + ใช้ Mini Calculator) */}
+      {feeModalOpen && (
+        <div
+          onClick={() => setFeeModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Fee"
+          className="fixed inset-0 z-[175] flex items-center justify-center bg-black/40 backdrop-blur-xs p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-[28px] bg-white p-5 ring-1 ring-[#18181B]/10 shadow-2xl space-y-4"
+          >
+            <h3 className="text-base text-[#18181B]">
+              {lang === 'th' ? 'ค่าธรรมเนียม (Fee)' : 'Fee'}
+            </h3>
+
+            {/* Amount Field (แตะเพื่อเปิด Mini Calculator ของเว็บ) */}
+            <div className="flex items-center gap-3">
+              <span className="text-base text-[#18181B] font-medium shrink-0">
+                {currency === 'THB' ? '฿' : currency}
+              </span>
+              <button
+                type="button"
+                onClick={() => setFeeCalcOpen(true)}
+                className="flex-1 rounded-2xl bg-[#F7F7F6] hover:bg-[#EFEFEE] px-4 py-2.5 text-left text-sm ring-1 ring-[#18181B]/10 flex items-center justify-between gap-2 cursor-pointer transition tabular-nums"
+              >
+                <span
+                  className={
+                    feeAmount > 0 ? 'text-[#18181B]' : 'text-[#A1A1AA]'
+                  }
+                >
+                  {feeAmount > 0
+                    ? formatMoney(feeAmount, currency, locale)
+                    : lang === 'th'
+                      ? 'แตะเพื่อกรอกค่าธรรมเนียม...'
+                      : 'Please enter fee...'}
+                </span>
+                <span className="text-xs text-[#71717A]">⌨</span>
+              </button>
+            </div>
+
+            {/* Fee Payment Account Underline Selector (Payment account | Receive account) */}
+            <div className="space-y-2 pt-1">
+              <p className="text-xs text-[#71717A]">
+                {lang === 'th'
+                  ? 'บัญชีที่หักค่าธรรมเนียม'
+                  : 'Fee Payment Account'}
+              </p>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setFeePayer('payment')}
+                  className={`relative py-2 text-xs text-center transition cursor-pointer ${
+                    feePayer === 'payment'
+                      ? 'text-[#18181B]'
+                      : 'text-[#71717A] hover:text-[#18181B]'
+                  }`}
+                >
+                  <span>
+                    {lang === 'th' ? 'บัญชีต้นทาง' : 'Payment account'}
+                  </span>
+                  {feePayer === 'payment' && (
+                    <span className="absolute bottom-0 left-3 right-3 h-[2.5px] rounded-full bg-[#18181B]" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setFeePayer('receive')}
+                  className={`relative py-2 text-xs text-center transition cursor-pointer ${
+                    feePayer === 'receive'
+                      ? 'text-[#18181B]'
+                      : 'text-[#71717A] hover:text-[#18181B]'
+                  }`}
+                >
+                  <span>
+                    {lang === 'th' ? 'บัญชีปลายทาง' : 'Receive account'}
+                  </span>
+                  {feePayer === 'receive' && (
+                    <span className="absolute bottom-0 left-3 right-3 h-[2.5px] rounded-full bg-[#18181B]" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* Bottom ✕ and ✓ Actions */}
+            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#18181B]/8">
+              <button
+                type="button"
+                onClick={() => {
+                  setFeeAmount(0);
+                  setFeeModalOpen(false);
+                }}
+                aria-label="Clear fee"
+                className="rounded-2xl py-2.5 text-sm text-[#71717A] hover:bg-[#F7F7F6] hover:text-[#18181B] flex items-center justify-center cursor-pointer transition"
+              >
+                ✕
+              </button>
+              <button
+                type="button"
+                onClick={() => setFeeModalOpen(false)}
+                aria-label="Confirm fee"
+                className="rounded-2xl py-2.5 text-sm text-[#18181B] hover:bg-[#F7F7F6] flex items-center justify-center cursor-pointer transition font-medium"
+              >
+                ✓
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mini Calculator สำหรับกรอกค่าธรรมเนียมการโอน */}
+      <MiniCalculatorModal
+        open={feeCalcOpen}
+        title={lang === 'th' ? 'ค่าธรรมเนียมการโอน' : 'Transfer Fee'}
+        initialValue={feeAmount}
+        currency={currency}
+        allowZero={true}
+        lang={lang}
+        onConfirm={(val) => setFeeAmount(val)}
+        onClose={() => setFeeCalcOpen(false)}
+      />
+
+      {/* Sub-Modal 3: Behavior Tag Picker */}
       <TransactionTagPickerModal
         open={tagPickerOpen}
         tags={profileTags}
@@ -1154,7 +1321,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         onClose={() => setTagPickerOpen(false)}
       />
 
-      {/* Sub-Modal 3: Exchange Rate Settings */}
+      {/* Sub-Modal 4: Exchange Rate Settings */}
       <ExchangeRateSettingsModal
         open={fxModalOpen}
         amount={numericAmount}
@@ -1167,7 +1334,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         onClose={() => setFxModalOpen(false)}
       />
 
-      {/* Sub-Modal 4: Date & Time Picker */}
+      {/* Sub-Modal 5: Date & Time Picker */}
       {datePickerOpen && (
         <div
           onClick={() => setDatePickerOpen(false)}
@@ -1230,7 +1397,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         </div>
       )}
 
-      {/* Sub-Modal 5: Category Manager */}
+      {/* Sub-Modal 6: Category Manager */}
       <CategoryManagerModal
         open={categoryManagerOpen}
         initialSide={type === 'income' ? 'income' : 'expense'}

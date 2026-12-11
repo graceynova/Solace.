@@ -61,7 +61,8 @@ export interface FinanceAccount {
   balance: number; // ยอดคงเหลือปัจจุบัน (หรือยอดใช้ไปสำหรับ credit_card)
   creditLimit?: number;
   iconType: 'preset' | 'custom';
-  iconValue: string; // preset key or data URL / image URL
+  iconValue: string; // ลายบัตร (Card Artwork URL หรือ preset key)
+  bankLogoUrl?: string; // โลโก้ธนาคาร/กระเป๋าเงิน (ซ่อนบนหน้าบัตร แสดงเฉพาะหน้า Transfer)
   archived?: boolean;
 }
 

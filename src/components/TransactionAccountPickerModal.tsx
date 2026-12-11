@@ -1,7 +1,10 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { FinanceAccount, LanguageCode } from '../types/finance';
+import { BankLogoBadge } from '../utils/bankLogos';
 import { formatMoney } from '../utils/financeCalc';
+
+export const EXTERNAL_ACCOUNT_ID = '__external__';
 
 export interface TransactionAccountPickerModalProps {
   open: boolean;
@@ -9,27 +12,15 @@ export interface TransactionAccountPickerModalProps {
   selectedAccountId: string;
   disabledAccountId?: string;
   allowUnbound?: boolean;
+  allowExternalAccount?: boolean;
+  showBankLogo?: boolean;
   title?: string;
   lang: LanguageCode;
   onSelect: (accountId: string) => void;
   onClose: () => void;
 }
 
-function isImageUrl(val?: string): boolean {
-  if (!val || typeof val !== 'string') return false;
-  return (
-    val.startsWith('data:image/') ||
-    val.startsWith('http://') ||
-    val.startsWith('https://') ||
-    val.startsWith('/')
-  );
-}
-
 function getPresetAccountGlyph(acc: FinanceAccount): string {
-  const raw = (acc.iconValue || '').trim();
-  if (raw && raw !== 'bank' && raw !== 'cash' && raw !== 'card' && raw !== 'ewallet') {
-    return raw;
-  }
   if (acc.cardSubKind === 'debit_card' || acc.kind === 'credit_card') return '💳';
   if (acc.kind === 'cash') return '💵';
   if (acc.kind === 'ewallet') return '📱';
@@ -61,6 +52,8 @@ export const TransactionAccountPickerModal: React.FC<
   selectedAccountId,
   disabledAccountId,
   allowUnbound = true,
+  allowExternalAccount = false,
+  showBankLogo = false,
   title,
   lang,
   onSelect,
@@ -70,14 +63,20 @@ export const TransactionAccountPickerModal: React.FC<
 
   useEffect(() => {
     if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKey);
+    };
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!open || typeof document === 'undefined') return null;
 
   const modalTitle =
     title || (lang === 'th' ? 'เลือกบัญชี / บัตร' : 'Select Account');
@@ -93,9 +92,10 @@ export const TransactionAccountPickerModal: React.FC<
       <div
         onClick={(e) => e.stopPropagation()}
         style={{
-          animation: 'accPickerSlideUp 200ms cubic-bezier(0.22, 1, 0.36, 1) both',
+          animation:
+            'accPickerSlideUp 200ms cubic-bezier(0.22, 1, 0.36, 1) both',
         }}
-        className="w-full max-h-[82dvh] md:max-w-md rounded-t-[30px] md:rounded-[30px] bg-white ring-1 ring-[#18181B]/10 shadow-2xl flex flex-col overflow-hidden"
+        className="w-full max-h-[85dvh] md:max-w-md rounded-t-[30px] md:rounded-[30px] bg-white ring-1 ring-[#18181B]/10 shadow-2xl flex flex-col overflow-hidden"
       >
         {/* Header */}
         <div className="shrink-0 px-5 pt-4 pb-3 border-b border-[#18181B]/8 flex items-center justify-between gap-3">
@@ -121,7 +121,7 @@ export const TransactionAccountPickerModal: React.FC<
         </div>
 
         {/* Account List */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-2">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-2.5">
           {accounts.length === 0 ? (
             <div className="rounded-2xl bg-[#F7F7F6] py-8 px-4 text-center text-xs text-[#71717A]">
               {lang === 'th'
@@ -135,7 +135,6 @@ export const TransactionAccountPickerModal: React.FC<
                 disabledAccountId && disabledAccountId === acc.id
               );
               const kindLabel = getAccountKindLabel(acc, lang);
-              const showImg = isImageUrl(acc.iconValue);
 
               return (
                 <button
@@ -150,32 +149,27 @@ export const TransactionAccountPickerModal: React.FC<
                     isDisabled
                       ? 'bg-[#F7F7F6] opacity-45 cursor-not-allowed'
                       : isSelected
-                      ? 'bg-white border-2 border-[#18181B] shadow-2xs cursor-pointer'
-                      : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] border border-[#18181B]/8 cursor-pointer'
+                        ? 'bg-white border-2 border-[#18181B] shadow-2xs cursor-pointer'
+                        : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] border border-[#18181B]/8 cursor-pointer'
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      style={{
-                        backgroundColor:
-                          !showImg && acc.accentColor
+                    {showBankLogo ? (
+                      <BankLogoBadge account={acc} size="md" />
+                    ) : (
+                      <div
+                        style={{
+                          backgroundColor: acc.accentColor
                             ? `${acc.accentColor}1A`
                             : '#FFFFFF',
-                      }}
-                      className="h-10 w-10 rounded-xl border border-[#18181B]/10 overflow-hidden flex items-center justify-center shrink-0"
-                    >
-                      {showImg ? (
-                        <img
-                          src={acc.iconValue}
-                          alt={acc.name}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
+                        }}
+                        className="h-10 w-10 rounded-xl border border-[#18181B]/10 overflow-hidden flex items-center justify-center shrink-0"
+                      >
                         <span className="text-base leading-none">
                           {getPresetAccountGlyph(acc)}
                         </span>
-                      )}
-                    </div>
+                      </div>
+                    )}
 
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
@@ -195,6 +189,11 @@ export const TransactionAccountPickerModal: React.FC<
                   </div>
 
                   <div className="text-right shrink-0 tabular-nums">
+                    {showBankLogo && (
+                      <p className="text-[10px] text-[#71717A]">
+                        {lang === 'th' ? 'ยอดคงเหลือ' : 'Balance'}
+                      </p>
+                    )}
                     <p
                       className={`text-sm ${
                         acc.kind === 'credit_card'
@@ -216,28 +215,51 @@ export const TransactionAccountPickerModal: React.FC<
           )}
         </div>
 
-        {/* Footer: Unbound Account Option */}
-        {allowUnbound && (
-          <div className="shrink-0 p-4 pt-2 border-t border-[#18181B]/8 bg-white">
-            <button
-              type="button"
-              onClick={() => {
-                onSelect('');
-                onClose();
-              }}
-              className={`w-full rounded-2xl py-2.5 px-4 text-xs transition cursor-pointer flex items-center justify-center gap-2 ${
-                selectedAccountId === ''
-                  ? 'bg-[#18181B] text-white'
-                  : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#52525B] ring-1 ring-[#18181B]/10'
-              }`}
-            >
-              <span>
-                {lang === 'th'
-                  ? 'ไม่ผูกกับบัญชีส่วนตัว'
-                  : 'Do not link to personal account'}
-              </span>
-              {selectedAccountId === '' && <span>✓</span>}
-            </button>
+        {/* Footer: External account (Transfer) OR Unbound account (Expense/Income) */}
+        {(allowExternalAccount || allowUnbound) && (
+          <div className="shrink-0 px-4 pt-2.5 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-[#18181B]/8 bg-white space-y-2">
+            {allowExternalAccount && (
+              <button
+                type="button"
+                onClick={() => {
+                  onSelect(EXTERNAL_ACCOUNT_ID);
+                  onClose();
+                }}
+                className={`w-full rounded-2xl py-2.5 px-4 text-xs transition cursor-pointer flex items-center justify-center gap-2 ${
+                  selectedAccountId === EXTERNAL_ACCOUNT_ID
+                    ? 'bg-[#18181B] text-white'
+                    : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10'
+                }`}
+              >
+                <span>🏦</span>
+                <span>
+                  {lang === 'th' ? 'บัญชีภายนอก' : 'External account'}
+                </span>
+                {selectedAccountId === EXTERNAL_ACCOUNT_ID && <span>✓</span>}
+              </button>
+            )}
+
+            {allowUnbound && (
+              <button
+                type="button"
+                onClick={() => {
+                  onSelect('');
+                  onClose();
+                }}
+                className={`w-full rounded-2xl py-2.5 px-4 text-xs transition cursor-pointer flex items-center justify-center gap-2 ${
+                  selectedAccountId === ''
+                    ? 'bg-[#18181B] text-white'
+                    : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#52525B] ring-1 ring-[#18181B]/10'
+                }`}
+              >
+                <span>
+                  {lang === 'th'
+                    ? 'ไม่ผูกกับบัญชีส่วนตัว'
+                    : 'Do not link to personal account'}
+                </span>
+                {selectedAccountId === '' && <span>✓</span>}
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -258,3 +280,5 @@ export const TransactionAccountPickerModal: React.FC<
     document.body
   );
 };
+
+export default TransactionAccountPickerModal;

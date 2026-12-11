@@ -117,8 +117,8 @@ export const TransactionTagPickerModal: React.FC<
                     ? `เลือกแล้ว ${selectedTagIds.length} แท็ก`
                     : `${selectedTagIds.length} selected`
                   : lang === 'th'
-                  ? 'เลือกได้มากกว่า 1 แท็ก'
-                  : 'Select one or more tags'}
+                    ? 'เลือกได้มากกว่า 1 แท็ก'
+                    : 'Select one or more tags'}
               </p>
             </div>
 
@@ -156,7 +156,9 @@ export const TransactionTagPickerModal: React.FC<
                   className="inline-flex items-center gap-1 rounded-full bg-[#18181B] text-white px-3.5 py-1.5 text-xs cursor-pointer hover:opacity-90 transition"
                 >
                   <span>+</span>
-                  <span>{lang === 'th' ? 'เพิ่มแท็กแรก' : 'Add first tag'}</span>
+                  <span>
+                    {lang === 'th' ? 'เพิ่มแท็กแรก' : 'Add first tag'}
+                  </span>
                 </button>
               </div>
             ) : (
@@ -304,3 +306,5 @@ export const TransactionTagPickerModal: React.FC<
     document.body
   );
 };
+
+export default TransactionTagPickerModal;
