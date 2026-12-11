@@ -325,7 +325,6 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
     Math.floor(now.getMonth() / 3) + 1
   );
 
-  // โหมดและ Console ปรับแต่ง 3D Pie / Donut Chart
   const [donutMode, setDonutMode] = useState<boolean>(true);
   const [explodeAll, setExplodeAll] = useState<boolean>(false);
   const [pauseRotation, setPauseRotation] = useState<boolean>(false);
@@ -339,7 +338,6 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
     [activeProfile.id]
   );
 
-  // พารามิเตอร์ Material & Geometry
   const [roughness, setRoughness] = useState<number>(
     initialDefaultCfg.roughness
   );
@@ -380,6 +378,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
   const hoveredIdRef = useRef<string | null>(null);
   const explodeAllRef = useRef<boolean>(explodeAll);
   const pauseRotationRef = useRef<boolean>(pauseRotation);
+  const fullViewOpenRef = useRef<boolean>(fullViewOpen);
 
   useEffect(() => {
     hoveredIdRef.current = hoveredSliceId;
@@ -392,6 +391,10 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
   useEffect(() => {
     pauseRotationRef.current = pauseRotation;
   }, [pauseRotation]);
+
+  useEffect(() => {
+    fullViewOpenRef.current = fullViewOpen;
+  }, [fullViewOpen]);
 
   const availableYears = useMemo(() => {
     const years = new Set<number>([now.getFullYear(), selectedYear]);
@@ -410,10 +413,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
   }, [state.accounts, selectedAccountId]);
 
   const { slices, totalAmount } = useMemo(() => {
-    const catMap = new Map<
-      string,
-      { label: string; color?: string }
-    >();
+    const catMap = new Map<string, { label: string; color?: string }>();
     for (const c of state.categories) {
       catMap.set(c.id, {
         label: (lang === 'en' && c.nameEn ? c.nameEn : c.name) || c.id,
@@ -536,7 +536,6 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
-    // คืนระบบเงา 3D (Shadow Map)
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -655,26 +654,71 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
 
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2(-99, -99);
-    let isDragging = false;
+    let isDraggingPie = false;
+    let activePointerId: number | null = null;
     let pointerDownMoved = false;
     let prevX = 0;
     let prevY = 0;
+    let inlinePinchStartDist = 0;
+    let inlinePinchStartZoom = 6.3;
+
+    const updateNdcFromClient = (clientX: number, clientY: number) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+        pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      }
+    };
 
     const handlePointerDown = (e: PointerEvent) => {
-      isDragging = true;
+      if (!e.isPrimary) {
+        isDraggingPie = false;
+        activePointerId = null;
+        return;
+      }
+
+      updateNdcFromClient(e.clientX, e.clientY);
+      raycaster.setFromCamera(pointerNdc, camera);
+      const hits = raycaster.intersectObjects(createdMeshes, false);
+      const hitPie = hits.length > 0;
+
+      if (fullViewOpenRef.current) {
+        // ใน Full View: จิ้มโดนตัวพาย = หมุนตัวพาย 3D (หยุดไม่ให้ฉาก Pan), จิ้มพื้นที่ว่าง = เลื่อนหน้าจอ (Pan)
+        if (!hitPie) {
+          isDraggingPie = false;
+          activePointerId = null;
+          return;
+        }
+        e.stopPropagation();
+        isDraggingPie = true;
+        activePointerId = e.pointerId;
+        pointerDownMoved = false;
+        prevX = e.clientX;
+        prevY = e.clientY;
+        return;
+      }
+
+      // ในโหมดปกติ: บนมือถือหมุนเฉพาะตอนแตะโดนตัวพายเพื่อให้เลื่อนหน้าเว็บแนวตั้งได้สะดวก
+      if (e.pointerType === 'touch' && !hitPie) {
+        isDraggingPie = false;
+        activePointerId = null;
+        return;
+      }
+
+      isDraggingPie = true;
+      activePointerId = e.pointerId;
       pointerDownMoved = false;
       prevX = e.clientX;
       prevY = e.clientY;
     };
 
     const handlePointerMove = (e: PointerEvent) => {
-      const rect = renderer.domElement.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-        pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-      }
+      updateNdcFromClient(e.clientX, e.clientY);
 
-      if (isDragging) {
+      if (isDraggingPie && activePointerId === e.pointerId) {
+        if (fullViewOpenRef.current) {
+          e.stopPropagation();
+        }
         const dx = e.clientX - prevX;
         const dy = e.clientY - prevY;
         if (Math.hypot(dx, dy) > 4) {
@@ -690,8 +734,9 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
       }
     };
 
-    const handlePointerUp = () => {
-      if (!pointerDownMoved) {
+    const handlePointerUp = (e: PointerEvent) => {
+      if (isDraggingPie && activePointerId === e.pointerId && !pointerDownMoved) {
+        updateNdcFromClient(e.clientX, e.clientY);
         raycaster.setFromCamera(pointerNdc, camera);
         const hits = raycaster.intersectObjects(createdMeshes, false);
         if (hits.length > 0) {
@@ -699,28 +744,80 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
           setHoveredSliceId((prev) => (prev === hitId ? null : hitId));
         }
       }
-      isDragging = false;
+      if (activePointerId === e.pointerId) {
+        isDraggingPie = false;
+        activePointerId = null;
+      }
     };
 
     const handlePointerLeave = () => {
-      isDragging = false;
+      isDraggingPie = false;
+      activePointerId = null;
       pointerNdc.set(-99, -99);
     };
 
+    // รองรับ 2 นิ้ว Pinch Zoom ในโหมดปกติ และยกเลิกการหมุนเมื่อลงนิ้วที่ 2 ใน Full View เพื่อให้ Modal ซูม 2 นิ้วได้ทันที
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length >= 2) {
+        isDraggingPie = false;
+        activePointerId = null;
+        if (!fullViewOpenRef.current) {
+          e.preventDefault();
+          const [t1, t2] = [e.touches[0], e.touches[1]];
+          inlinePinchStartDist = Math.max(
+            10,
+            Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY)
+          );
+          inlinePinchStartZoom = orbitStateRef.current.targetZoom;
+        }
+      }
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && !fullViewOpenRef.current && inlinePinchStartDist > 0) {
+        e.preventDefault();
+        const [t1, t2] = [e.touches[0], e.touches[1]];
+        const dist = Math.hypot(
+          t2.clientX - t1.clientX,
+          t2.clientY - t1.clientY
+        );
+        const scaleRatio = inlinePinchStartDist / Math.max(10, dist);
+        orbitStateRef.current.targetZoom = Math.max(
+          3.8,
+          Math.min(10.5, inlinePinchStartZoom * scaleRatio)
+        );
+      }
+    };
+
+    const handleTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) {
+        inlinePinchStartDist = 0;
+      }
+    };
+
+    // ในโหมดปกติรองรับ Trackpad 2 นิ้วซูม (ctrlKey) และ Wheel; ใน Full View ปล่อยให้ Modal จัดการซูม 2 นิ้วร่วมกันทั้ง 2D/3D
     const handleWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      orbitStateRef.current.targetZoom = Math.max(
-        4.1,
-        Math.min(10.5, orbitStateRef.current.targetZoom + e.deltaY * 0.004)
-      );
+      if (fullViewOpenRef.current) return;
+      if (e.ctrlKey) {
+        e.preventDefault();
+        orbitStateRef.current.targetZoom = Math.max(
+          3.8,
+          Math.min(10.5, orbitStateRef.current.targetZoom + e.deltaY * 0.03)
+        );
+      }
     };
 
     const domEl = renderer.domElement;
     domEl.style.cursor = 'grab';
+    domEl.style.touchAction = fullViewOpenRef.current ? 'none' : 'pan-y';
     domEl.addEventListener('pointerdown', handlePointerDown);
     domEl.addEventListener('pointermove', handlePointerMove);
     domEl.addEventListener('pointerup', handlePointerUp);
+    domEl.addEventListener('pointercancel', handlePointerUp);
     domEl.addEventListener('pointerleave', handlePointerLeave);
+    domEl.addEventListener('touchstart', handleTouchStart, { passive: false });
+    domEl.addEventListener('touchmove', handleTouchMove, { passive: false });
+    domEl.addEventListener('touchend', handleTouchEnd);
     domEl.addEventListener('wheel', handleWheel, { passive: false });
 
     const handleResize = () => {
@@ -738,7 +835,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
       frameId = window.requestAnimationFrame(animate);
 
       const orbit = orbitStateRef.current;
-      if (!isDragging && !pauseRotationRef.current) {
+      if (!isDraggingPie && !pauseRotationRef.current) {
         orbit.targetRotY += 0.0032;
       }
 
@@ -750,7 +847,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
       pivotGroup.rotation.z = orbit.rotY;
       camera.position.z = orbit.zoom;
 
-      if (!isDragging && pointerNdc.x > -2) {
+      if (!isDraggingPie && pointerNdc.x > -2) {
         raycaster.setFromCamera(pointerNdc, camera);
         const hits = raycaster.intersectObjects(createdMeshes, false);
         const hitId =
@@ -806,7 +903,11 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
       domEl.removeEventListener('pointerdown', handlePointerDown);
       domEl.removeEventListener('pointermove', handlePointerMove);
       domEl.removeEventListener('pointerup', handlePointerUp);
+      domEl.removeEventListener('pointercancel', handlePointerUp);
       domEl.removeEventListener('pointerleave', handlePointerLeave);
+      domEl.removeEventListener('touchstart', handleTouchStart);
+      domEl.removeEventListener('touchmove', handleTouchMove);
+      domEl.removeEventListener('touchend', handleTouchEnd);
       domEl.removeEventListener('wheel', handleWheel);
       createdGeometries.forEach((g) => g.dispose());
       createdMaterials.forEach((m) => m.dispose());
@@ -843,7 +944,6 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
 
   const monthNames = lang === 'th' ? MONTH_LABELS_TH : MONTH_LABELS_EN;
 
-  // Reset View คืนค่าตามค่าที่ผู้ใช้กด Save to Default ไว้
   const handleResetViewToSavedDefault = () => {
     const saved = loadSavedPie3DDefault(activeProfile.id);
     setRoughness(saved.roughness);
@@ -856,7 +956,6 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
     setResetViewSignal((n) => n + 1);
   };
 
-  // บันทึกการตั้งค่าปัจจุบันเป็น Default
   const handleSaveToDefault = () => {
     persistPie3DDefault(activeProfile.id, {
       roughness,
@@ -871,7 +970,6 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
     window.setTimeout(() => setSavedNotice(false), 1800);
   };
 
-  // คืนค่าโรงงาน
   const handleFactoryReset = () => {
     persistPie3DDefault(activeProfile.id, FACTORY_3D_DEFAULTS);
     setRoughness(FACTORY_3D_DEFAULTS.roughness);
@@ -884,9 +982,13 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
     setResetViewSignal((n) => n + 1);
   };
 
-  const render3DCanvasStage = (heightClass: string) => (
+  const render3DCanvasStage = (heightClass: string, inFullView: boolean) => (
     <div
-      className={`relative rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/6 ${heightClass} overflow-hidden flex flex-col justify-between`}
+      className={`relative ${
+        inFullView
+          ? 'bg-transparent sm:rounded-2xl sm:bg-[#F7F7F6] sm:ring-1 sm:ring-[#18181B]/6'
+          : 'rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/6'
+      } ${heightClass} overflow-hidden flex flex-col justify-between`}
     >
       {slices.length > 0 ? (
         <>
@@ -913,14 +1015,23 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
               </div>
             ) : (
               <div className="rounded-2xl bg-white/85 backdrop-blur-xs ring-1 ring-[#18181B]/8 px-3 py-1.5 text-[11px] text-[#71717A]">
-                {lang === 'th'
-                  ? 'แตะหรือชี้ชิ้นกราฟเพื่อดูรายละเอียด'
-                  : 'Tap or hover a slice to inspect'}
+                {inFullView
+                  ? lang === 'th'
+                    ? '1 นิ้วแตะตัวพายเพื่อหมุน · แตะที่ว่างเพื่อเลื่อน · 2 นิ้วเพื่อซูม'
+                    : '1 finger on pie to rotate · Empty space to pan · 2 fingers to zoom'
+                  : lang === 'th'
+                    ? 'แตะชิ้นกราฟเพื่อดูรายละเอียด หรือเปิด Full View'
+                    : 'Tap a slice to inspect or open Full View'}
               </div>
             )}
           </div>
 
-          <div className="sm:absolute sm:bottom-3 sm:right-3 z-10 m-3 sm:m-0 rounded-2xl bg-white/92 backdrop-blur-xs ring-1 ring-[#18181B]/10 p-3 max-w-full sm:w-56 max-h-44 overflow-y-auto space-y-1">
+          {/* ใน Full View ซ่อนกล่อง Breakdown ลอยซ้อนบนมือถือ (มีแถบด้านล่างให้แล้ว) */}
+          <div
+            className={`${
+              inFullView ? 'hidden sm:block' : 'block'
+            } sm:absolute sm:bottom-3 sm:right-3 z-10 m-3 sm:m-0 rounded-2xl bg-white/92 backdrop-blur-xs ring-1 ring-[#18181B]/10 p-3 max-w-full sm:w-56 max-h-44 overflow-y-auto space-y-1`}
+          >
             <div className="text-[10px] uppercase tracking-wider text-[#71717A]">
               {lang === 'th' ? 'สัดส่วนหมวดหมู่' : 'Breakdown'}
             </div>
@@ -976,8 +1087,9 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
   );
 
   return (
-    <section className="rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 space-y-5">
-      <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
+    <section className="rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 space-y-4">
+      {/* Header + Slide Horizontally Action Controls on Mobile */}
+      <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3.5">
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-lg sm:text-xl tracking-tight text-[#18181B]">
@@ -996,16 +1108,17 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
           </div>
           <p className="text-xs text-[#71717A] mt-0.5">
             {lang === 'th'
-              ? 'ลากเพื่อหมุน 360° · แตะชิ้นกราฟเพื่อดูรายละเอียด · เปิด Full View ซูมดูได้เต็มจอ'
-              : 'Drag to rotate · Tap slice to inspect · Open Full View to zoom & pan'}
+              ? 'เปิด Full View เพื่อหมุน 3D, เลื่อนฉาก และซูม 2 นิ้วได้อย่างอิสระ'
+              : 'Open Full View to rotate pie, pan view & pinch-zoom with 2 fingers'}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        {/* แถวปุ่มควบคุมแบบ Slide แนวนอนบนมือถือ เรียงเป็นระเบียบไม่กินพื้นที่แนวตั้ง */}
+        <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 overflow-x-auto pb-1.5 sm:pb-0 -mx-1 px-1 no-scrollbar">
           <button
             type="button"
             onClick={() => setFullViewOpen(true)}
-            className="rounded-full gf-tactile-light px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap"
+            className="rounded-full gf-tactile-light px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap shrink-0"
           >
             ⛶ Full View
           </button>
@@ -1013,7 +1126,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
           <button
             type="button"
             onClick={handleResetViewToSavedDefault}
-            className="rounded-full gf-tactile-light px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap"
+            className="rounded-full gf-tactile-light px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap shrink-0"
           >
             {lang === 'th' ? 'รีเซ็ตมุมมอง' : 'Reset View'}
           </button>
@@ -1021,7 +1134,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
           <button
             type="button"
             onClick={() => setPauseRotation((p) => !p)}
-            className={`rounded-full px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap ${
+            className={`rounded-full px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap shrink-0 ${
               pauseRotation ? 'gf-tactile-dark' : 'gf-tactile-light'
             }`}
           >
@@ -1037,7 +1150,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
           <button
             type="button"
             onClick={() => setExplodeAll((e) => !e)}
-            className={`rounded-full px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap ${
+            className={`rounded-full px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap shrink-0 ${
               explodeAll ? 'gf-tactile-dark' : 'gf-tactile-light'
             }`}
           >
@@ -1047,7 +1160,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
           <button
             type="button"
             onClick={() => setDonutMode((d) => !d)}
-            className={`rounded-full px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap ${
+            className={`rounded-full px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap shrink-0 ${
               donutMode ? 'gf-tactile-dark' : 'gf-tactile-light'
             }`}
           >
@@ -1057,7 +1170,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
           <button
             type="button"
             onClick={() => setShowConsole((s) => !s)}
-            className={`rounded-full px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap ${
+            className={`rounded-full px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap shrink-0 ${
               showConsole ? 'gf-tactile-dark' : 'gf-tactile-light'
             }`}
           >
@@ -1066,156 +1179,161 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2.5 pt-1 border-t border-[#18181B]/6">
-        <div className="inline-flex rounded-xl bg-[#F7F7F6] p-1 ring-1 ring-[#18181B]/8">
-          <button
-            type="button"
-            onClick={() => setScopeMode('selected')}
-            className={`rounded-lg px-2.5 py-1 text-xs transition cursor-pointer ${
-              scopeMode === 'selected'
-                ? 'bg-white text-[#18181B] shadow-xs'
-                : 'text-[#71717A] hover:text-[#18181B]'
-            }`}
-          >
-            {lang === 'th' ? 'บัญชี/บัตรนี้' : 'This Card'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setScopeMode('all')}
-            className={`rounded-lg px-2.5 py-1 text-xs transition cursor-pointer ${
-              scopeMode === 'all'
-                ? 'bg-white text-[#18181B] shadow-xs'
-                : 'text-[#71717A] hover:text-[#18181B]'
-            }`}
-          >
-            {lang === 'th' ? 'ทุกบัญชี' : 'All Accounts'}
-          </button>
+      {/* Filter Strip: แถวบน Slide แนวนอนสำหรับปุ่ม Segment + แถวล่าง Dropdown เดือน/ปี และยอดรวม */}
+      <div className="space-y-2.5 pt-2 border-t border-[#18181B]/6">
+        <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 overflow-x-auto pb-1 sm:pb-0 -mx-1 px-1 no-scrollbar">
+          <div className="inline-flex rounded-xl bg-[#F7F7F6] p-1 ring-1 ring-[#18181B]/8 shrink-0">
+            <button
+              type="button"
+              onClick={() => setScopeMode('selected')}
+              className={`rounded-lg px-2.5 py-1 text-xs transition cursor-pointer whitespace-nowrap ${
+                scopeMode === 'selected'
+                  ? 'bg-white text-[#18181B] shadow-xs'
+                  : 'text-[#71717A] hover:text-[#18181B]'
+              }`}
+            >
+              {lang === 'th' ? 'บัญชี/บัตรนี้' : 'This Card'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setScopeMode('all')}
+              className={`rounded-lg px-2.5 py-1 text-xs transition cursor-pointer whitespace-nowrap ${
+                scopeMode === 'all'
+                  ? 'bg-white text-[#18181B] shadow-xs'
+                  : 'text-[#71717A] hover:text-[#18181B]'
+              }`}
+            >
+              {lang === 'th' ? 'ทุกบัญชี' : 'All Accounts'}
+            </button>
+          </div>
+
+          <div className="inline-flex rounded-xl bg-[#F7F7F6] p-1 ring-1 ring-[#18181B]/8 shrink-0">
+            <button
+              type="button"
+              onClick={() => setFlowType('expense')}
+              className={`rounded-lg px-2.5 py-1 text-xs transition cursor-pointer whitespace-nowrap ${
+                flowType === 'expense'
+                  ? 'bg-white text-[#18181B] shadow-xs'
+                  : 'text-[#71717A] hover:text-[#18181B]'
+              }`}
+            >
+              {lang === 'th' ? 'รายจ่าย' : 'Expenses'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setFlowType('income')}
+              className={`rounded-lg px-2.5 py-1 text-xs transition cursor-pointer whitespace-nowrap ${
+                flowType === 'income'
+                  ? 'bg-white text-[#18181B] shadow-xs'
+                  : 'text-[#71717A] hover:text-[#18181B]'
+              }`}
+            >
+              {lang === 'th' ? 'รายรับ' : 'Revenue'}
+            </button>
+          </div>
+
+          <div className="inline-flex rounded-xl bg-[#F7F7F6] p-1 ring-1 ring-[#18181B]/8 shrink-0">
+            <button
+              type="button"
+              onClick={() => setPeriodMode('month')}
+              className={`rounded-lg px-2.5 py-1 text-xs transition cursor-pointer whitespace-nowrap ${
+                periodMode === 'month'
+                  ? 'bg-white text-[#18181B] shadow-xs'
+                  : 'text-[#71717A] hover:text-[#18181B]'
+              }`}
+            >
+              {lang === 'th' ? 'รายเดือน' : 'Month'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPeriodMode('quarter')}
+              className={`rounded-lg px-2.5 py-1 text-xs transition cursor-pointer whitespace-nowrap ${
+                periodMode === 'quarter'
+                  ? 'bg-white text-[#18181B] shadow-xs'
+                  : 'text-[#71717A] hover:text-[#18181B]'
+              }`}
+            >
+              {lang === 'th' ? 'รายไตรมาส' : 'Quarter'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPeriodMode('year')}
+              className={`rounded-lg px-2.5 py-1 text-xs transition cursor-pointer whitespace-nowrap ${
+                periodMode === 'year'
+                  ? 'bg-white text-[#18181B] shadow-xs'
+                  : 'text-[#71717A] hover:text-[#18181B]'
+              }`}
+            >
+              {lang === 'th' ? 'ทั้งปี' : 'Full Year'}
+            </button>
+          </div>
         </div>
 
-        <div className="inline-flex rounded-xl bg-[#F7F7F6] p-1 ring-1 ring-[#18181B]/8">
-          <button
-            type="button"
-            onClick={() => setFlowType('expense')}
-            className={`rounded-lg px-2.5 py-1 text-xs transition cursor-pointer ${
-              flowType === 'expense'
-                ? 'bg-white text-[#18181B] shadow-xs'
-                : 'text-[#71717A] hover:text-[#18181B]'
-            }`}
-          >
-            {lang === 'th' ? 'รายจ่าย' : 'Expenses'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setFlowType('income')}
-            className={`rounded-lg px-2.5 py-1 text-xs transition cursor-pointer ${
-              flowType === 'income'
-                ? 'bg-white text-[#18181B] shadow-xs'
-                : 'text-[#71717A] hover:text-[#18181B]'
-            }`}
-          >
-            {lang === 'th' ? 'รายรับ' : 'Revenue'}
-          </button>
-        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {periodMode === 'month' && (
+            <div className="w-36">
+              <DropdownSelect
+                value={String(selectedMonth)}
+                onChange={(val) => setSelectedMonth(Number(val))}
+                ariaLabel={lang === 'th' ? 'เลือกเดือน' : 'Select month'}
+                options={monthNames.map((mName, idx) => ({
+                  value: String(idx + 1),
+                  label: mName,
+                }))}
+              />
+            </div>
+          )}
 
-        <div className="inline-flex rounded-xl bg-[#F7F7F6] p-1 ring-1 ring-[#18181B]/8">
-          <button
-            type="button"
-            onClick={() => setPeriodMode('month')}
-            className={`rounded-lg px-2.5 py-1 text-xs transition cursor-pointer ${
-              periodMode === 'month'
-                ? 'bg-white text-[#18181B] shadow-xs'
-                : 'text-[#71717A] hover:text-[#18181B]'
-            }`}
-          >
-            {lang === 'th' ? 'รายเดือน' : 'Month'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setPeriodMode('quarter')}
-            className={`rounded-lg px-2.5 py-1 text-xs transition cursor-pointer ${
-              periodMode === 'quarter'
-                ? 'bg-white text-[#18181B] shadow-xs'
-                : 'text-[#71717A] hover:text-[#18181B]'
-            }`}
-          >
-            {lang === 'th' ? 'รายไตรมาส' : 'Quarter'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setPeriodMode('year')}
-            className={`rounded-lg px-2.5 py-1 text-xs transition cursor-pointer ${
-              periodMode === 'year'
-                ? 'bg-white text-[#18181B] shadow-xs'
-                : 'text-[#71717A] hover:text-[#18181B]'
-            }`}
-          >
-            {lang === 'th' ? 'ทั้งปี' : 'Full Year'}
-          </button>
-        </div>
+          {periodMode === 'quarter' && (
+            <div className="w-40">
+              <DropdownSelect
+                value={String(selectedQuarter)}
+                onChange={(val) => setSelectedQuarter(Number(val))}
+                ariaLabel={lang === 'th' ? 'เลือกไตรมาส' : 'Select quarter'}
+                options={[
+                  {
+                    value: '1',
+                    label:
+                      lang === 'th' ? 'Q1 (ม.ค. - มี.ค.)' : 'Q1 (Jan - Mar)',
+                  },
+                  {
+                    value: '2',
+                    label:
+                      lang === 'th' ? 'Q2 (เม.ย. - มิ.ย.)' : 'Q2 (Apr - Jun)',
+                  },
+                  {
+                    value: '3',
+                    label:
+                      lang === 'th' ? 'Q3 (ก.ค. - ก.ย.)' : 'Q3 (Jul - Sep)',
+                  },
+                  {
+                    value: '4',
+                    label:
+                      lang === 'th' ? 'Q4 (ต.ค. - ธ.ค.)' : 'Q4 (Oct - Dec)',
+                  },
+                ]}
+              />
+            </div>
+          )}
 
-        {periodMode === 'month' && (
-          <div className="w-36">
+          <div className="w-28">
             <DropdownSelect
-              value={String(selectedMonth)}
-              onChange={(val) => setSelectedMonth(Number(val))}
-              ariaLabel={lang === 'th' ? 'เลือกเดือน' : 'Select month'}
-              options={monthNames.map((mName, idx) => ({
-                value: String(idx + 1),
-                label: mName,
+              value={String(selectedYear)}
+              onChange={(val) => setSelectedYear(Number(val))}
+              ariaLabel={lang === 'th' ? 'เลือกปี' : 'Select year'}
+              options={availableYears.map((yr) => ({
+                value: String(yr),
+                label: String(yr),
               }))}
             />
           </div>
-        )}
 
-        {periodMode === 'quarter' && (
-          <div className="w-40">
-            <DropdownSelect
-              value={String(selectedQuarter)}
-              onChange={(val) => setSelectedQuarter(Number(val))}
-              ariaLabel={lang === 'th' ? 'เลือกไตรมาส' : 'Select quarter'}
-              options={[
-                {
-                  value: '1',
-                  label:
-                    lang === 'th' ? 'Q1 (ม.ค. - มี.ค.)' : 'Q1 (Jan - Mar)',
-                },
-                {
-                  value: '2',
-                  label:
-                    lang === 'th' ? 'Q2 (เม.ย. - มิ.ย.)' : 'Q2 (Apr - Jun)',
-                },
-                {
-                  value: '3',
-                  label:
-                    lang === 'th' ? 'Q3 (ก.ค. - ก.ย.)' : 'Q3 (Jul - Sep)',
-                },
-                {
-                  value: '4',
-                  label:
-                    lang === 'th' ? 'Q4 (ต.ค. - ธ.ค.)' : 'Q4 (Oct - Dec)',
-                },
-              ]}
-            />
+          <div className="ml-auto text-xs text-[#71717A] tabular-nums whitespace-nowrap">
+            {lang === 'th' ? 'ยอดรวมช่วงนี้:' : 'Period Total:'}{' '}
+            <span className="text-[#18181B]">
+              {formatMoney(totalAmount, baseCurrency, locale)}
+            </span>
           </div>
-        )}
-
-        <div className="w-28">
-          <DropdownSelect
-            value={String(selectedYear)}
-            onChange={(val) => setSelectedYear(Number(val))}
-            ariaLabel={lang === 'th' ? 'เลือกปี' : 'Select year'}
-            options={availableYears.map((yr) => ({
-              value: String(yr),
-              label: String(yr),
-            }))}
-          />
-        </div>
-
-        <div className="ml-auto text-xs text-[#71717A] tabular-nums">
-          {lang === 'th' ? 'ยอดรวมช่วงนี้:' : 'Period Total:'}{' '}
-          <span className="text-[#18181B]">
-            {formatMoney(totalAmount, baseCurrency, locale)}
-          </span>
         </div>
       </div>
 
@@ -1225,7 +1343,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
             showConsole ? 'lg:col-span-8 min-w-0' : 'lg:col-span-12 min-w-0'
           }
         >
-          {!fullViewOpen && render3DCanvasStage('h-[360px] sm:h-[420px]')}
+          {!fullViewOpen && render3DCanvasStage('h-[360px] sm:h-[420px]', false)}
         </div>
 
         {showConsole && (
@@ -1410,7 +1528,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
         )}
       </div>
 
-      {/* Full View Modal for Mobile & iPad */}
+      {/* Full View Modal (ไร้กรอบ Card ซ้อนบนมือถือ + แตะพายเพื่อหมุน / แตะที่ว่างเพื่อเลื่อน / 2 นิ้วซูม) */}
       <ChartFullViewModal
         open={fullViewOpen}
         title={
@@ -1425,7 +1543,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
         onSelectInspectId={(id) => setHoveredSliceId(id)}
         onClose={() => setFullViewOpen(false)}
       >
-        {render3DCanvasStage('h-[56dvh] sm:h-[60dvh]')}
+        {render3DCanvasStage('h-[60dvh] sm:h-[62dvh]', true)}
       </ChartFullViewModal>
     </section>
   );

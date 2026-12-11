@@ -137,13 +137,16 @@ export const SmartHelperSection: React.FC = () => {
     selectedYearMonth.slice(0, 4) || todayStr.slice(0, 4)
   );
 
-  // Active Card Index + Flip between Numeric Forecast & Smart Narrative
   const [activeIndex, setActiveIndex] = useState<number>(0);
   const [showNarrative, setShowNarrative] = useState<boolean>(false);
 
-  // 3D Hover Tilt & Touch Swipe refs
   const cardRef = useRef<HTMLDivElement | null>(null);
-  const [tilt, setTilt] = useState<{ rx: number; ry: number; gx: number; gy: number }>({
+  const [tilt, setTilt] = useState<{
+    rx: number;
+    ry: number;
+    gx: number;
+    gy: number;
+  }>({
     rx: 0,
     ry: 0,
     gx: 50,
@@ -168,7 +171,6 @@ export const SmartHelperSection: React.FC = () => {
     return Array.from(set).sort((a, b) => b.localeCompare(a));
   }, [todayStr, selectedYear, state.transactions, activeProfile.id]);
 
-  // คำนวณสัดส่วนเวลาที่ผ่านไปในรอบปัจจุบัน เพื่อพยากรณ์ยอดสิ้นรอบ
   const elapsedProgressRatio = useMemo(() => {
     if (period === 'monthly') {
       const currentYM = todayStr.slice(0, 7);
@@ -196,7 +198,6 @@ export const SmartHelperSection: React.FC = () => {
     return d.toLocaleDateString(locale, { month: 'long', year: 'numeric' });
   }, [period, selectedYear, selectedYearMonth, lang, locale]);
 
-  // สร้างการ์ดวิเคราะห์พฤติกรรมทั้งหมด (ภาพรวม + รายหมวดหมู่)
   const insightCards = useMemo<SmartInsightCardData[]>(() => {
     const profileTxs = (state.transactions || []).filter(
       (tx) => tx.profileId === activeProfile.id && tx.type === kind
@@ -218,12 +219,10 @@ export const SmartHelperSection: React.FC = () => {
       period === 'monthly' ? `${selectedYearMonth}-` : `${selectedYear}-`;
     const scaleFactor = period === 'yearly' ? 12 : 1;
 
-    // ธุรกรรมในรอบปัจจุบัน
     const currentPeriodTxs = profileTxs.filter((tx) =>
       tx.date.startsWith(periodPrefix)
     );
 
-    // ธุรกรรมย้อนหลัง 3 รอบ (3 เดือนก่อน หรือ 3 ปีก่อน) เพื่อหาค่าเฉลี่ยพฤติกรรมจริง
     const priorPrefixes: string[] =
       period === 'monthly'
         ? [
@@ -267,17 +266,13 @@ export const SmartHelperSection: React.FC = () => {
       txCount: number;
     }): SmartInsightCardData => {
       const {
-        id,
-        isOverall,
         title,
-        iconValue,
         actual,
         budgetOrTarget,
         histAvg,
         txCount,
       } = params;
 
-      // พยากรณ์ยอดสิ้นรอบจากความเร็วการใช้จ่าย/รายรับปัจจุบัน ผสมกับค่าเฉลี่ยย้อนหลัง
       let predicted = actual;
       if (elapsedProgressRatio > 0 && elapsedProgressRatio < 1) {
         const runRateProjection = actual / elapsedProgressRatio;
@@ -295,8 +290,8 @@ export const SmartHelperSection: React.FC = () => {
             ? 'ปีนี้'
             : 'this year'
           : lang === 'th'
-          ? 'เดือนนี้'
-          : 'this month';
+            ? 'เดือนนี้'
+            : 'this month';
 
       const nextPeriodWord =
         period === 'yearly'
@@ -304,10 +299,9 @@ export const SmartHelperSection: React.FC = () => {
             ? 'ปีหน้า'
             : 'next year'
           : lang === 'th'
-          ? 'เดือนหน้า'
-          : 'next month';
+            ? 'เดือนหน้า'
+            : 'next month';
 
-      // -------------------- ฝั่งรายจ่าย (EXPENSE) --------------------
       if (kind === 'expense') {
         if (budgetOrTarget > 0) {
           const diff = roundMoney2(budgetOrTarget - actual);
@@ -420,8 +414,7 @@ export const SmartHelperSection: React.FC = () => {
               predictedAmount: predicted,
               historicalAvgAmount: histAvg,
               tone: 'near_limit',
-              badgeLabel:
-                lang === 'th' ? 'ใกล้เต็มงบแล้ว' : 'Near Limit',
+              badgeLabel: lang === 'th' ? 'ใกล้เต็มงบแล้ว' : 'Near Limit',
               headline:
                 lang === 'th'
                   ? `หมวด${title}ใช้ไปแล้ว ${Math.round(
@@ -470,8 +463,7 @@ export const SmartHelperSection: React.FC = () => {
             predictedAmount: predicted,
             historicalAvgAmount: histAvg,
             tone: 'great_control',
-            badgeLabel:
-              lang === 'th' ? 'คุมงบได้ดีมาก' : 'On Track',
+            badgeLabel: lang === 'th' ? 'คุมงบได้ดีมาก' : 'On Track',
             headline:
               lang === 'th'
                 ? `เธอทำได้ดีมากเลย! หมวด${title}ยังเหลืออีก ${formatMoney(
@@ -527,7 +519,6 @@ export const SmartHelperSection: React.FC = () => {
           };
         }
 
-        // กรณีหมวดรายจ่ายที่ไม่ได้ตั้ง Budget ไว้ -> วิเคราะห์เทียบกับค่าเฉลี่ยย้อนหลัง
         const diffFromAvg = histAvg > 0 ? roundMoney2(actual - histAvg) : 0;
         return {
           ...params,
@@ -544,16 +535,16 @@ export const SmartHelperSection: React.FC = () => {
                 ? `${periodWord}ยังไม่มีรายจ่ายในหมวด${title}`
                 : `No spending in ${title} ${periodWord}`
               : lang === 'th'
-              ? `คาดการณ์สิ้นรอบหมวด${title} ~${formatMoney(
-                  predicted,
-                  currency,
-                  locale
-                )}`
-              : `Projected ${title} spend: ~${formatMoney(
-                  predicted,
-                  currency,
-                  locale
-                )}`,
+                ? `คาดการณ์สิ้นรอบหมวด${title} ~${formatMoney(
+                    predicted,
+                    currency,
+                    locale
+                  )}`
+                : `Projected ${title} spend: ~${formatMoney(
+                    predicted,
+                    currency,
+                    locale
+                  )}`,
           narrative:
             actual === 0
               ? lang === 'th'
@@ -568,30 +559,30 @@ export const SmartHelperSection: React.FC = () => {
                   }`
                 : `You haven't logged any expenses in "${title}" ${periodWord}.`
               : lang === 'th'
-              ? `${periodWord}เธอใช้หมวด "${title}" ไปแล้ว ${formatMoney(
-                  actual,
-                  currency,
-                  locale
-                )} (${txCount} รายการ)${
-                  histAvg > 0
-                    ? diffFromAvg > 0
-                      ? ` ซึ่งสูงกว่าค่าเฉลี่ยเดิมอยู่ ${formatMoney(
-                          diffFromAvg,
-                          currency,
-                          locale
-                        )}`
-                      : ` ซึ่งต่ำกว่าค่าเฉลี่ยเดิมอยู่ ${formatMoney(
-                          Math.abs(diffFromAvg),
-                          currency,
-                          locale
-                        )}`
-                    : ''
-                }`
-              : `You've spent ${formatMoney(
-                  actual,
-                  currency,
-                  locale
-                )} across ${txCount} entries in "${title}" ${periodWord}.`,
+                ? `${periodWord}เธอใช้หมวด "${title}" ไปแล้ว ${formatMoney(
+                    actual,
+                    currency,
+                    locale
+                  )} (${txCount} รายการ)${
+                    histAvg > 0
+                      ? diffFromAvg > 0
+                        ? ` ซึ่งสูงกว่าค่าเฉลี่ยเดิมอยู่ ${formatMoney(
+                            diffFromAvg,
+                            currency,
+                            locale
+                          )}`
+                        : ` ซึ่งต่ำกว่าค่าเฉลี่ยเดิมอยู่ ${formatMoney(
+                            Math.abs(diffFromAvg),
+                            currency,
+                            locale
+                          )}`
+                      : ''
+                  }`
+                : `You've spent ${formatMoney(
+                    actual,
+                    currency,
+                    locale
+                  )} across ${txCount} entries in "${title}" ${periodWord}.`,
           actionTip:
             lang === 'th'
               ? `หากอยากคุมหมวดนี้ให้ชัดขึ้น แนะนำตั้งงบประมาณไว้ที่ประมาณ ${formatMoney(
@@ -607,7 +598,6 @@ export const SmartHelperSection: React.FC = () => {
         };
       }
 
-      // -------------------- ฝั่งรายรับ (INCOME) --------------------
       if (budgetOrTarget > 0) {
         const diff = roundMoney2(actual - budgetOrTarget);
         const ratio = actual / budgetOrTarget;
@@ -755,7 +745,6 @@ export const SmartHelperSection: React.FC = () => {
         };
       }
 
-      // กรณีหมวดรายรับที่ไม่ได้ตั้ง Target ไว้ -> วิเคราะห์เทียบกับค่าเฉลี่ยเดิม
       const diffFromAvg = histAvg > 0 ? roundMoney2(actual - histAvg) : 0;
       return {
         ...params,
@@ -767,8 +756,8 @@ export const SmartHelperSection: React.FC = () => {
           actual === 0
             ? 'no_income'
             : diffFromAvg >= 0
-            ? 'above_target'
-            : 'below_target',
+              ? 'above_target'
+              : 'below_target',
         badgeLabel:
           lang === 'th' ? 'วิเคราะห์ช่องทางรายรับ' : 'Channel Insight',
         headline:
@@ -777,58 +766,58 @@ export const SmartHelperSection: React.FC = () => {
               ? `${periodWord}ยังไม่มีรายรับในช่องทาง${title}`
               : `No income in ${title} ${periodWord}`
             : diffFromAvg >= 0
-            ? lang === 'th'
-              ? `ช่องทาง${title}เติบโตดี คาดสิ้นรอบ ~${formatMoney(
-                  predicted,
-                  currency,
-                  locale
-                )}`
-              : `${title} trending strong (~${formatMoney(
-                  predicted,
-                  currency,
-                  locale
-                )})`
-            : lang === 'th'
-            ? `ช่องทาง${title}ได้น้อยลงจากค่าเฉลี่ยเดิม ${formatMoney(
-                Math.abs(diffFromAvg),
-                currency,
-                locale
-              )}`
-            : `${title} is down ${formatMoney(
-                Math.abs(diffFromAvg),
-                currency,
-                locale
-              )} vs average`,
+              ? lang === 'th'
+                ? `ช่องทาง${title}เติบโตดี คาดสิ้นรอบ ~${formatMoney(
+                    predicted,
+                    currency,
+                    locale
+                  )}`
+                : `${title} trending strong (~${formatMoney(
+                    predicted,
+                    currency,
+                    locale
+                  )})`
+              : lang === 'th'
+                ? `ช่องทาง${title}ได้น้อยลงจากค่าเฉลี่ยเดิม ${formatMoney(
+                    Math.abs(diffFromAvg),
+                    currency,
+                    locale
+                  )}`
+                : `${title} is down ${formatMoney(
+                    Math.abs(diffFromAvg),
+                    currency,
+                    locale
+                  )} vs average`,
         narrative:
           actual === 0
             ? lang === 'th'
               ? `${periodWord}ยังไม่มีรายการรายรับเข้าในช่องทาง "${title}"`
               : `No income entries recorded for "${title}" ${periodWord}.`
             : lang === 'th'
-            ? `${periodWord}ช่องทาง "${title}" มีรายรับเข้ามา ${formatMoney(
-                actual,
-                currency,
-                locale
-              )}${
-                histAvg > 0
-                  ? diffFromAvg >= 0
-                    ? ` เพิ่มขึ้นจากค่าเฉลี่ยเดิม ${formatMoney(
-                        diffFromAvg,
-                        currency,
-                        locale
-                      )}`
-                    : ` ลดลงจากค่าเฉลี่ยเดิม ${formatMoney(
-                        Math.abs(diffFromAvg),
-                        currency,
-                        locale
-                      )}`
-                  : ''
-              }`
-            : `"${title}" earned ${formatMoney(
-                actual,
-                currency,
-                locale
-              )} ${periodWord}.`,
+              ? `${periodWord}ช่องทาง "${title}" มีรายรับเข้ามา ${formatMoney(
+                  actual,
+                  currency,
+                  locale
+                )}${
+                  histAvg > 0
+                    ? diffFromAvg >= 0
+                      ? ` เพิ่มขึ้นจากค่าเฉลี่ยเดิม ${formatMoney(
+                          diffFromAvg,
+                          currency,
+                          locale
+                        )}`
+                      : ` ลดลงจากค่าเฉลี่ยเดิม ${formatMoney(
+                          Math.abs(diffFromAvg),
+                          currency,
+                          locale
+                        )}`
+                    : ''
+                }`
+              : `"${title}" earned ${formatMoney(
+                  actual,
+                  currency,
+                  locale
+                )} ${periodWord}.`,
         actionTip:
           lang === 'th'
             ? 'ตั้งเป้าหมายรายรับในแท็บ "งบ & เป้าหมาย" เพื่อให้ผู้ช่วยช่วยติดตามความคืบหน้าได้แม่นยำขึ้น'
@@ -836,7 +825,6 @@ export const SmartHelperSection: React.FC = () => {
       };
     };
 
-    // 1. การ์ดใบแรก: ภาพรวมทั้งหมด (Overall)
     const sumCatMonthly = profileBudgets.reduce(
       (s, b) => s + (Number(b.monthlyAmount ?? b.monthlyLimit) || 0),
       0
@@ -861,8 +849,8 @@ export const SmartHelperSection: React.FC = () => {
               ? 'ภาพรวมรายจ่ายทั้งหมด'
               : 'Overall Expenses'
             : lang === 'th'
-            ? 'ภาพรวมรายรับทุกช่องทาง'
-            : 'Overall Income',
+              ? 'ภาพรวมรายรับทุกช่องทาง'
+              : 'Overall Income',
         iconValue: kind === 'expense' ? '✦' : '◈',
         actual: overallActual,
         budgetOrTarget: overallBudgetScaled,
@@ -871,7 +859,6 @@ export const SmartHelperSection: React.FC = () => {
       }),
     ];
 
-    // 2. การ์ดรายหมวดหมู่ (รวมหมวดที่มีงบ/เป้า และหมวดที่มีรายการจริง)
     const orderedCatIds = new Set<string>();
     profileBudgets.forEach((b) => orderedCatIds.add(b.categoryId));
     currentPeriodTxs.forEach((tx) => {
@@ -894,7 +881,6 @@ export const SmartHelperSection: React.FC = () => {
         : 0;
       const catHistAvg = calcHistoricalAvgForCategory(catId);
 
-      // แสดงเฉพาะหมวดที่มีงบ, มีรายการจริง หรือมีประวัติย้อนหลัง
       if (catBudgetScaled <= 0 && catActual <= 0 && catHistAvg <= 0) {
         continue;
       }
@@ -955,8 +941,14 @@ export const SmartHelperSection: React.FC = () => {
     );
   };
 
-  // 3D Tilt Mouse Handlers
-  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+  // 3D Hover Tilt เฉพาะเมาส์บนคอมพิวเตอร์ (ปิดบนมือถือและทัชสกรีน)
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (
+      e.pointerType !== 'mouse' ||
+      (typeof window !== 'undefined' && window.innerWidth < 768)
+    ) {
+      return;
+    }
     const el = cardRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
@@ -972,11 +964,10 @@ export const SmartHelperSection: React.FC = () => {
     });
   };
 
-  const handleMouseLeave = () => {
+  const handlePointerLeave = () => {
     setTilt({ rx: 0, ry: 0, gx: 50, gy: 30 });
   };
 
-  // Touch Swipe Handlers
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     if (e.touches.length !== 1) return;
     touchStartXRef.current = e.touches[0].clientX;
@@ -1019,9 +1010,8 @@ export const SmartHelperSection: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      {/* 1. Control Bar: Sliding Income / Expense Switcher + Monthly / Yearly */}
+      {/* 1. Control Bar */}
       <div className="rounded-[26px] bg-white p-3.5 sm:px-5 sm:py-4 ring-1 ring-[#18181B]/8 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        {/* Sliding Pill Toggle: Expense <-> Income */}
         <div className="relative grid grid-cols-2 rounded-2xl bg-[#F3F3F1] p-1 ring-1 ring-[#18181B]/6 w-full sm:w-64">
           <div
             style={{
@@ -1054,7 +1044,6 @@ export const SmartHelperSection: React.FC = () => {
           </button>
         </div>
 
-        {/* Period Toggle: Monthly / Yearly + Picker */}
         <div className="flex items-center gap-2">
           <div className="inline-flex rounded-2xl bg-[#F7F7F6] p-1">
             {(['monthly', 'yearly'] as SmartPeriod[]).map((pm) => (
@@ -1073,8 +1062,8 @@ export const SmartHelperSection: React.FC = () => {
                     ? 'รายเดือน'
                     : 'Monthly'
                   : lang === 'th'
-                  ? 'รายปี'
-                  : 'Yearly'}
+                    ? 'รายปี'
+                    : 'Yearly'}
               </button>
             ))}
           </div>
@@ -1103,13 +1092,13 @@ export const SmartHelperSection: React.FC = () => {
         </div>
       </div>
 
-      {/* 2. Frosted Acrylic 3D Hover-Tilt Swipeable Smart Helper Card */}
+      {/* 2. Frosted Acrylic Swipeable Smart Helper Card */}
       {activeCard && (
         <div style={{ perspective: '1100px' }} className="relative">
           <div
             ref={cardRef}
-            onMouseMove={handleMouseMove}
-            onMouseLeave={handleMouseLeave}
+            onPointerMove={handlePointerMove}
+            onPointerLeave={handlePointerLeave}
             onTouchStart={handleTouchStart}
             onTouchEnd={handleTouchEnd}
             onClick={() => setShowNarrative((prev) => !prev)}
@@ -1123,7 +1112,7 @@ export const SmartHelperSection: React.FC = () => {
             }}
             className="gf-frosted relative rounded-[30px] p-5 sm:p-7 select-none cursor-pointer overflow-hidden space-y-5"
           >
-            {/* Card Header: Category Icon + Title + Tone Badge + Flip Pill */}
+            {/* Card Header */}
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="h-12 w-12 rounded-2xl bg-white/90 ring-1 ring-[#18181B]/10 overflow-hidden flex items-center justify-center shrink-0 shadow-2xs">
@@ -1146,7 +1135,7 @@ export const SmartHelperSection: React.FC = () => {
                       {activeCard.title}
                     </h3>
                     <span
-                      className={`rounded-full px-2.5 py-0.5 text-[10px] ${toneAccent.pillBg} ${toneAccent.pillText}`}
+                      className={`rounded-full px-2.5 py-0.5 text-[10px] whitespace-nowrap ${toneAccent.pillBg} ${toneAccent.pillText}`}
                     >
                       {activeCard.badgeLabel}
                     </span>
@@ -1160,54 +1149,53 @@ export const SmartHelperSection: React.FC = () => {
                 </div>
               </div>
 
-              {/* Flip Mode Button */}
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   setShowNarrative((prev) => !prev);
                 }}
-                className="gf-tactile-light rounded-2xl px-3 py-1.5 text-[11px] text-[#18181B] cursor-pointer shrink-0"
+                className="gf-tactile-light rounded-2xl px-3 py-1.5 text-[11px] text-[#18181B] cursor-pointer shrink-0 whitespace-nowrap"
               >
                 {showNarrative
                   ? lang === 'th'
                     ? 'ดูตัวเลข'
                     : 'Metrics'
                   : lang === 'th'
-                  ? 'อ่านคำวิเคราะห์'
-                  : 'Analysis'}
+                    ? 'อ่านคำวิเคราะห์'
+                    : 'Analysis'}
               </button>
             </div>
 
-            {/* Card Body: Toggle between Numeric Forecast & Smart Assistant Commentary */}
+            {/* Card Body */}
             {!showNarrative ? (
               <div className="space-y-4">
                 <p className="text-sm sm:text-base text-[#18181B] leading-snug">
                   {activeCard.headline}
                 </p>
 
-                {/* 3 Key Behavioral Metrics */}
-                <div className="grid grid-cols-3 gap-2.5 tabular-nums">
-                  <div className="rounded-2xl bg-white/80 p-3 ring-1 ring-[#18181B]/8">
-                    <p className="text-[10px] text-[#71717A]">
+                {/* 3 Key Behavioral Metrics: แสดงเต็มบรรทัดบนมือถือไม่ตัดเป็น ... และเรียง 3 คอลัมน์บน iPad/Desktop */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-2.5 tabular-nums">
+                  <div className="rounded-2xl bg-white/85 px-3.5 py-2.5 sm:p-3 ring-1 ring-[#18181B]/8 flex sm:block items-center justify-between gap-2">
+                    <p className="text-xs sm:text-[10px] text-[#71717A] whitespace-nowrap">
                       {kind === 'expense'
                         ? lang === 'th'
                           ? 'ใช้จริงรอบนี้'
                           : 'Actual Spent'
                         : lang === 'th'
-                        ? 'รับจริงรอบนี้'
-                        : 'Actual Earned'}
+                          ? 'รับจริงรอบนี้'
+                          : 'Actual Earned'}
                     </p>
-                    <p className="text-sm sm:text-base text-[#18181B] mt-1 truncate">
+                    <p className="text-sm sm:text-base text-[#18181B] sm:mt-1 whitespace-nowrap">
                       {formatMoney(activeCard.actualAmount, currency, locale)}
                     </p>
                   </div>
 
-                  <div className="rounded-2xl bg-white/80 p-3 ring-1 ring-[#18181B]/8">
-                    <p className="text-[10px] text-[#71717A]">
+                  <div className="rounded-2xl bg-white/85 px-3.5 py-2.5 sm:p-3 ring-1 ring-[#18181B]/8 flex sm:block items-center justify-between gap-2">
+                    <p className="text-xs sm:text-[10px] text-[#71717A] whitespace-nowrap">
                       {lang === 'th' ? 'คาดการณ์สิ้นรอบ' : 'Projected End'}
                     </p>
-                    <p className="text-sm sm:text-base text-[#18181B] mt-1 truncate">
+                    <p className="text-sm sm:text-base text-[#18181B] sm:mt-1 whitespace-nowrap">
                       {formatMoney(
                         activeCard.predictedAmount,
                         currency,
@@ -1216,21 +1204,21 @@ export const SmartHelperSection: React.FC = () => {
                     </p>
                   </div>
 
-                  <div className="rounded-2xl bg-white/80 p-3 ring-1 ring-[#18181B]/8">
-                    <p className="text-[10px] text-[#71717A]">
+                  <div className="rounded-2xl bg-white/85 px-3.5 py-2.5 sm:p-3 ring-1 ring-[#18181B]/8 flex sm:block items-center justify-between gap-2">
+                    <p className="text-xs sm:text-[10px] text-[#71717A] whitespace-nowrap">
                       {activeCard.budgetOrTargetAmount > 0
                         ? kind === 'expense'
                           ? lang === 'th'
                             ? 'งบที่ตั้งไว้'
                             : 'Budget'
                           : lang === 'th'
-                          ? 'เป้าที่ตั้งไว้'
-                          : 'Target'
+                            ? 'เป้าที่ตั้งไว้'
+                            : 'Target'
                         : lang === 'th'
-                        ? 'เฉลี่ยเดิม'
-                        : 'Past Avg'}
+                          ? 'เฉลี่ยเดิม'
+                          : 'Past Avg'}
                     </p>
-                    <p className="text-sm sm:text-base text-[#18181B] mt-1 truncate">
+                    <p className="text-sm sm:text-base text-[#18181B] sm:mt-1 whitespace-nowrap">
                       {formatMoney(
                         activeCard.budgetOrTargetAmount > 0
                           ? activeCard.budgetOrTargetAmount
@@ -1242,7 +1230,6 @@ export const SmartHelperSection: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Progress Bar if Budget/Target Exists */}
                 {activeCard.budgetOrTargetAmount > 0 && (
                   <div className="space-y-1.5">
                     <div className="h-2 w-full rounded-full bg-white/80 overflow-hidden ring-1 ring-[#18181B]/8">
@@ -1275,7 +1262,7 @@ export const SmartHelperSection: React.FC = () => {
               </div>
             )}
 
-            {/* Footer Controls: Swipe Hint + Prev/Next Buttons */}
+            {/* Footer Controls */}
             <div
               onClick={(e) => e.stopPropagation()}
               className="pt-1 flex items-center justify-between gap-2 text-[11px] text-[#71717A]"
@@ -1311,7 +1298,7 @@ export const SmartHelperSection: React.FC = () => {
         </div>
       )}
 
-      {/* 3. Quick Category Pills Strip to Jump Directly */}
+      {/* 3. Quick Category Pills Strip */}
       {insightCards.length > 1 && (
         <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
           {insightCards.map((card, idx) => {

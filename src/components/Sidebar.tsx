@@ -47,8 +47,23 @@ const NAV_ITEMS: Array<{
   { id: 'profile', labelTh: 'โปรไฟล์', labelEn: 'Profile' },
 ];
 
-// รายการเมนูสำหรับแถบ iPad (แสดงเฉพาะไอคอน และซ่อนเมนู Profile ออกเพราะมี Avatar ลอยอยู่ด้านบนแล้ว)
+// รายการเมนูสำหรับแถบ iPad ทั้งแนวตั้งและแนวนอน (ซ่อนเมนู Profile ออกเพราะมี Avatar ลอยอยู่ด้านบนแล้ว)
 const IPAD_RAIL_ITEMS = NAV_ITEMS.filter((item) => item.id !== 'profile');
+
+function detectIsTouchTablet(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+    return false;
+  }
+  const ua = navigator.userAgent || '';
+  const platform = navigator.platform || '';
+  const isIPadOS =
+    /iPad/i.test(ua) ||
+    (platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isCoarsePointer =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches;
+  return isIPadOS || (isCoarsePointer && window.innerWidth >= 768);
+}
 
 function getSidebarLabel(
   item: { id: NavTab; labelTh: string; labelEn: string },
@@ -182,9 +197,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const { activeProfile, isAuthenticated, setLanguage } = useFinance();
   const [collapsed, setCollapsed] = useState(false);
+  const [isTouchTablet, setIsTouchTablet] = useState<boolean>(() =>
+    detectIsTouchTablet()
+  );
   const [avatars, setAvatars] = useState<Record<string, string>>(() =>
     loadProfileAvatars()
   );
+
+  useEffect(() => {
+    const updateDeviceMode = () => {
+      setIsTouchTablet(detectIsTouchTablet());
+    };
+    window.addEventListener('resize', updateDeviceMode);
+    window.addEventListener('orientationchange', updateDeviceMode);
+    return () => {
+      window.removeEventListener('resize', updateDeviceMode);
+      window.removeEventListener('orientationchange', updateDeviceMode);
+    };
+  }, []);
 
   const lang = activeProfile.language;
   const loggedIn = isSignedIn && isAuthenticated;
@@ -227,14 +257,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
     onSelectTab('profile');
   };
 
+  // บน iPad ทั้งแนวตั้งและแนวนอน (รวม iPad Pro 12.9"/13" แนวนอน) แสดงแบบ iPad Rail เหมือนกันเสมอ
+  const ipadVisibilityClass = isTouchTablet
+    ? 'hidden md:flex'
+    : 'hidden md:flex xl:hidden';
+  const desktopVisibilityClass = isTouchTablet ? 'hidden' : 'hidden xl:flex';
+
   return (
     <>
-      {/* ==================== 1. iPad Navigation: Floating Cutout Avatar PNG + Soft Surface Round Card (768px - 1279px) ==================== */}
+      {/* ==================== 1. iPad Navigation (ทั้งแนวตั้งและแนวนอนเหมือนกัน + ซ่อนไอคอน Profile & Login) ==================== */}
       <aside
         aria-label="iPad Navigation"
-        className="hidden md:flex xl:hidden flex-col items-center gap-3 shrink-0 self-start sticky top-4 mb-4 ml-4 select-none z-30"
+        className={`${ipadVisibilityClass} flex-col items-center gap-3 shrink-0 self-start sticky top-4 mb-4 ml-4 select-none z-30`}
       >
-        {/* Cutout Avatar PNG ลอยด้านบนแทนโลโก้แบบย่อ */}
+        {/* Cutout Avatar PNG ลอยด้านบน */}
         <button
           type="button"
           onClick={handleProfileClick}
@@ -261,7 +297,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
         </button>
 
-        {/* Round Card Soft Surface แสดงเฉพาะไอคอนแบบปุ่ม Airbnb */}
+        {/* Round Card Soft Surface แสดงเฉพาะไอคอน */}
         <div className="gf-soft-sidebar w-[68px] rounded-[34px] py-3.5 px-2 flex flex-col items-center gap-2.5">
           <nav className="flex flex-col items-center gap-2 w-full">
             {IPAD_RAIL_ITEMS.map((item) => {
@@ -311,9 +347,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </aside>
 
-      {/* ==================== 2. Desktop Navigation: Soft Surface Round Card + Airbnb Pill Buttons (≥ 1280px) ==================== */}
+      {/* ==================== 2. Desktop Navigation (คอมพิวเตอร์ ≥ 1280px เท่านั้น) ==================== */}
       <aside
-        className={`hidden xl:flex flex-col justify-between shrink-0 self-start sticky top-4 mb-4 ml-4 rounded-[32px] gf-soft-sidebar transition-all duration-200 select-none ${
+        className={`${desktopVisibilityClass} flex-col justify-between shrink-0 self-start sticky top-4 mb-4 ml-4 rounded-[32px] gf-soft-sidebar transition-all duration-200 select-none ${
           collapsed ? 'w-[76px] px-2.5 py-4 items-center' : 'w-64 px-3.5 py-4'
         }`}
       >
@@ -404,7 +440,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           </div>
 
-          {/* Navigation Links: ปุ่มแคปซูลสไตล์ Airbnb ทุกปุ่ม */}
+          {/* Navigation Links */}
           <nav
             className={`w-full flex flex-col ${
               collapsed ? 'items-center gap-2' : 'gap-2'
@@ -497,7 +533,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         </button>
                       )}
 
-                      {/* ปุ่มสลับภาษา ไทย / EN สไตล์ Airbnb Pill */}
+                      {/* ปุ่มสลับภาษา ไทย / EN */}
                       {!collapsed ? (
                         <div className="grid grid-cols-2 gap-2 pt-0.5">
                           <button

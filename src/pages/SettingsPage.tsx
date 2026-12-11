@@ -123,7 +123,7 @@ export const SettingsPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 pb-24 lg:pb-8">
+    <div className="space-y-6 pb-28 lg:pb-8">
       {/* Header */}
       <SmoothReveal delayMs={getStaggerDelay(0)} immediate>
         <div className="rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8">
@@ -133,10 +133,10 @@ export const SettingsPage: React.FC = () => {
           <h1 className="text-2xl sm:text-3xl tracking-tight text-[#18181B] mt-0.5">
             {t(lang, 'settings')}
           </h1>
-          <p className="text-sm text-[#71717A] mt-0.5">
+          <p className="text-xs sm:text-sm text-[#71717A] mt-1 leading-relaxed text-balance">
             {lang === 'th'
               ? 'ตั้งค่าภาษา สกุลเงินหลัก การยกยอดคงเหลือ การแสดงผลตัวเลข หมวดหมู่ และสำรองข้อมูล'
-              : 'Configure language, base currency, preferences, categories, tags, FX rates, and backup'}
+              : 'Configure language, base currency, preferences, categories, tags, FX rates & backup'}
           </p>
         </div>
       </SmoothReveal>
@@ -153,15 +153,15 @@ export const SettingsPage: React.FC = () => {
         </SmoothReveal>
       )}
 
-      {/* Row 2: Side-by-Side Cards -> Language/Currency/CarryOver (Left) + Preference Settings (Right) */}
+      {/* Row 2: Side-by-Side Cards */}
       <SmoothReveal delayMs={getStaggerDelay(2)} className="relative z-20">
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
           {/* Left Card: Language, Base Currency & Carry Over */}
           <section className="xl:col-span-6 rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 flex flex-col justify-between space-y-4">
-            <h2 className="text-lg text-[#18181B]">
+            <h2 className="text-base sm:text-lg text-[#18181B] leading-snug text-balance">
               {lang === 'th'
                 ? 'ภาษา สกุลเงินหลัก และการยกยอดคงเหลือ'
-                : 'Language, Base Currency & Carry Over'}
+                : 'Language, Base\u00A0Currency & Carry\u00A0Over'}
             </h2>
 
             <div className="space-y-3">
@@ -200,9 +200,9 @@ export const SettingsPage: React.FC = () => {
               </div>
 
               <div className="rounded-2xl bg-[#F7F7F6] p-4 flex items-center justify-between gap-3">
-                <div>
+                <div className="min-w-0">
                   <p className="text-sm text-[#18181B]">{t(lang, 'carryOver')}</p>
-                  <p className="text-xs text-[#71717A] mt-0.5">
+                  <p className="text-xs text-[#71717A] mt-0.5 leading-snug">
                     {lang === 'th'
                       ? 'ยกยอดสุทธิเดือนก่อนมาคำนวณเดือนถัดไป'
                       : 'Carry previous net balance forward'}
@@ -228,9 +228,9 @@ export const SettingsPage: React.FC = () => {
 
           {/* Right Card: Preference Settings */}
           <section className="xl:col-span-6 rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 flex flex-col justify-between space-y-4">
-            <h2 className="text-lg text-[#18181B]">
+            <h2 className="text-base sm:text-lg text-[#18181B] leading-snug text-balance">
               {lang === 'th'
-                ? 'การตั้งค่าการแสดงผล (Preference Settings)'
+                ? 'การตั้งค่าการแสดงผล (Preference\u00A0Settings)'
                 : 'Preference Settings'}
             </h2>
 
@@ -278,11 +278,15 @@ export const SettingsPage: React.FC = () => {
                     options={[
                       {
                         value: '2',
-                        label: lang === 'th' ? '2 ตำแหน่ง (.00)' : '2 places (.00)',
+                        label:
+                          lang === 'th' ? '2 ตำแหน่ง (.00)' : '2 places (.00)',
                       },
                       {
                         value: '0',
-                        label: lang === 'th' ? 'ไม่มีทศนิยม (0)' : '0 places (Integer)',
+                        label:
+                          lang === 'th'
+                            ? 'ไม่มีทศนิยม (0)'
+                            : '0 places (Integer)',
                       },
                     ]}
                   />
@@ -320,13 +324,13 @@ export const SettingsPage: React.FC = () => {
 
               {/* 4. Include Future bills */}
               <div className="rounded-2xl bg-[#F7F7F6] p-4 flex items-center justify-between gap-3">
-                <div>
+                <div className="min-w-0">
                   <p className="text-sm text-[#18181B]">
                     {lang === 'th'
-                      ? 'รวมรายการล่วงหน้าในยอดสรุป (Include Future bills)'
+                      ? 'รวมรายการล่วงหน้าในยอดสรุป'
                       : 'Include Future bills'}
                   </p>
-                  <p className="text-xs text-[#71717A] mt-0.5">
+                  <p className="text-xs text-[#71717A] mt-0.5 leading-snug">
                     {lang === 'th'
                       ? 'นับรายการที่ลงวันที่ล่วงหน้าเข้าในยอดรายรับ-รายจ่ายและงบประมาณ'
                       : 'Include scheduled future-dated items in monthly totals and budgets'}
@@ -364,22 +368,22 @@ export const SettingsPage: React.FC = () => {
       <SmoothReveal delayMs={getStaggerDelay(4)} className="relative z-0">
         <section className="rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg text-[#18181B]">
+            <h2 className="text-base sm:text-lg text-[#18181B] leading-snug text-balance">
               {lang === 'th'
-                ? 'สำรองข้อมูล / นำเข้าข้อมูล (JSON & Excel)'
-                : 'Backup & Restore (JSON & Excel)'}
+                ? 'สำรองข้อมูล / นำเข้าข้อมูล (JSON\u00A0&\u00A0Excel)'
+                : 'Backup & Restore (JSON\u00A0&\u00A0Excel)'}
             </h2>
 
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 onClick={handleExport}
-                className="rounded-xl gf-tactile-dark px-3.5 py-2 text-xs cursor-pointer"
+                className="rounded-xl gf-tactile-dark px-3.5 py-2 text-xs cursor-pointer whitespace-nowrap"
               >
                 {lang === 'th' ? 'ส่งออก JSON' : 'Export JSON'}
               </button>
 
-              <label className="inline-flex items-center rounded-xl gf-tactile-light px-3.5 py-2 text-xs cursor-pointer">
+              <label className="inline-flex items-center rounded-xl gf-tactile-light px-3.5 py-2 text-xs cursor-pointer whitespace-nowrap">
                 {lang === 'th' ? 'เลือกไฟล์ JSON' : 'Choose JSON File'}
                 <input
                   type="file"
@@ -392,7 +396,7 @@ export const SettingsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={resetDemoData}
-                className="rounded-xl bg-rose-50 hover:bg-rose-100 text-[#E11D48] px-3.5 py-2 text-xs cursor-pointer"
+                className="rounded-xl bg-rose-50 hover:bg-rose-100 text-[#E11D48] px-3.5 py-2 text-xs cursor-pointer whitespace-nowrap"
               >
                 {lang === 'th' ? 'รีเซ็ตข้อมูลเริ่มต้น' : 'Reset Demo Data'}
               </button>
@@ -415,7 +419,7 @@ export const SettingsPage: React.FC = () => {
             <button
               type="button"
               onClick={handleImportJson}
-              className="rounded-2xl gf-tactile-dark px-4 py-2 text-xs cursor-pointer"
+              className="rounded-2xl gf-tactile-dark px-4 py-2 text-xs cursor-pointer whitespace-nowrap"
             >
               {lang === 'th' ? 'นำเข้าจากข้อความ JSON' : 'Import JSON Text'}
             </button>

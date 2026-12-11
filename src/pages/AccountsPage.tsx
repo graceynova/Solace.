@@ -8,6 +8,7 @@ import {
   supportsLast4,
 } from '../components/AccountFormModal';
 import { AccountRevenuePie3D } from '../components/AccountRevenuePie3D';
+import { MiniCalculatorModal } from '../components/MiniCalculatorModal';
 import { SmoothReveal } from '../components/motion/SmoothReveal';
 import { useFinance } from '../store/financeStore';
 import { AccountKind, FinanceAccount } from '../types/finance';
@@ -131,7 +132,7 @@ export const AccountsPage: React.FC = () => {
       ? selectedAccountId
       : profileAccounts[0]?.id || '';
 
-  // สถานะ Motion สลับบัตร 2 เฟส (Swing-Out -> Tuck-Behind) + Hover Tilt ผ่าน rAF + CSS Vars
+  // สถานะ Motion สลับบัตร 2 เฟส (Swing-Out -> Tuck-Behind) + Hover Tilt (เฉพาะเมาส์บนคอม)
   const dragStartRef = useRef<{ x: number; y: number } | null>(null);
   const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({
     x: 0,
@@ -155,8 +156,9 @@ export const AccountsPage: React.FC = () => {
   const [modalMode, setModalMode] = useState<'add' | 'edit' | null>(null);
   const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
 
-  // ตัวเลขปรับยอด (+ / -) ในการ์ดที่เลือก
+  // ตัวเลขปรับยอด (+ / -) เปิดผ่าน Mini Calculator ของเว็บ
   const [adjustDeltaStr, setAdjustDeltaStr] = useState<string>('');
+  const [adjustCalcOpen, setAdjustCalcOpen] = useState<boolean>(false);
 
   useEffect(() => {
     return () => {
@@ -194,9 +196,18 @@ export const AccountsPage: React.FC = () => {
         state.accounts,
         activeProfile.id,
         baseCurrency,
-        state.exchangeRatesToTHB
+        state.exchangeRatesToTHB,
+        state.debts,
+        state.insurances
       ),
-    [state.accounts, activeProfile.id, baseCurrency, state.exchangeRatesToTHB]
+    [
+      state.accounts,
+      activeProfile.id,
+      baseCurrency,
+      state.exchangeRatesToTHB,
+      state.debts,
+      state.insurances,
+    ]
   );
 
   const totalLiquidBalance = useMemo(
@@ -224,7 +235,6 @@ export const AccountsPage: React.FC = () => {
     return resolveLinkedParentAccount(activeAccount, profileAccounts);
   }, [activeAccount, profileAccounts]);
 
-  // รายชื่อบัญชีธนาคารที่สามารถนำมาเชื่อมกับบัตรเดบิตได้
   const linkableBankAccounts = useMemo<LinkableBankOption[]>(() => {
     return profileAccounts
       .filter(
@@ -370,6 +380,14 @@ export const AccountsPage: React.FC = () => {
         didSwipeRef.current = true;
       }
       setDragOffset({ x: dx * 0.75, y: dy * 0.15 });
+      return;
+    }
+
+    // ปิด Hover Tilt บนมือถือและจอทัชสกรีน
+    if (
+      e.pointerType !== 'mouse' ||
+      (typeof window !== 'undefined' && window.innerWidth < 768)
+    ) {
       return;
     }
 
@@ -521,7 +539,10 @@ export const AccountsPage: React.FC = () => {
   const handleApplyAdjust = (sign: 1 | -1) => {
     if (!activeAccount) return;
     const amt = Number(adjustDeltaStr);
-    if (!Number.isFinite(amt) || amt <= 0) return;
+    if (!Number.isFinite(amt) || amt <= 0) {
+      setAdjustCalcOpen(true);
+      return;
+    }
     const currentEffectiveBal = getEffectiveAccountBalance(
       activeAccount,
       profileAccounts
@@ -533,8 +554,8 @@ export const AccountsPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 pb-24 lg:pb-8">
-      {/* Header + 3D Flippable Summary Card (ขนาดพอดีเท่าการ์ดเดิม ด้านหน้า Total Balance <-> กดพลิกดู Total Net Worth) */}
+    <div className="space-y-6 pb-28 lg:pb-8">
+      {/* Header + 3D Flippable Summary Card */}
       <SmoothReveal delayMs={getStaggerDelay(0)} immediate>
         <div className="rounded-3xl bg-white p-5 sm:px-6 sm:py-5 ring-1 ring-[#18181B]/8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
@@ -549,7 +570,6 @@ export const AccountsPage: React.FC = () => {
             </p>
           </div>
 
-          {/* Auto-sized 3D Flip Card: Front = Total Balance, Back = Total Net Worth */}
           <button
             type="button"
             onClick={() => setIsSummaryFlipped((prev) => !prev)}
@@ -618,10 +638,9 @@ export const AccountsPage: React.FC = () => {
         </div>
       </SmoothReveal>
 
-      {/* Section 1: การ์ดบัญชีและบัตรแบบรวมเป็นหนึ่งเดียว (Unified Card) */}
+      {/* Section 1: การ์ดบัญชีและบัตรแบบรวมเป็นหนึ่งเดียว */}
       <SmoothReveal delayMs={getStaggerDelay(1)} immediate>
         <div className="rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 space-y-5 overflow-x-clip">
-          {/* แถบหัวข้อการ์ดรวม + ปุ่มเพิ่มบัตรขนาดพอดี */}
           <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#18181B]/6">
             <div>
               <h2 className="text-base sm:text-lg text-[#18181B]">
@@ -648,7 +667,7 @@ export const AccountsPage: React.FC = () => {
 
           {activeAccount ? (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-              {/* ฝั่งซ้ายภายในการ์ดรวม: ปึกบัตร 3D Deck */}
+              {/* ฝั่งซ้าย: ปึกบัตร 3D Deck + ลูกศรซ้าย/ขวา */}
               <div className="lg:col-span-6">
                 <div className="relative flex items-center justify-center py-2">
                   {profileAccounts.length > 1 && (
@@ -697,6 +716,7 @@ export const AccountsPage: React.FC = () => {
                           ? acc.iconValue
                           : '';
 
+                      // ใช้ค่าความทึบ [0, 0] เมื่อมีรูปเพื่อให้สีรูปภาพสดใสตรงต้นฉบับ
                       const cardBgStyle = getCardBackgroundStyle(
                         {
                           colorMode: 'solid',
@@ -704,7 +724,7 @@ export const AccountsPage: React.FC = () => {
                           artworkUrl: artUrl,
                           fallbackColor,
                         },
-                        [0.02, 0.06]
+                        [0, 0]
                       );
 
                       const textColors = resolveCardTextColors({
@@ -762,7 +782,7 @@ export const AccountsPage: React.FC = () => {
                       } else {
                         const clampedDepth = Math.min(absRel, 2);
                         const sideSign = rel >= 0 ? 1 : -1;
-                        tx = `${sideSign * (clampedDepth === 1 ? 18 : 32)}px`;
+                        tx = `${sideSign * (clampedDepth === 1 ? 14 : 26)}px`;
                         ty = clampedDepth * 2;
                         rotZ = sideSign * (clampedDepth === 1 ? 2.2 : 4.2);
                         scale = clampedDepth === 1 ? 0.94 : 0.88;
@@ -841,7 +861,6 @@ export const AccountsPage: React.FC = () => {
                           }
                           className="absolute inset-0 w-full h-full cursor-pointer select-none touch-pan-y will-change-transform"
                         >
-                          {/* ชั้นในรับ Hover Tilt ผ่าน CSS Variables */}
                           <div
                             ref={isFront ? frontCardTiltRef : undefined}
                             style={{
@@ -852,59 +871,62 @@ export const AccountsPage: React.FC = () => {
                               transition:
                                 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1)',
                             }}
-                            className={`relative w-full h-full rounded-[18px] p-5 sm:p-6 flex flex-col justify-between ring-1 ring-[#18181B]/10 ${
+                            className={`relative w-full h-full rounded-[18px] p-4 sm:p-6 flex flex-col justify-between ring-1 ring-[#18181B]/10 ${
                               artUrl ? 'shadow-sm' : 'shadow-md'
                             } overflow-hidden`}
                           >
+                            {/* แถวบน: ย่อขนาดฟอนต์บนมือถือให้กระชับสมดุล */}
                             <div className="relative z-10 flex items-start justify-between gap-2">
                               <div className="min-w-0">
                                 <p
                                   style={{ color: textColors.primary }}
-                                  className="text-lg sm:text-xl tracking-tight truncate"
+                                  className="text-sm sm:text-xl tracking-tight truncate leading-snug"
                                 >
                                   {acc.name}
                                 </p>
                                 <p
                                   style={{ color: textColors.secondary }}
-                                  className="text-xs sm:text-sm mt-0.5 truncate"
+                                  className="text-[11px] sm:text-sm mt-0.5 truncate"
                                 >
                                   {getKindLabel(effectiveKind, lang)}
                                 </p>
                               </div>
 
                               {showChipAndNetwork && (
-                                <div className="h-8 w-11 rounded-[6px] bg-gradient-to-br from-[#F3F4F6] via-[#D1D5DB] to-[#9CA3AF] ring-1 ring-black/20 p-1 grid grid-cols-2 gap-0.5 shrink-0">
+                                <div className="h-6 w-8 sm:h-8 sm:w-11 rounded-[5px] sm:rounded-[6px] bg-gradient-to-br from-[#F3F4F6] via-[#D1D5DB] to-[#9CA3AF] ring-1 ring-black/20 p-0.5 sm:p-1 grid grid-cols-2 gap-0.5 shrink-0">
                                   <div className="rounded-[2px] border border-black/25" />
                                   <div className="rounded-[2px] border border-black/25" />
                                 </div>
                               )}
                             </div>
 
+                            {/* แถวกลาง: ตัวเลขยอดเงินปรับขนาดเล็กลงบนมือถือ */}
                             <div className="relative z-10 my-auto">
                               <div
                                 style={{ color: textColors.primary }}
-                                className="text-3xl sm:text-4xl tracking-tight tabular-nums leading-none"
+                                className="text-[22px] sm:text-4xl tracking-tight tabular-nums leading-none truncate"
                               >
                                 <span className="mr-1">{sym}</span>
                                 <span>{parts.whole}</span>
                                 <span
                                   style={{ color: textColors.muted }}
-                                  className="text-xl sm:text-2xl"
+                                  className="text-sm sm:text-2xl"
                                 >
                                   {parts.fraction}
                                 </span>
                               </div>
                             </div>
 
+                            {/* แถวล่าง */}
                             <div
                               style={{ color: textColors.secondary }}
-                              className="relative z-10 flex items-center justify-between text-xs sm:text-sm tabular-nums"
+                              className="relative z-10 flex items-center justify-between text-[11px] sm:text-sm tabular-nums"
                             >
-                              <div className="flex items-center gap-3.5">
+                              <div className="flex items-center gap-3">
                                 {showLast4OnCard && <span>*{acc.last4}</span>}
                                 {showExpiryOnCard && <span>{acc.expiry}</span>}
                               </div>
-                              <span className="text-xs sm:text-sm tracking-wider uppercase">
+                              <span className="text-[11px] sm:text-sm tracking-wider uppercase">
                                 {effectiveKind === 'credit_card'
                                   ? 'CREDIT'
                                   : effectiveKind === 'debit_card'
@@ -931,10 +953,10 @@ export const AccountsPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* ฝั่งขวาภายในการ์ดรวม: ตัวเลือกบัตร + ข้อมูลสรุป + ปรับยอด + ปุ่มแก้ไข/ลบ */}
+              {/* ฝั่งขวา: ซ่อนปุ่มชื่อบัตรบนมือถือ (แสดงเฉพาะ iPad / Desktop) + ข้อมูลสรุป + ปรับยอดด้วย Mini Calculator */}
               <div className="lg:col-span-6 space-y-4">
                 {profileAccounts.length > 1 && (
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="hidden md:flex flex-wrap items-center gap-2">
                     {profileAccounts.map((acc) => {
                       const isCurrent = activeAccount.id === acc.id;
                       return (
@@ -1024,18 +1046,30 @@ export const AccountsPage: React.FC = () => {
                   )}
                 </div>
 
-                {/* ปรับยอดเงินด่วน + ปุ่ม Edit / Delete */}
+                {/* ปรับยอดเงินด่วนด้วย Mini Calculator + ปุ่ม Edit / Delete */}
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                   <div className="flex items-center gap-1.5">
-                    <input
-                      type="number"
-                      step="any"
-                      min="0"
-                      value={adjustDeltaStr}
-                      onChange={(e) => setAdjustDeltaStr(e.target.value)}
-                      placeholder={lang === 'th' ? 'ยอดปรับ' : 'Amount'}
-                      className="w-28 rounded-xl bg-[#F7F7F6] px-3 py-1.5 text-xs tabular-nums text-[#18181B] ring-1 ring-[#18181B]/10 focus:bg-white focus:outline-none"
-                    />
+                    <button
+                      type="button"
+                      onClick={() => setAdjustCalcOpen(true)}
+                      className="min-w-[116px] rounded-xl bg-[#F7F7F6] hover:bg-[#EFEFEE] px-3 py-1.5 text-left text-xs tabular-nums ring-1 ring-[#18181B]/10 transition cursor-pointer flex items-center justify-between gap-2"
+                    >
+                      <span
+                        className={
+                          adjustDeltaStr ? 'text-[#18181B]' : 'text-[#71717A]'
+                        }
+                      >
+                        {adjustDeltaStr
+                          ? Number(adjustDeltaStr).toLocaleString('en-US', {
+                              maximumFractionDigits: 2,
+                            })
+                          : lang === 'th'
+                            ? 'ยอดปรับ'
+                            : 'Amount'}
+                      </span>
+                      <span className="text-[10px] text-[#71717A]">⌨</span>
+                    </button>
+
                     <button
                       type="button"
                       onClick={() => handleApplyAdjust(1)}
@@ -1096,7 +1130,7 @@ export const AccountsPage: React.FC = () => {
         </div>
       </SmoothReveal>
 
-      {/* Section 2: 3D Pie / Donut Chart แสดงสัดส่วนรายจ่ายและรายรับของแต่ละบัญชี/บัตร */}
+      {/* Section 2: 3D Pie / Donut Chart */}
       <SmoothReveal delayMs={getStaggerDelay(2)} immediate>
         <AccountRevenuePie3D
           selectedAccountId={activeAccount?.id || ''}
@@ -1104,7 +1138,7 @@ export const AccountsPage: React.FC = () => {
         />
       </SmoothReveal>
 
-      {/* Pop-up Modal สำหรับเพิ่มและปรับแต่งบัตร (Frosted Acrylic) */}
+      {/* Pop-up Modal สำหรับเพิ่มและปรับแต่งบัตร */}
       <AccountFormModal
         isOpen={modalMode !== null}
         mode={modalMode || 'add'}
@@ -1114,6 +1148,18 @@ export const AccountsPage: React.FC = () => {
         initialValues={modalInitialValues}
         onClose={handleCloseModal}
         onSubmit={handleModalSubmit}
+      />
+
+      {/* Mini Calculator สำหรับช่องปรับยอดเงินด่วน */}
+      <MiniCalculatorModal
+        open={adjustCalcOpen}
+        title={lang === 'th' ? 'กรอกยอดที่ต้องการปรับ' : 'Adjust Balance Amount'}
+        subtitle={activeAccount?.name}
+        initialValue={adjustDeltaStr}
+        currency={activeAccount?.currency || baseCurrency}
+        lang={lang}
+        onConfirm={(val) => setAdjustDeltaStr(String(val))}
+        onClose={() => setAdjustCalcOpen(false)}
       />
     </div>
   );

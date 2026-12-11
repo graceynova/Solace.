@@ -97,7 +97,6 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
     setDrillCategoryId(null);
   };
 
-  // 1. คำนวณช่วงวันที่ปัจจุบันและช่วงก่อนหน้าสำหรับเทียบ Delta
   const windowInfo = useMemo(
     () =>
       resolveAnalyticsDateWindow(
@@ -118,7 +117,6 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
     ]
   );
 
-  // 2. กรองตามมิติต่างๆ (ประเภท, หมวดหมู่, บัญชี, แท็ก)
   const dimensionFilteredTx = useMemo(
     () =>
       filterTransactionsByDimensions(
@@ -129,7 +127,6 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
     [state.transactions, activeProfile.id, filter]
   );
 
-  // 3. แยกชุดข้อมูลช่วงปัจจุบัน vs ช่วงก่อนหน้า
   const currentWindowTx = useMemo(
     () =>
       filterTransactionsByDateWindow(
@@ -150,7 +147,6 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
     [dimensionFilteredTx, windowInfo.prevStartDate, windowInfo.prevEndDate]
   );
 
-  // 4. คำนวณ KPI หลัก 4 ตัว + Period-over-Period + Daily Average vs Budget
   const kpiSummary = useMemo(
     () =>
       calculateAnalyticsKpis({
@@ -171,7 +167,6 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
     ]
   );
 
-  // 5. ชุดข้อมูล Grouped Bar Chart (6-12 เดือน)
   const monthlyBars = useMemo(
     () =>
       buildMonthlyIncomeExpenseSeries(
@@ -183,7 +178,6 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
     [dimensionFilteredTx, windowInfo.endDate, barMonthsCount, lang]
   );
 
-  // 6. ชุดข้อมูล Line / Area Trend Chart
   const trendPoints = useMemo(
     () =>
       buildTrendLineSeries({
@@ -202,7 +196,6 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
     ]
   );
 
-  // 7. ชุดข้อมูล Donut Chart ตามหมวดหมู่
   const categorySlices = useMemo(
     () =>
       buildCategorySlices({
@@ -221,7 +214,6 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
     ]
   );
 
-  // 8. สรุปตาม Behavior Tags
   const tagBreakdown = useMemo(() => {
     const map = new Map<string, { amount: number; count: number }>();
     for (const tx of currentWindowTx) {
@@ -278,7 +270,7 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
   }, [selectedActionTx, profileCategories, profileAccounts, lang]);
 
   return (
-    <div className="space-y-6 pb-24 lg:pb-8">
+    <div className="space-y-6 pb-28 lg:pb-8">
       {/* Zone 1: Unified 3D Frosted Acrylic Header & Multi-Dimensional Filter Deck */}
       <SmoothReveal
         delayMs={getStaggerDelay(0)}
@@ -303,7 +295,7 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
         />
       </SmoothReveal>
 
-      {/* Comparison Mode (Analyze 2 Columns & Radar Graph) */}
+      {/* Comparison Mode (Multi-Axis Radar) */}
       {comparisonMode && (
         <SmoothReveal
           delayMs={getStaggerDelay(1)}
@@ -363,20 +355,20 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
       {/* Zone 4: Behavior Tag Breakdown */}
       <SmoothReveal delayMs={getStaggerDelay(3)} className="relative z-0">
         <section className="rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 space-y-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-lg text-[#18181B]">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-lg text-[#18181B] leading-snug">
                 {lang === 'th'
                   ? 'รายจ่ายตามแท็กพฤติกรรม'
                   : 'Spending by Behavior Tag'}
               </h2>
-              <p className="text-xs text-[#71717A]">
+              <p className="text-xs text-[#71717A] mt-0.5 leading-snug">
                 {lang === 'th'
                   ? 'คลิกที่แท็กเพื่อกรองข้อมูลทั้งหน้าตามแท็กนั้นทันที'
                   : 'Click any tag pill to filter the entire analytics view'}
               </p>
             </div>
-            <span className="text-xs text-[#71717A] tabular-nums">
+            <span className="rounded-full bg-[#F7F7F6] px-3 py-1 text-xs text-[#71717A] ring-1 ring-[#18181B]/8 tabular-nums whitespace-nowrap shrink-0">
               {windowInfo.rangeLabel}
             </span>
           </div>

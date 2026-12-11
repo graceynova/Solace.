@@ -4,6 +4,7 @@ import { useFinance } from '../store/financeStore';
 import { LanguageCode } from '../types/finance';
 import { t } from '../utils/i18n';
 import { CategoryManagerModal } from './CategoryManagerModal';
+import { MiniCalculatorModal } from './MiniCalculatorModal';
 import { TagBadgePill } from './TagBadgePill';
 
 type DeckKey = 'categories' | 'tags' | 'exchange';
@@ -102,11 +103,16 @@ export const UnifiedDeckZone: React.FC = () => {
   const [newTagName, setNewTagName] = useState<string>('');
   const [tagError, setTagError] = useState<string>('');
 
-  // Exchange Rates state
+  // Exchange Rates state + Mini Calculator target
   const [rateDrafts, setRateDrafts] = useState<Record<string, string>>({});
   const [newCurrencyCode, setNewCurrencyCode] = useState<string>('');
   const [newCurrencyRate, setNewCurrencyRate] = useState<string>('');
   const [rateSavedNotice, setRateSavedNotice] = useState<string>('');
+  const [rateCalcTarget, setRateCalcTarget] = useState<
+    | { kind: 'existing'; code: string; currentValue: string }
+    | { kind: 'new' }
+    | null
+  >(null);
 
   useEffect(() => {
     return () => {
@@ -121,14 +127,20 @@ export const UnifiedDeckZone: React.FC = () => {
 
   useEffect(() => {
     if (!liftPopupOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && rateCalcTarget === null) {
         setLiftPopupOpen(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [liftPopupOpen]);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [liftPopupOpen, rateCalcTarget]);
 
   const activeProfileCategories = useMemo(() => {
     return (state.categories || []).filter(
@@ -255,7 +267,16 @@ export const UnifiedDeckZone: React.FC = () => {
     }, 0);
   };
 
-  const handleFrontCardMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+  // Hover Tilt เฉพาะเมาส์บนคอมพิวเตอร์เท่านั้น (ปิดบนมือถือ/ทัชสกรีน)
+  const handleFrontCardPointerMove = (
+    e: React.PointerEvent<HTMLDivElement>
+  ) => {
+    if (
+      e.pointerType !== 'mouse' ||
+      (typeof window !== 'undefined' && window.innerWidth < 768)
+    ) {
+      return;
+    }
     if (isDragging || deckMotion !== null) return;
     const rect = e.currentTarget.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
@@ -276,7 +297,7 @@ export const UnifiedDeckZone: React.FC = () => {
     });
   };
 
-  const handleFrontCardMouseLeave = () => {
+  const handleFrontCardPointerLeave = () => {
     setHoverTilt((prev) => ({ ...prev, rx: 0, ry: 0, active: false }));
   };
 
@@ -408,16 +429,18 @@ export const UnifiedDeckZone: React.FC = () => {
   return (
     <>
       <section className="rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#111113]/8 space-y-5">
-        {/* Top Bar: Zone Title + Deck Switcher Pills */}
+        {/* Top Bar: จัดการเว้นคำไม่ให้หล่นบรรทัดโดดๆ */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="text-base sm:text-lg text-[#111113] leading-snug">
-              Categories, Behavior Tags & Exchange Rates
+          <div className="min-w-0 space-y-1">
+            <h2 className="text-base sm:text-lg text-[#111113] leading-snug text-balance">
+              {lang === 'th'
+                ? 'หมวดหมู่ แท็กพฤติกรรม และอัตราแลกเปลี่ยน'
+                : 'Categories, Behavior\u00A0Tags & Exchange\u00A0Rates'}
             </h2>
-            <p className="text-xs text-[#71717A] mt-0.5">
+            <p className="text-xs text-[#71717A] leading-relaxed text-balance">
               {lang === 'th'
                 ? 'ปัดซ้าย-ขวาหรือเลือกการ์ด แล้วแตะหรือกด + เพื่อเปิดจัดการ'
-                : 'Swipe or select a card, then tap or press + to manage'}
+                : 'Swipe or pick a card, then tap to\u00A0manage'}
             </p>
           </div>
 
@@ -509,8 +532,12 @@ export const UnifiedDeckZone: React.FC = () => {
             return (
               <div
                 key={key}
-                onMouseMove={isFront ? handleFrontCardMouseMove : undefined}
-                onMouseLeave={isFront ? handleFrontCardMouseLeave : undefined}
+                onPointerMove={
+                  isFront ? handleFrontCardPointerMove : undefined
+                }
+                onPointerLeave={
+                  isFront ? handleFrontCardPointerLeave : undefined
+                }
                 onClick={() => {
                   if (didSwipeRef.current) return;
                   if (isFront) {
@@ -534,7 +561,6 @@ export const UnifiedDeckZone: React.FC = () => {
                 }}
                 className="absolute w-[264px] sm:w-[305px] h-54 sm:h-58 rounded-[28px] border p-5 flex flex-col justify-between cursor-pointer overflow-hidden"
               >
-                {/* Top Row: Tag Badge + Expand '+' Button */}
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center rounded-full bg-white/85 px-2.5 py-0.5 text-[10px] uppercase tracking-wider text-[#52525B] ring-1 ring-[#18181B]/8 whitespace-nowrap">
                     {meta.badge}
@@ -553,7 +579,6 @@ export const UnifiedDeckZone: React.FC = () => {
                   </button>
                 </div>
 
-                {/* Middle Title & Subtitle (จัด Wrap สะอาดไม่ตัดคำขาดกลาง) */}
                 <div className="space-y-1.5 min-w-0">
                   <h3 className="text-[15px] sm:text-lg text-[#18181B] leading-snug tracking-tight text-balance">
                     {meta.title}
@@ -568,7 +593,6 @@ export const UnifiedDeckZone: React.FC = () => {
                   )}
                 </div>
 
-                {/* Bottom Summary Pill */}
                 <div className="flex items-center justify-between gap-2 pt-1">
                   <span className="rounded-full bg-white/85 px-3 py-1 text-[11px] text-[#18181B] ring-1 ring-[#18181B]/8 tabular-nums whitespace-nowrap shrink-0">
                     {meta.summary}
@@ -606,7 +630,7 @@ export const UnifiedDeckZone: React.FC = () => {
               className="w-full h-[100dvh] md:h-auto md:max-h-[86vh] md:max-w-lg rounded-none md:rounded-[30px] bg-white md:ring-1 md:ring-[#18181B]/10 md:shadow-2xl flex flex-col overflow-hidden"
             >
               {/* Header */}
-              <div className="shrink-0 px-5 py-4 border-b border-[#18181B]/8 flex items-center justify-between gap-3">
+              <div className="shrink-0 px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 border-b border-[#18181B]/8 flex items-center justify-between gap-3">
                 <div>
                   <p className="text-[11px] text-[#71717A]">
                     {activeProfile.name}
@@ -627,7 +651,7 @@ export const UnifiedDeckZone: React.FC = () => {
               </div>
 
               {/* Body */}
-              <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-5">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-5">
                 {activeDeckKey === 'tags' && (
                   <>
                     <form onSubmit={handleAddTagSubmit} className="space-y-2">
@@ -687,8 +711,8 @@ export const UnifiedDeckZone: React.FC = () => {
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-xs text-[#71717A]">
                         {lang === 'th'
-                          ? 'กำหนดอัตราแลกเปลี่ยน (1 หน่วย = X THB)'
-                          : 'Set exchange rate (1 unit = X THB)'}
+                          ? 'แตะตัวเลขเรทเพื่อแก้ไขผ่านเครื่องคิดเลข (1 หน่วย = X THB)'
+                          : 'Tap rate to edit via calculator (1 unit = X THB)'}
                       </p>
                       {rateSavedNotice && (
                         <span className="rounded-full bg-emerald-50 text-[#15803D] px-2.5 py-0.5 text-[11px] whitespace-nowrap">
@@ -734,19 +758,22 @@ export const UnifiedDeckZone: React.FC = () => {
                               </span>
                             ) : (
                               <div className="flex items-center gap-2 shrink-0">
-                                <input
-                                  type="number"
-                                  step="any"
-                                  min="0"
-                                  value={draftVal}
-                                  onChange={(e) =>
-                                    setRateDrafts((prev) => ({
-                                      ...prev,
-                                      [code]: e.target.value,
-                                    }))
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setRateCalcTarget({
+                                      kind: 'existing',
+                                      code,
+                                      currentValue: draftVal,
+                                    })
                                   }
-                                  className="w-20 sm:w-24 rounded-xl bg-white px-2.5 py-1.5 text-right text-xs text-[#18181B] ring-1 ring-[#18181B]/10 tabular-nums focus:outline-none"
-                                />
+                                  className="min-w-[80px] sm:min-w-[92px] rounded-xl bg-white hover:bg-[#FAF9F6] px-3 py-1.5 text-right text-xs text-[#18181B] ring-1 ring-[#18181B]/12 tabular-nums cursor-pointer transition flex items-center justify-between gap-1.5"
+                                >
+                                  <span className="text-[10px] text-[#71717A]">
+                                    ⌨
+                                  </span>
+                                  <span>{draftVal}</span>
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -790,15 +817,24 @@ export const UnifiedDeckZone: React.FC = () => {
                             className="w-full rounded-2xl bg-[#F7F7F6] pl-9 pr-3 py-2 text-xs text-[#18181B] uppercase ring-1 ring-[#18181B]/10 focus:bg-white focus:outline-none"
                           />
                         </div>
-                        <input
-                          type="number"
-                          step="any"
-                          min="0"
-                          value={newCurrencyRate}
-                          onChange={(e) => setNewCurrencyRate(e.target.value)}
-                          placeholder="Rate"
-                          className="col-span-4 rounded-2xl bg-[#F7F7F6] px-3 py-2 text-xs text-[#18181B] tabular-nums ring-1 ring-[#18181B]/10 focus:bg-white focus:outline-none"
-                        />
+                        <button
+                          type="button"
+                          onClick={() => setRateCalcTarget({ kind: 'new' })}
+                          className="col-span-4 rounded-2xl bg-[#F7F7F6] hover:bg-[#EFEFEE] px-3 py-2 text-left text-xs tabular-nums ring-1 ring-[#18181B]/10 cursor-pointer transition flex items-center justify-between gap-1"
+                        >
+                          <span
+                            className={
+                              newCurrencyRate
+                                ? 'text-[#18181B] truncate'
+                                : 'text-[#71717A] truncate'
+                            }
+                          >
+                            {newCurrencyRate || 'Rate'}
+                          </span>
+                          <span className="text-[10px] text-[#71717A] shrink-0">
+                            ⌨
+                          </span>
+                        </button>
                         <button
                           type="submit"
                           className="col-span-3 rounded-2xl gf-tactile-dark text-white px-3 py-2 text-xs cursor-pointer whitespace-nowrap"
@@ -814,6 +850,36 @@ export const UnifiedDeckZone: React.FC = () => {
           </div>,
           document.body
         )}
+
+      {/* Mini Calculator สำหรับแก้ไขและเพิ่มอัตราแลกเปลี่ยน */}
+      <MiniCalculatorModal
+        open={rateCalcTarget !== null}
+        title={
+          rateCalcTarget?.kind === 'existing'
+            ? `${getCurrencyFlag(rateCalcTarget.code)} 1 ${rateCalcTarget.code} → THB`
+            : lang === 'th'
+              ? 'กรอกอัตราแลกเปลี่ยน (เทียบ THB)'
+              : 'Enter Exchange Rate (to THB)'
+        }
+        initialValue={
+          rateCalcTarget?.kind === 'existing'
+            ? rateCalcTarget.currentValue
+            : newCurrencyRate
+        }
+        currency="THB"
+        lang={lang}
+        onConfirm={(val) => {
+          if (rateCalcTarget?.kind === 'existing') {
+            setRateDrafts((prev) => ({
+              ...prev,
+              [rateCalcTarget.code]: String(val),
+            }));
+          } else {
+            setNewCurrencyRate(String(val));
+          }
+        }}
+        onClose={() => setRateCalcTarget(null)}
+      />
     </>
   );
 };

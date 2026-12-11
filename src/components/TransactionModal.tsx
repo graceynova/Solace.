@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useFinance } from '../store/financeStore';
 import { getTodayDateString } from '../store/seedData';
 import {
+  FinanceAccount,
   FinanceCategory,
   FinanceSubCategory,
   FinanceTransaction,
@@ -52,6 +53,91 @@ function isImageIcon(val?: string): boolean {
     val.startsWith('http://') ||
     val.startsWith('https://') ||
     val.startsWith('/')
+  );
+}
+
+function renderAccountKindIcon(acc: FinanceAccount, active: boolean) {
+  if (isImageIcon(acc.iconValue)) {
+    return (
+      <img
+        src={acc.iconValue}
+        alt={acc.name}
+        className="h-full w-full object-cover"
+      />
+    );
+  }
+
+  const stroke = active ? '#FFFFFF' : '#18181B';
+
+  if (acc.kind === 'credit_card') {
+    return (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke={stroke}
+        strokeWidth="1.8"
+        className="h-5 w-5"
+        aria-hidden="true"
+      >
+        <rect x="2.75" y="5.25" width="18.5" height="13.5" rx="2.5" />
+        <path d="M2.75 9.75h18.5M6.5 14.5h3.5" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  if (acc.kind === 'cash') {
+    return (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke={stroke}
+        strokeWidth="1.8"
+        className="h-5 w-5"
+        aria-hidden="true"
+      >
+        <rect x="2.75" y="6" width="18.5" height="12" rx="2.25" />
+        <circle cx="12" cy="12" r="2.75" />
+        <path d="M6 9.5v5M18 9.5v5" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  if (acc.kind === 'ewallet') {
+    return (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke={stroke}
+        strokeWidth="1.8"
+        className="h-5 w-5"
+        aria-hidden="true"
+      >
+        <path
+          d="M4 7.5A2.5 2.5 0 0 1 6.5 5h10.75A2.75 2.75 0 0 1 20 7.75v8.5A2.75 2.75 0 0 1 17.25 19H6.5A2.5 2.5 0 0 1 4 16.5v-9Z"
+          strokeLinejoin="round"
+        />
+        <path d="M15.5 12h4.5" strokeLinecap="round" />
+        <circle cx="16.25" cy="12" r="0.9" fill={stroke} />
+      </svg>
+    );
+  }
+
+  // Default: bank account icon
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={stroke}
+      strokeWidth="1.8"
+      className="h-5 w-5"
+      aria-hidden="true"
+    >
+      <path
+        d="M3.5 9.5 12 4.5l8.5 5M5.5 10v7M9.75 10v7M14.25 10v7M18.5 10v7M3.5 19h17"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }
 
@@ -116,11 +202,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [note, setNote] = useState<string>('');
   const [receiptImages, setReceiptImages] = useState<string[]>([]);
 
-  // Custom FX rate / actual charged base amount override for this transaction
   const [customRateToBase, setCustomRateToBase] = useState<number | null>(null);
   const [customBaseAmount, setCustomBaseAmount] = useState<number | null>(null);
 
-  // Sub-modals & Popovers
   const [profileMenuOpen, setProfileMenuOpen] = useState<boolean>(false);
   const [accountPickerTarget, setAccountPickerTarget] = useState<
     'from' | 'to' | null
@@ -135,7 +219,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   );
   const [errorMsg, setErrorMsg] = useState<string>('');
 
-  // กรองเฉพาะหมวดหมู่ที่เปิดใช้งาน (inUse !== false) และเรียงตามลำดับที่ตั้งไว้
   const availableCategories = useMemo(() => {
     const list = (state.categories || [])
       .filter(
@@ -156,7 +239,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     return filtered.length > 0 ? filtered : list;
   }, [state.categories, activeProfile.id, type]);
 
-  // จัดกลุ่ม Subcategories ตาม parentCategoryId
   const subCategoriesByParent = useMemo(() => {
     const map: Record<string, FinanceSubCategory[]> = {};
     for (const sub of state.subCategories || []) {
@@ -169,7 +251,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     return map;
   }, [state.subCategories, activeProfile.id]);
 
-  // แบ่งหมวดหมู่เป็นแถวละ 4 คอลัมน์ เพื่อกางแถบ Subcategory ใต้แถวของหมวดที่เลือกได้ทันที
   const categoryRows = useMemo(() => {
     const rows: FinanceCategory[][] = [];
     for (let i = 0; i < availableCategories.length; i += GRID_COLS) {
@@ -252,7 +333,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     baseCurrency,
   ]);
 
-  // เมื่อสลับแท็บ Expense / Income ให้เลือกหมวดแรกของฝั่งนั้นอัตโนมัติ (เฉพาะตอนสร้างรายการใหม่)
   useEffect(() => {
     if (!modalVisible || targetTx || type === 'transfer') return;
     if (
@@ -264,7 +344,19 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     }
   }, [type, modalVisible, targetTx, availableCategories, categoryId]);
 
-  // ล็อกการเลื่อนหน้าเว็บด้านหลังขณะเปิด Modal เต็มจอ
+  // กรณีสลับมาโหมด Transfer ให้เลือกบัญชีต้นทาง/ปลายทางอัตโนมัติหากยังว่าง
+  useEffect(() => {
+    if (!modalVisible || type !== 'transfer') return;
+    if (!accountId && profileAccounts[0]) {
+      setAccountId(profileAccounts[0].id);
+    }
+    const effectiveFrom = accountId || profileAccounts[0]?.id || '';
+    if ((!toAccountId || toAccountId === effectiveFrom) && profileAccounts.length > 1) {
+      const nextDest = profileAccounts.find((a) => a.id !== effectiveFrom);
+      if (nextDest) setToAccountId(nextDest.id);
+    }
+  }, [modalVisible, type, accountId, toAccountId, profileAccounts]);
+
   useEffect(() => {
     if (!modalVisible) return;
     const prevOverflow = document.body.style.overflow;
@@ -295,8 +387,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const convertedBaseAmount = !isForeignCurrency
     ? numericAmount
     : customBaseAmount !== null && customRateToBase !== null
-    ? customBaseAmount
-    : numericAmount * effectiveRateToBase;
+      ? customBaseAmount
+      : numericAmount * effectiveRateToBase;
 
   const hasCustomFxOverride =
     isForeignCurrency &&
@@ -379,6 +471,15 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     setReceiptImages((prev) => prev.filter((_, idx) => idx !== index));
   };
 
+  const handleSwapTransferAccounts = () => {
+    if (!accountId && !toAccountId) return;
+    const prevFrom = accountId;
+    const prevTo = toAccountId;
+    setAccountId(prevTo);
+    setToAccountId(prevFrom);
+    setErrorMsg('');
+  };
+
   const handleSubmitTransaction = () => {
     if (numericAmount <= 0) {
       setErrorMsg(t(lang, 'invalidAmountError'));
@@ -397,7 +498,12 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     }
 
     const fallbackCategoryId =
-      categoryId || availableCategories[0]?.id || state.categories[0]?.id || '';
+      type === 'transfer'
+        ? 'cat-transfer'
+        : categoryId ||
+          availableCategories[0]?.id ||
+          state.categories[0]?.id ||
+          '';
 
     const payload = {
       type,
@@ -408,7 +514,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       toAccountId: type === 'transfer' ? toAccountId : undefined,
       categoryId: fallbackCategoryId,
       subCategoryId: type === 'transfer' ? undefined : subCategoryId,
-      tagIds: selectedTagIds,
+      tagIds: type === 'transfer' ? [] : selectedTagIds,
       date: date || getTodayDateString(),
       time: timeStr.trim() || undefined,
       note: note.trim() || undefined,
@@ -468,7 +574,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           className="w-full h-[100dvh] md:h-auto md:max-h-[92vh] md:max-w-lg rounded-none md:rounded-[30px] bg-white md:ring-1 md:ring-[#18181B]/10 md:shadow-2xl flex flex-col overflow-hidden"
         >
           {/* ==================== 1. COMPACT TOP HEADER ==================== */}
-          <div className="shrink-0 bg-white/95 backdrop-blur-md px-4 sm:px-5 pt-3.5 pb-0 border-b border-[#18181B]/8">
+          <div className="shrink-0 bg-white/95 backdrop-blur-md px-4 sm:px-5 pt-[max(0.875rem,env(safe-area-inset-top))] pb-0 border-b border-[#18181B]/8">
             <div className="flex items-center justify-between gap-2 pb-2.5">
               <button
                 type="button"
@@ -554,7 +660,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             </div>
           </div>
 
-          {/* ==================== 2. SCROLLABLE CATEGORY GRID (FULL FOCUS) ==================== */}
+          {/* ==================== 2. MAIN SCROLLABLE AREA ==================== */}
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-5 py-3.5 space-y-3">
             {errorMsg && (
               <div className="rounded-2xl bg-rose-50 px-3.5 py-2 text-xs text-[#E11D48] ring-1 ring-rose-500/20">
@@ -562,273 +668,421 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               </div>
             )}
 
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-[#71717A]">
-                {type === 'transfer'
-                  ? lang === 'th'
-                    ? 'หมวดหมู่การโอน (ไม่บังคับ)'
-                    : 'Transfer Category (Optional)'
-                  : t(lang, 'selectCategoryLabel')}
-              </span>
-
-              <button
-                type="button"
-                onClick={() => setCategoryManagerOpen(true)}
-                className="inline-flex items-center gap-1 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] px-2.5 py-1 text-[11px] text-[#18181B] ring-1 ring-[#18181B]/8 transition cursor-pointer"
-              >
-                <span>⚙</span>
-                <span>{lang === 'th' ? 'จัดการหมวดหมู่' : 'Manage'}</span>
-              </button>
-            </div>
-
-            <div className="space-y-2.5 pb-2">
-              {categoryRows.map((rowCats, rowIdx) => {
-                const selectedInThisRow = rowCats.find(
-                  (c) => c.id === categoryId
-                );
-                const rowSubs =
-                  type !== 'transfer' && selectedInThisRow
-                    ? subCategoriesByParent[selectedInThisRow.id] || []
-                    : [];
-
-                return (
-                  <div key={`cat-row-${rowIdx}`} className="space-y-2">
-                    <div className="grid grid-cols-4 gap-x-2 gap-y-3">
-                      {rowCats.map((cat) => {
-                        const isSelected = categoryId === cat.id;
-                        const label = getCategoryLabel(cat, lang);
-                        const hasSubs =
-                          type !== 'transfer' &&
-                          (subCategoriesByParent[cat.id] || []).length > 0;
-
-                        return (
-                          <button
-                            key={cat.id}
-                            type="button"
-                            onClick={() => {
-                              setCategoryId(cat.id);
-                              if (categoryId !== cat.id) {
-                                setSubCategoryId(undefined);
-                              }
-                            }}
-                            className="group flex flex-col items-center text-center focus:outline-none cursor-pointer"
-                          >
-                            {/* Border เฉพาะกรอบไอคอนของหมวดที่เลือก (ไม่มี Outline ล้อมชื่อ) */}
-                            <div
-                              className={`relative h-12 w-12 rounded-2xl bg-[#F7F7F6] group-hover:bg-[#EFEFEE] overflow-hidden flex items-center justify-center transition ${
-                                isSelected
-                                  ? 'border-2 border-[#18181B] bg-white shadow-2xs'
-                                  : 'border border-[#18181B]/8'
-                              }`}
-                            >
-                              {renderIconContent(cat.iconValue, label)}
-
-                              {hasSubs && (
-                                <span
-                                  aria-hidden="true"
-                                  className="absolute bottom-1 right-1 h-1.5 w-1.5 rounded-full bg-[#18181B]/45"
-                                />
-                              )}
-                            </div>
-
-                            <span
-                              className={`mt-1.5 w-full px-0.5 text-[11px] leading-tight line-clamp-2 ${
-                                isSelected
-                                  ? 'text-[#18181B]'
-                                  : 'text-[#52525B]'
-                              }`}
-                            >
-                              {label}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {/* แถบเลือก Sub-categories ใต้แถวทันทีเมื่อหมวดที่เลือกมีหมวดย่อย */}
-                    {selectedInThisRow && rowSubs.length > 0 && (
-                      <div className="rounded-2xl bg-[#F7F7F6] p-2.5 ring-1 ring-[#18181B]/8 flex items-start gap-2.5 overflow-x-auto">
+            {type === 'transfer' ? (
+              /* ==================== TRANSFER MODE: เฉพาะไอคอนบัญชีเงินเท่านั้น ==================== */
+              <div className="space-y-4 pb-2">
+                {profileAccounts.length < 2 ? (
+                  <div className="rounded-2xl bg-[#F7F7F6] p-6 text-center text-xs text-[#71717A]">
+                    {lang === 'th'
+                      ? 'ต้องมีบัญชีอย่างน้อย 2 บัญชีเพื่อโอนเงินระหว่างบัญชี'
+                      : 'Add at least 2 accounts to transfer funds between accounts.'}
+                  </div>
+                ) : (
+                  <>
+                    {/* บัญชีต้นทาง (From Account Icons) */}
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs text-[#71717A]">
+                          {lang === 'th' ? 'โอนจากบัญชี' : 'From Account'}
+                        </span>
                         <button
                           type="button"
-                          onClick={() => setSubCategoryId(undefined)}
-                          className="flex flex-col items-center text-center w-14 shrink-0 cursor-pointer"
+                          onClick={handleSwapTransferAccounts}
+                          className="rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] px-2.5 py-1 text-[11px] text-[#18181B] ring-1 ring-[#18181B]/8 cursor-pointer transition"
                         >
-                          <div
-                            className={`h-10 w-10 rounded-xl bg-white overflow-hidden flex items-center justify-center transition ${
-                              !subCategoryId
-                                ? 'border-2 border-[#18181B]'
-                                : 'border border-[#18181B]/10'
-                            }`}
-                          >
-                            {renderIconContent(
-                              selectedInThisRow.iconValue,
-                              getCategoryLabel(selectedInThisRow, lang),
-                              'h-5 w-5 text-base'
-                            )}
-                          </div>
-                          <span className="mt-1 w-full text-[10px] leading-tight text-[#18181B] truncate">
-                            {lang === 'th' ? 'ทั่วไป' : 'General'}
-                          </span>
+                          ⇄ {lang === 'th' ? 'สลับบัญชี' : 'Swap'}
                         </button>
+                      </div>
 
-                        {rowSubs.map((sub) => {
-                          const subSelected = subCategoryId === sub.id;
-                          const subLabel = getCategoryLabel(sub, lang);
+                      <div className="grid grid-cols-4 gap-x-2 gap-y-3">
+                        {profileAccounts.map((acc) => {
+                          const isSelected = accountId === acc.id;
                           return (
                             <button
-                              key={sub.id}
+                              key={`from-${acc.id}`}
                               type="button"
-                              onClick={() => setSubCategoryId(sub.id)}
-                              className="flex flex-col items-center text-center w-14 shrink-0 cursor-pointer"
+                              onClick={() => {
+                                setAccountId(acc.id);
+                                if (toAccountId === acc.id) {
+                                  const alt = profileAccounts.find(
+                                    (other) => other.id !== acc.id
+                                  );
+                                  setToAccountId(alt?.id || '');
+                                }
+                                if (!isForeignCurrency) {
+                                  setCurrency(acc.currency);
+                                }
+                                if (errorMsg) setErrorMsg('');
+                              }}
+                              className="group flex flex-col items-center text-center focus:outline-none cursor-pointer"
                             >
                               <div
-                                className={`h-10 w-10 rounded-xl bg-white overflow-hidden flex items-center justify-center transition ${
-                                  subSelected
-                                    ? 'border-2 border-[#18181B]'
-                                    : 'border border-[#18181B]/10'
+                                style={
+                                  !isImageIcon(acc.iconValue) && isSelected
+                                    ? { backgroundColor: '#18181B' }
+                                    : undefined
+                                }
+                                className={`h-13 w-13 rounded-2xl overflow-hidden flex items-center justify-center transition ${
+                                  isSelected
+                                    ? 'border-2 border-[#18181B] bg-[#18181B] text-white shadow-xs'
+                                    : 'border border-[#18181B]/10 bg-[#F7F7F6] group-hover:bg-[#EFEFEE]'
                                 }`}
                               >
-                                {renderIconContent(
-                                  sub.iconValue || selectedInThisRow.iconValue,
-                                  subLabel,
-                                  'h-5 w-5 text-base'
-                                )}
+                                {renderAccountKindIcon(acc, isSelected)}
                               </div>
                               <span
-                                className={`mt-1 w-full text-[10px] leading-tight line-clamp-1 ${
-                                  subSelected
+                                className={`mt-1.5 w-full px-0.5 text-[11px] leading-tight line-clamp-2 ${
+                                  isSelected
                                     ? 'text-[#18181B]'
                                     : 'text-[#52525B]'
                                 }`}
                               >
-                                {subLabel}
+                                {acc.name}
                               </span>
                             </button>
                           );
                         })}
                       </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+                    </div>
+
+                    <div className="flex items-center justify-center">
+                      <span className="h-7 w-7 rounded-full bg-[#F7F7F6] ring-1 ring-[#18181B]/8 text-xs text-[#71717A] flex items-center justify-center">
+                        ↓
+                      </span>
+                    </div>
+
+                    {/* บัญชีปลายทาง (To Account Icons) */}
+                    <div className="space-y-2.5">
+                      <span className="block text-xs text-[#71717A]">
+                        {lang === 'th' ? 'โอนเข้าบัญชี' : 'To Account'}
+                      </span>
+
+                      <div className="grid grid-cols-4 gap-x-2 gap-y-3">
+                        {profileAccounts.map((acc) => {
+                          const isSameAsSource = acc.id === accountId;
+                          const isSelected = toAccountId === acc.id;
+                          return (
+                            <button
+                              key={`to-${acc.id}`}
+                              type="button"
+                              disabled={isSameAsSource}
+                              onClick={() => {
+                                setToAccountId(acc.id);
+                                if (errorMsg) setErrorMsg('');
+                              }}
+                              className={`group flex flex-col items-center text-center focus:outline-none ${
+                                isSameAsSource
+                                  ? 'opacity-35 cursor-not-allowed'
+                                  : 'cursor-pointer'
+                              }`}
+                            >
+                              <div
+                                style={
+                                  !isImageIcon(acc.iconValue) && isSelected
+                                    ? { backgroundColor: '#18181B' }
+                                    : undefined
+                                }
+                                className={`h-13 w-13 rounded-2xl overflow-hidden flex items-center justify-center transition ${
+                                  isSelected
+                                    ? 'border-2 border-[#18181B] bg-[#18181B] text-white shadow-xs'
+                                    : 'border border-[#18181B]/10 bg-[#F7F7F6] group-hover:bg-[#EFEFEE]'
+                                }`}
+                              >
+                                {renderAccountKindIcon(acc, isSelected)}
+                              </div>
+                              <span
+                                className={`mt-1.5 w-full px-0.5 text-[11px] leading-tight line-clamp-2 ${
+                                  isSelected
+                                    ? 'text-[#18181B]'
+                                    : 'text-[#52525B]'
+                                }`}
+                              >
+                                {acc.name}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+            ) : (
+              /* ==================== EXPENSE / INCOME MODE: CATEGORY GRID ==================== */
+              <>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-[#71717A]">
+                    {t(lang, 'selectCategoryLabel')}
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={() => setCategoryManagerOpen(true)}
+                    className="inline-flex items-center gap-1 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] px-2.5 py-1 text-[11px] text-[#18181B] ring-1 ring-[#18181B]/8 transition cursor-pointer"
+                  >
+                    <span>⚙</span>
+                    <span>{lang === 'th' ? 'จัดการหมวดหมู่' : 'Manage'}</span>
+                  </button>
+                </div>
+
+                <div className="space-y-2.5 pb-2">
+                  {categoryRows.map((rowCats, rowIdx) => {
+                    const selectedInThisRow = rowCats.find(
+                      (c) => c.id === categoryId
+                    );
+                    const rowSubs = selectedInThisRow
+                      ? subCategoriesByParent[selectedInThisRow.id] || []
+                      : [];
+
+                    return (
+                      <div key={`cat-row-${rowIdx}`} className="space-y-2">
+                        <div className="grid grid-cols-4 gap-x-2 gap-y-3">
+                          {rowCats.map((cat) => {
+                            const isSelected = categoryId === cat.id;
+                            const label = getCategoryLabel(cat, lang);
+                            const hasSubs =
+                              (subCategoriesByParent[cat.id] || []).length > 0;
+
+                            return (
+                              <button
+                                key={cat.id}
+                                type="button"
+                                onClick={() => {
+                                  setCategoryId(cat.id);
+                                  if (categoryId !== cat.id) {
+                                    setSubCategoryId(undefined);
+                                  }
+                                }}
+                                className="group flex flex-col items-center text-center focus:outline-none cursor-pointer"
+                              >
+                                <div
+                                  className={`relative h-12 w-12 rounded-2xl bg-[#F7F7F6] group-hover:bg-[#EFEFEE] overflow-hidden flex items-center justify-center transition ${
+                                    isSelected
+                                      ? 'border-2 border-[#18181B] bg-white shadow-2xs'
+                                      : 'border border-[#18181B]/8'
+                                  }`}
+                                >
+                                  {renderIconContent(cat.iconValue, label)}
+
+                                  {hasSubs && (
+                                    <span
+                                      aria-hidden="true"
+                                      className="absolute bottom-1 right-1 h-1.5 w-1.5 rounded-full bg-[#18181B]/45"
+                                    />
+                                  )}
+                                </div>
+
+                                <span
+                                  className={`mt-1.5 w-full px-0.5 text-[11px] leading-tight line-clamp-2 ${
+                                    isSelected
+                                      ? 'text-[#18181B]'
+                                      : 'text-[#52525B]'
+                                  }`}
+                                >
+                                  {label}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {selectedInThisRow && rowSubs.length > 0 && (
+                          <div className="rounded-2xl bg-[#F7F7F6] p-2.5 ring-1 ring-[#18181B]/8 flex items-start gap-2.5 overflow-x-auto">
+                            <button
+                              type="button"
+                              onClick={() => setSubCategoryId(undefined)}
+                              className="flex flex-col items-center text-center w-14 shrink-0 cursor-pointer"
+                            >
+                              <div
+                                className={`h-10 w-10 rounded-xl bg-white overflow-hidden flex items-center justify-center transition ${
+                                  !subCategoryId
+                                    ? 'border-2 border-[#18181B]'
+                                    : 'border border-[#18181B]/10'
+                                }`}
+                              >
+                                {renderIconContent(
+                                  selectedInThisRow.iconValue,
+                                  getCategoryLabel(selectedInThisRow, lang),
+                                  'h-5 w-5 text-base'
+                                )}
+                              </div>
+                              <span className="mt-1 w-full text-[10px] leading-tight text-[#18181B] truncate">
+                                {lang === 'th' ? 'ทั่วไป' : 'General'}
+                              </span>
+                            </button>
+
+                            {rowSubs.map((sub) => {
+                              const subSelected = subCategoryId === sub.id;
+                              const subLabel = getCategoryLabel(sub, lang);
+                              return (
+                                <button
+                                  key={sub.id}
+                                  type="button"
+                                  onClick={() => setSubCategoryId(sub.id)}
+                                  className="flex flex-col items-center text-center w-14 shrink-0 cursor-pointer"
+                                >
+                                  <div
+                                    className={`h-10 w-10 rounded-xl bg-white overflow-hidden flex items-center justify-center transition ${
+                                      subSelected
+                                        ? 'border-2 border-[#18181B]'
+                                        : 'border border-[#18181B]/10'
+                                    }`}
+                                  >
+                                    {renderIconContent(
+                                      sub.iconValue ||
+                                        selectedInThisRow.iconValue,
+                                      subLabel,
+                                      'h-5 w-5 text-base'
+                                    )}
+                                  </div>
+                                  <span
+                                    className={`mt-1 w-full text-[10px] leading-tight line-clamp-1 ${
+                                      subSelected
+                                        ? 'text-[#18181B]'
+                                        : 'text-[#52525B]'
+                                    }`}
+                                  >
+                                    {subLabel}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
           </div>
 
           {/* ==================== 3. FLOATING QUICK-ACTION BAR (เหนือเครื่องคิดเลข) ==================== */}
           <div className="shrink-0 bg-white px-3.5 sm:px-4 pt-2 pb-2.5 border-t border-[#18181B]/6">
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-              {/* Account Selector Pill(s) */}
-              {type === 'transfer' ? (
-                <>
+            <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 min-w-0 flex-1 overflow-x-auto no-scrollbar">
+                {/* Account Selector Pill(s) */}
+                {type === 'transfer' ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setAccountPickerTarget('from')}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] px-3 py-1.5 text-xs text-[#18181B] ring-1 ring-[#18181B]/10 transition cursor-pointer shrink-0 max-w-[140px]"
+                    >
+                      <span className="truncate">
+                        {selectedAccount
+                          ? selectedAccount.name
+                          : lang === 'th'
+                            ? 'ต้นทาง'
+                            : 'From'}
+                      </span>
+                    </button>
+
+                    <span className="text-xs text-[#A1A1AA] shrink-0">→</span>
+
+                    <button
+                      type="button"
+                      onClick={() => setAccountPickerTarget('to')}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] px-3 py-1.5 text-xs text-[#18181B] ring-1 ring-[#18181B]/10 transition cursor-pointer shrink-0 max-w-[140px]"
+                    >
+                      <span className="truncate">
+                        {selectedToAccount
+                          ? selectedToAccount.name
+                          : lang === 'th'
+                            ? 'ปลายทาง'
+                            : 'To'}
+                      </span>
+                    </button>
+                  </>
+                ) : (
                   <button
                     type="button"
                     onClick={() => setAccountPickerTarget('from')}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] px-3 py-1.5 text-xs text-[#18181B] ring-1 ring-[#18181B]/10 transition cursor-pointer shrink-0 max-w-[155px]"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] px-3 py-1.5 text-xs text-[#18181B] ring-1 ring-[#18181B]/10 transition cursor-pointer shrink-0 max-w-[190px]"
                   >
-                    <span className="text-[11px] text-[#71717A] shrink-0">
-                      {lang === 'th' ? 'จาก' : 'From'}
-                    </span>
+                    <span className="text-xs leading-none shrink-0">💳</span>
                     <span className="truncate">
                       {selectedAccount
                         ? selectedAccount.name
                         : lang === 'th'
-                        ? 'เลือกบัญชี'
-                        : 'Select'}
+                          ? 'ไม่ผูกบัญชี'
+                          : 'Unbound'}
+                    </span>
+                    <span className="text-[10px] text-[#71717A] shrink-0">
+                      ▾
                     </span>
                   </button>
+                )}
 
-                  <span className="text-xs text-[#A1A1AA] shrink-0">→</span>
-
+                {/* FX Conversion Pill */}
+                {isForeignCurrency && (
                   <button
                     type="button"
-                    onClick={() => setAccountPickerTarget('to')}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] px-3 py-1.5 text-xs text-[#18181B] ring-1 ring-[#18181B]/10 transition cursor-pointer shrink-0 max-w-[155px]"
+                    onClick={() => setFxModalOpen(true)}
+                    title={
+                      lang === 'th'
+                        ? 'แตะเพื่อปรับเรทหรือแก้ยอดเงินที่ถูกตัดจริง'
+                        : 'Tap to adjust exchange rate or actual charged amount'
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs tabular-nums transition cursor-pointer shrink-0 ${
+                      hasCustomFxOverride
+                        ? 'bg-[#18181B] text-white'
+                        : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/12'
+                    }`}
                   >
-                    <span className="text-[11px] text-[#71717A] shrink-0">
-                      {lang === 'th' ? 'ไป' : 'To'}
-                    </span>
-                    <span className="truncate">
-                      {selectedToAccount
-                        ? selectedToAccount.name
-                        : lang === 'th'
-                        ? 'เลือกบัญชี'
-                        : 'Select'}
-                    </span>
+                    {numericAmount > 0 ? (
+                      <span>
+                        ≈ {formatMoney(convertedBaseAmount, baseCurrency, locale)}
+                      </span>
+                    ) : (
+                      <span>
+                        1 {currency} = {Number(effectiveRateToBase.toFixed(2))}{' '}
+                        {baseCurrency}
+                      </span>
+                    )}
+                    <span className="text-[10px] opacity-75">✎</span>
                   </button>
-                </>
-              ) : (
+                )}
+              </div>
+
+              {/* Behavior Tag Icon Button (ย้ายไปขวาสุด + เปลี่ยนจาก #Tag เป็นไอคอนแท็กแทน และซ่อนในโหมด Transfer) */}
+              {type !== 'transfer' && (
                 <button
                   type="button"
-                  onClick={() => setAccountPickerTarget('from')}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] px-3 py-1.5 text-xs text-[#18181B] ring-1 ring-[#18181B]/10 transition cursor-pointer shrink-0 max-w-[180px]"
-                >
-                  <span className="text-xs leading-none shrink-0">💳</span>
-                  <span className="truncate">
-                    {selectedAccount
-                      ? selectedAccount.name
-                      : lang === 'th'
-                      ? 'ไม่ผูกบัญชี'
-                      : 'Unbound'}
-                  </span>
-                  <span className="text-[10px] text-[#71717A] shrink-0">▾</span>
-                </button>
-              )}
-
-              {/* Behavior Tag Picker Pill */}
-              <button
-                type="button"
-                onClick={() => setTagPickerOpen(true)}
-                aria-label={lang === 'th' ? 'เลือกแท็ก' : 'Select Tags'}
-                className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs transition cursor-pointer shrink-0 ${
-                  selectedTagIds.length > 0
-                    ? 'bg-[#18181B] text-white'
-                    : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10'
-                }`}
-              >
-                <span>#</span>
-                <span>
-                  {selectedTagIds.length > 0
-                    ? `${selectedTagIds.length}`
-                    : lang === 'th'
-                    ? 'แท็ก'
-                    : 'Tag'}
-                </span>
-              </button>
-
-              {/* FX Conversion Pill (ช่องเล็กๆ แสดงยอดแปลงเป็นเงินบาท + กดแก้ยอดตัดจริงได้) */}
-              {isForeignCurrency && (
-                <button
-                  type="button"
-                  onClick={() => setFxModalOpen(true)}
-                  title={
-                    lang === 'th'
-                      ? 'แตะเพื่อปรับเรทหรือแก้ยอดเงินที่ถูกตัดจริง'
-                      : 'Tap to adjust exchange rate or actual charged amount'
-                  }
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs tabular-nums transition cursor-pointer shrink-0 ${
-                    hasCustomFxOverride
+                  onClick={() => setTagPickerOpen(true)}
+                  aria-label={lang === 'th' ? 'เลือกแท็ก' : 'Select Tags'}
+                  title={lang === 'th' ? 'แท็กพฤติกรรม' : 'Behavior Tags'}
+                  className={`relative ml-auto h-9 px-3 rounded-full inline-flex items-center justify-center gap-1 transition cursor-pointer shrink-0 ${
+                    selectedTagIds.length > 0
                       ? 'bg-[#18181B] text-white'
-                      : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/12'
+                      : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10'
                   }`}
                 >
-                  {numericAmount > 0 ? (
-                    <span>
-                      ≈ {formatMoney(convertedBaseAmount, baseCurrency, locale)}
-                    </span>
-                  ) : (
-                    <span>
-                      1 {currency} = {Number(effectiveRateToBase.toFixed(2))}{' '}
-                      {baseCurrency}
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="h-4 w-4 shrink-0"
+                    aria-hidden="true"
+                  >
+                    <path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82Z" />
+                    <circle cx="7" cy="7" r="1.25" fill="currentColor" />
+                  </svg>
+                  {selectedTagIds.length > 0 && (
+                    <span className="text-[11px] leading-none tabular-nums">
+                      {selectedTagIds.length}
                     </span>
                   )}
-                  <span className="text-[10px] opacity-75">✎</span>
                 </button>
               )}
             </div>
           </div>
 
-          {/* ==================== 4. STICKY BOTTOM CALCULATOR (ไม่แก้ไข UI เดิม) ==================== */}
-          <div className="shrink-0">
+          {/* ==================== 4. STICKY BOTTOM CALCULATOR ==================== */}
+          <div className="shrink-0 pb-[env(safe-area-inset-bottom)]">
             <AmountCalculator
               value={amountStr}
               onChange={handleAmountChange}
@@ -850,7 +1104,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         </div>
       </div>
 
-      {/* Sub-Modal 1: Account Picker (with Unbound option) */}
+      {/* Sub-Modal 1: Account Picker */}
       <TransactionAccountPickerModal
         open={accountPickerTarget !== null}
         accounts={profileAccounts}
@@ -888,7 +1142,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         onClose={() => setAccountPickerTarget(null)}
       />
 
-      {/* Sub-Modal 2: Behavior Tag Picker (+ Add a tag popup) */}
+      {/* Sub-Modal 2: Behavior Tag Picker */}
       <TransactionTagPickerModal
         open={tagPickerOpen}
         tags={profileTags}
@@ -900,7 +1154,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         onClose={() => setTagPickerOpen(false)}
       />
 
-      {/* Sub-Modal 3: Exchange Rate Settings (แก้ยอดตัดจริงเป็นสกุลเงินหลักโดยไม่กระทบยอดที่จ่าย) */}
+      {/* Sub-Modal 3: Exchange Rate Settings */}
       <ExchangeRateSettingsModal
         open={fxModalOpen}
         amount={numericAmount}
@@ -923,7 +1177,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full md:max-w-sm rounded-t-[30px] md:rounded-[30px] bg-white p-5 ring-1 ring-[#18181B]/10 shadow-2xl space-y-4"
+            className="w-full md:max-w-sm rounded-t-[30px] md:rounded-[30px] bg-white p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] ring-1 ring-[#18181B]/10 shadow-2xl space-y-4"
           >
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-base text-[#18181B]">
@@ -968,7 +1222,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             <button
               type="button"
               onClick={() => setDatePickerOpen(false)}
-              className="w-full rounded-2xl bg-[#18181B] hover:opacity-90 text-white py-2.5 text-xs cursor-pointer transition"
+              className="w-full rounded-2xl gf-tactile-dark py-2.5 text-xs cursor-pointer"
             >
               {lang === 'th' ? 'ตกลง' : 'Done'}
             </button>

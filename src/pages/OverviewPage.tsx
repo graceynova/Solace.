@@ -160,7 +160,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   const [selectedActionTx, setSelectedActionTx] =
     useState<FinanceTransaction | null>(null);
 
-  // ซิงก์สีปฏิทิน (Logged / No spend / Today) จาก CalendarPage
   const [calColors, setCalColors] = useState<CalendarThemeColors>(() =>
     loadCalendarColors(activeProfile.id)
   );
@@ -178,7 +177,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
     };
   }, [activeProfile.id]);
 
-  // สถานะสำหรับปรับแต่ง KPI Card เมื่อกดค้าง (Long-Press)
   const [kpiStyles, setKpiStyles] = useState<
     Partial<Record<KpiCardKey, KpiCardCustomStyle>>
   >(() => loadKpiCustomStyles(activeProfile.id));
@@ -776,7 +774,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
     };
   }, [selectedActionTx, categoryInfoById, accountNameById, lang]);
 
-  // Helper สร้างสไตล์ Frosted Acrylic + รูปพื้นหลังสีตรงต้นฉบับ
   const resolveKpiSurface = (
     key: KpiCardKey,
     defaultClass: string,
@@ -847,22 +844,34 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       : '0%';
 
   return (
-    <div className="space-y-6 pb-24 lg:pb-16">
+    <div className="space-y-6 pb-28 lg:pb-16">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div className="min-w-0">
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1C1C1E]">
             {activeProfile.name}
           </h1>
-          <p className="text-xs text-[#6E6E73] mt-1 tabular-nums">
-            {monthNameLabel} {yearNum} • {t(lang, 'baseCurrency')}:{' '}
-            <strong className="text-[#1C1C1E]">
-              <DotMatrixMoney value={currency === 'THB' ? '฿' : currency} />
-            </strong>{' '}
-            • {t(lang, 'carryOver')}:{' '}
-            <strong className="text-[#1C1C1E]">
-              <DotMatrixMoney value={formatMoney(carryOver, currency, locale)} />
-            </strong>
-          </p>
+          {/* ป้องกันสัญลักษณ์ ฿ แยกบรรทัดออกจากตัวเลข Carry Over */}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#6E6E73] mt-1 tabular-nums">
+            <span className="whitespace-nowrap">
+              {monthNameLabel} {yearNum}
+            </span>
+            <span aria-hidden="true">•</span>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              <span>{t(lang, 'baseCurrency')}:</span>
+              <strong className="text-[#1C1C1E]">
+                <DotMatrixMoney value={currency === 'THB' ? '฿' : currency} />
+              </strong>
+            </span>
+            <span aria-hidden="true">•</span>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              <span>{t(lang, 'carryOver')}:</span>
+              <strong className="text-[#1C1C1E] whitespace-nowrap">
+                <DotMatrixMoney
+                  value={formatMoney(carryOver, currency, locale)}
+                />
+              </strong>
+            </span>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -888,7 +897,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </div>
       </div>
 
-      {/* แถว KPI Cards 4 ใบ: Frosted Acrylic + ฟอนต์ Dot-Matrix */}
+      {/* แถว KPI Cards 4 ใบ */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch">
         {/* KPI 1: Left overall budget */}
         <SmoothReveal
@@ -1267,7 +1276,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </SmoothReveal>
       </div>
 
-      {/* แถวกลาง 3 คอลัมน์: Vertical Bio ID Card | Logging streak (ซิงก์สีปฏิทิน) | Coming up */}
+      {/* แถวกลาง 3 คอลัมน์: Vertical Bio ID Card | Logging streak | Coming up */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
         <OverviewBioIdCard />
 
@@ -1676,7 +1685,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </div>
       </div>
 
-      {/* Pop-up เลือก Edit หรือ Delete เมื่อคลิกที่แถวรายการ */}
+      {/* Pop-up เลือก Edit หรือ Delete */}
       <TransactionRowActionModal
         tx={selectedActionTx}
         lang={lang}
@@ -1690,7 +1699,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         onDelete={deleteTransaction}
       />
 
-      {/* Pop-up ปรับแต่งรูปพื้นหลัง & สีตัวอักษรของ KPI Card (Color Preview ทรงวงกลม) */}
+      {/* Pop-up ปรับแต่ง KPI Card */}
       {editingKpiKey !== null &&
         typeof document !== 'undefined' &&
         createPortal(
@@ -1730,7 +1739,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 </div>
               )}
 
-              {/* อัปโหลดรูปพื้นหลัง */}
               <div className="rounded-2xl bg-[#F7F7F6] p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
@@ -1785,7 +1793,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 )}
               </div>
 
-              {/* เลือกสีตัวหนังสือ (Preview สีเป็นวงกลม) */}
               <div className="rounded-2xl bg-[#F7F7F6] p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs text-[#18181B] whitespace-nowrap">

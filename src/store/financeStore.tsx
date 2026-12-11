@@ -595,12 +595,18 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
 
   const hydratedCloudUserRef = useRef<string | null>(null);
-  const skipNextAutoSaveRef = useRef<boolean>(false);
+  const isApplyingCloudRef = useRef<boolean>(false);
+  const hasPendingLocalSaveRef = useRef<boolean>(false);
+  const lastSyncAtRef = useRef<string | null>(null);
+  const lastFocusPullMsRef = useRef<number>(0);
 
-  // สลับข้อมูลทันทีเมื่อ Login หรือ Logout
+  // 1. สลับข้อมูลและซิงก์กับ Supabase ทันทีเมื่อ Login / Logout
   useEffect(() => {
     if (!authUserId) {
       hydratedCloudUserRef.current = null;
+      isApplyingCloudRef.current = false;
+      hasPendingLocalSaveRef.current = false;
+      lastSyncAtRef.current = null;
       setCloudStatus('local');
       setLastSyncAt(null);
       setState(createGuestEmptyState(loadGuestLanguage()));
@@ -608,45 +614,76 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
     }
 
     const localState = loadUserStateFromLocal(authUserId);
-    skipNextAutoSaveRef.current = true;
+    isApplyingCloudRef.current = true;
     setState(localState);
 
     if (!isSupabaseConfigured || !supabase) {
+      hydratedCloudUserRef.current = authUserId;
       setCloudStatus('local');
       return;
     }
 
+    const client = supabase;
     let active = true;
     setCloudStatus('syncing');
 
-    supabase
+    client
       .from('grace_finance_states')
       .select('payload, updated_at')
       .eq('user_id', authUserId)
       .maybeSingle()
-      .then(({ data, error }) => {
+      .then(async ({ data, error }) => {
         if (!active) return;
         if (error) {
+          console.error('[silkysolace] Supabase fetch failed:', error.message);
+          hydratedCloudUserRef.current = authUserId;
           setCloudStatus('error');
           return;
         }
+
         hydratedCloudUserRef.current = authUserId;
+
         if (
           data?.payload &&
           Array.isArray((data.payload as FinanceState).profiles) &&
           (data.payload as FinanceState).profiles.length > 0
         ) {
-          skipNextAutoSaveRef.current = true;
-          setState(
-            hydrateWithSubCategories({
-              ...createSeedFinanceState(),
-              ...(data.payload as FinanceState),
-            })
-          );
-          setLastSyncAt(data.updated_at || new Date().toISOString());
+          const cloudHydrated = hydrateWithSubCategories({
+            ...createSeedFinanceState(),
+            ...(data.payload as FinanceState),
+          });
+          isApplyingCloudRef.current = true;
+          setState(cloudHydrated);
+          const syncTs = data.updated_at || new Date().toISOString();
+          lastSyncAtRef.current = syncTs;
+          setLastSyncAt(syncTs);
           setCloudStatus('synced');
         } else {
-          setCloudStatus('synced');
+          // บน Cloud ยังไม่มีข้อมูลของบัญชีนี้ -> อัปโหลดข้อมูลชุดปัจจุบันขึ้น Cloud ทันทีเพื่อให้เครื่องอื่นเห็นตรงกัน
+          const nowIso = new Date().toISOString();
+          const { error: upsertErr } = await client
+            .from('grace_finance_states')
+            .upsert(
+              {
+                user_id: authUserId,
+                payload: localState,
+                updated_at: nowIso,
+              },
+              { onConflict: 'user_id' }
+            );
+
+          if (!active) return;
+          if (upsertErr) {
+            console.error(
+              '[silkysolace] Initial cloud push failed:',
+              upsertErr.message
+            );
+            setCloudStatus('error');
+          } else {
+            lastSyncAtRef.current = nowIso;
+            setLastSyncAt(nowIso);
+            setCloudStatus('synced');
+          }
         }
       });
 
@@ -655,7 +692,63 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
     };
   }, [authUserId]);
 
-  // บันทึกลง localStorage เฉพาะตอนที่เข้าสู่ระบบแล้วเท่านั้น
+  // 2. ดึงข้อมูลล่าสุดจาก Supabase อัตโนมัติเมื่อสลับกลับมาเปิดหน้าเว็บ/แอป (Cross-Device Sync)
+  useEffect(() => {
+    if (!authUserId || !isSupabaseConfigured || !supabase) return;
+    const client = supabase;
+
+    const pullLatestFromCloud = () => {
+      if (hydratedCloudUserRef.current !== authUserId) return;
+      if (hasPendingLocalSaveRef.current) return;
+      const nowMs = Date.now();
+      if (nowMs - lastFocusPullMsRef.current < 5000) return;
+      lastFocusPullMsRef.current = nowMs;
+
+      client
+        .from('grace_finance_states')
+        .select('payload, updated_at')
+        .eq('user_id', authUserId)
+        .maybeSingle()
+        .then(({ data, error }) => {
+          if (error || !data?.payload) return;
+          const remoteTs = data.updated_at || '';
+          const localTs = lastSyncAtRef.current || '';
+          if (remoteTs && localTs && remoteTs <= localTs) return;
+
+          const remotePayload = data.payload as FinanceState;
+          if (
+            Array.isArray(remotePayload.profiles) &&
+            remotePayload.profiles.length > 0
+          ) {
+            isApplyingCloudRef.current = true;
+            setState(
+              hydrateWithSubCategories({
+                ...createSeedFinanceState(),
+                ...remotePayload,
+              })
+            );
+            lastSyncAtRef.current = remoteTs || new Date().toISOString();
+            setLastSyncAt(lastSyncAtRef.current);
+            setCloudStatus('synced');
+          }
+        });
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        pullLatestFromCloud();
+      }
+    };
+
+    window.addEventListener('focus', pullLatestFromCloud);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('focus', pullLatestFromCloud);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [authUserId]);
+
+  // 3. บันทึกลง localStorage เฉพาะตอนที่เข้าสู่ระบบแล้วเท่านั้น
   useEffect(() => {
     if (!authUserId) return;
     try {
@@ -667,21 +760,24 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
     }
   }, [state, authUserId]);
 
-  // ซิงก์ขึ้น Supabase อัตโนมัติ (Debounce 800ms)
+  // 4. ซิงก์ขึ้น Supabase อัตโนมัติทุกครั้งที่มีการแก้ไข (Debounce 700ms)
   useEffect(() => {
     if (!authUserId || !isSupabaseConfigured || !supabase) return;
-    if (hydratedCloudUserRef.current !== authUserId) return;
+    const client = supabase;
 
-    if (skipNextAutoSaveRef.current) {
-      skipNextAutoSaveRef.current = false;
+    if (isApplyingCloudRef.current) {
+      isApplyingCloudRef.current = false;
       return;
     }
 
+    if (hydratedCloudUserRef.current !== authUserId) return;
+
+    hasPendingLocalSaveRef.current = true;
     const timer = window.setTimeout(() => {
       setCloudStatus('syncing');
       const nowIso = new Date().toISOString();
-      supabase
-        ?.from('grace_finance_states')
+      client
+        .from('grace_finance_states')
         .upsert(
           {
             user_id: authUserId,
@@ -691,14 +787,17 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
           { onConflict: 'user_id' }
         )
         .then(({ error }) => {
+          hasPendingLocalSaveRef.current = false;
           if (error) {
+            console.error('[silkysolace] Auto-sync failed:', error.message);
             setCloudStatus('error');
           } else {
+            lastSyncAtRef.current = nowIso;
             setLastSyncAt(nowIso);
             setCloudStatus('synced');
           }
         });
-    }, 800);
+    }, 700);
 
     return () => window.clearTimeout(timer);
   }, [state, authUserId]);
@@ -715,10 +814,11 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
       setCloudStatus('local');
       return;
     }
+    const client = supabase;
     setCloudStatus('syncing');
     try {
       const nowIso = new Date().toISOString();
-      const { error } = await supabase.from('grace_finance_states').upsert(
+      const { error } = await client.from('grace_finance_states').upsert(
         {
           user_id: authUserId,
           payload: state,
@@ -728,9 +828,11 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
       );
 
       if (error) {
+        console.error('[silkysolace] Manual syncNow failed:', error.message);
         setCloudStatus('error');
         return;
       }
+      lastSyncAtRef.current = nowIso;
       setLastSyncAt(nowIso);
       setCloudStatus('synced');
     } catch {

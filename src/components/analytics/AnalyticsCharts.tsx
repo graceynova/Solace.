@@ -299,7 +299,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
     const item = monthlyBars[hoveredBarIdx];
     const totalCols = Math.max(1, monthlyBars.length);
     const rawCenterPct = ((hoveredBarIdx + 0.5) / totalCols) * 100;
-    const clampedLeftPct = Math.max(18, Math.min(82, rawCenterPct));
+    const clampedLeftPct = Math.max(22, Math.min(78, rawCenterPct));
     const netVal =
       typeof item.net === 'number' ? item.net : item.income - item.expense;
     return {
@@ -546,158 +546,194 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
     trendLineColor,
   ]);
 
-  const renderBarStage = () => (
-    <div
-      onMouseLeave={() => setHoveredBarIdx(null)}
-      className="relative pt-4 select-none"
-    >
+  const renderBarStage = (inFullView = false) => {
+    const needsHorizontalScroll = monthlyBars.length > 6;
+
+    return (
       <div
-        aria-hidden="true"
-        style={{
-          left: hoveredBarTooltipMeta ? `${hoveredBarTooltipMeta.leftPct}%` : '50%',
-          opacity: hoveredBarTooltipMeta ? 1 : 0,
-          transform: hoveredBarTooltipMeta
-            ? 'translate3d(-50%, 0, 0) scale(1)'
-            : 'translate3d(-50%, 6px, 0) scale(0.96)',
-          transition:
-            'left 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1)',
-        }}
-        className="pointer-events-none absolute -top-2 z-20 min-w-[205px] rounded-2xl bg-white/92 backdrop-blur-md px-3.5 py-2.5 ring-1 ring-[#18181B]/12 shadow-[0_14px_32px_-12px_rgba(24,24,27,0.22)] tabular-nums"
+        onMouseLeave={() => setHoveredBarIdx(null)}
+        className="relative pt-4 select-none"
       >
-        {hoveredBarTooltipMeta && (
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-3 border-b border-[#18181B]/8 pb-1">
-              <span className="text-xs text-[#18181B]">
-                {hoveredBarTooltipMeta.item.label}
-              </span>
-              <span
-                className={`rounded-full px-2 py-0.5 text-[10px] ${
-                  hoveredBarTooltipMeta.netVal >= 0
-                    ? 'bg-emerald-50 text-[#15803D]'
-                    : 'bg-rose-50 text-[#BE123C]'
-                }`}
-              >
-                {hoveredBarTooltipMeta.netVal >= 0 ? '+' : '-'}
-                {formatMoney(
-                  Math.abs(hoveredBarTooltipMeta.netVal),
-                  currency,
-                  locale
-                )}
-              </span>
+        {/* Tooltip อยู่นอก rางเลื่อนแนวนอนเพื่อไม่ให้ถูก overflow-x-auto ตัดขอบบน */}
+        <div
+          aria-hidden="true"
+          style={{
+            left: hoveredBarTooltipMeta
+              ? `${hoveredBarTooltipMeta.leftPct}%`
+              : '50%',
+            opacity: hoveredBarTooltipMeta ? 1 : 0,
+            transform: hoveredBarTooltipMeta
+              ? 'translate3d(-50%, 0, 0) scale(1)'
+              : 'translate3d(-50%, 6px, 0) scale(0.96)',
+            transition:
+              'left 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1)',
+          }}
+          className="pointer-events-none absolute -top-2 z-20 min-w-[205px] rounded-2xl bg-white/92 backdrop-blur-md px-3.5 py-2.5 ring-1 ring-[#18181B]/12 shadow-[0_14px_32px_-12px_rgba(24,24,27,0.22)] tabular-nums"
+        >
+          {hoveredBarTooltipMeta && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-3 border-b border-[#18181B]/8 pb-1">
+                <span className="text-xs text-[#18181B]">
+                  {hoveredBarTooltipMeta.item.label}
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] ${
+                    hoveredBarTooltipMeta.netVal >= 0
+                      ? 'bg-emerald-50 text-[#15803D]'
+                      : 'bg-rose-50 text-[#BE123C]'
+                  }`}
+                >
+                  {hoveredBarTooltipMeta.netVal >= 0 ? '+' : '-'}
+                  {formatMoney(
+                    Math.abs(hoveredBarTooltipMeta.netVal),
+                    currency,
+                    locale
+                  )}
+                </span>
+              </div>
+
+              <div className="space-y-1 text-[11px]">
+                <div className="flex items-center justify-between gap-4">
+                  <span className="inline-flex items-center gap-1.5 text-[#71717A]">
+                    <span
+                      style={{ backgroundColor: barColors.income }}
+                      className="h-2 w-2 rounded-full"
+                    />
+                    <span>{lang === 'th' ? 'รายรับ' : 'Income'}</span>
+                  </span>
+                  <span style={{ color: barColors.income }}>
+                    +
+                    {formatMoney(
+                      hoveredBarTooltipMeta.item.income,
+                      currency,
+                      locale
+                    )}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-4">
+                  <span className="inline-flex items-center gap-1.5 text-[#71717A]">
+                    <span
+                      style={{ backgroundColor: barColors.expense }}
+                      className="h-2 w-2 rounded-full"
+                    />
+                    <span>{lang === 'th' ? 'รายจ่าย' : 'Expense'}</span>
+                  </span>
+                  <span style={{ color: barColors.expense }}>
+                    -
+                    {formatMoney(
+                      hoveredBarTooltipMeta.item.expense,
+                      currency,
+                      locale
+                    )}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* รางเลื่อนแนวนอนเมื่อแสดง 12 เดือนบนมือถือ ไม่ให้แท่งกราฟเบียดหรือล้นชิดขอบขวา */}
+        <div
+          className={
+            needsHorizontalScroll && !inFullView
+              ? 'w-full overflow-x-auto pb-1 -mx-1 px-1 no-scrollbar'
+              : 'w-full overflow-hidden'
+          }
+        >
+          <div
+            className={
+              needsHorizontalScroll && !inFullView
+                ? 'min-w-[460px] sm:min-w-0 px-1'
+                : 'w-full px-1'
+            }
+          >
+            <div
+              className={`${
+                inFullView ? 'h-64 sm:h-72' : 'h-52'
+              } flex items-end justify-between gap-1.5 sm:gap-2 border-b border-[#18181B]/10 pb-2 tabular-nums`}
+            >
+              {monthlyBars.map((pt, idx) => {
+                const barKey = pt.yearMonth || pt.month || `bar-${idx}`;
+                const incPct = Math.max(
+                  2,
+                  Math.round((pt.income / maxBarValue) * 100)
+                );
+                const expPct = Math.max(
+                  2,
+                  Math.round((pt.expense / maxBarValue) * 100)
+                );
+                const isHovered = hoveredBarIdx === idx;
+                const isDimmed = hoveredBarIdx !== null && !isHovered;
+
+                return (
+                  <div
+                    key={barKey}
+                    onMouseEnter={() => setHoveredBarIdx(idx)}
+                    onClick={() =>
+                      setHoveredBarIdx((prev) => (prev === idx ? null : idx))
+                    }
+                    className={`flex-1 min-w-0 h-full rounded-xl px-0.5 pt-2 flex flex-col justify-end items-center cursor-pointer transition-colors duration-200 ${
+                      isHovered ? 'bg-[#18181B]/[0.05]' : 'bg-transparent'
+                    }`}
+                  >
+                    <div className="w-full h-full flex items-end justify-center gap-0.5 sm:gap-1">
+                      <div
+                        style={{
+                          height: `${pt.income > 0 ? incPct : 0}%`,
+                          backgroundColor: barColors.income,
+                          opacity: isDimmed ? 0.38 : 1,
+                          transform: isHovered ? 'scaleX(1.12)' : 'scaleX(1)',
+                        }}
+                        className="w-2 sm:w-2.5 rounded-t-md transition-all duration-200 ease-out shrink-0"
+                      />
+                      <div
+                        style={{
+                          height: `${pt.expense > 0 ? expPct : 0}%`,
+                          backgroundColor: barColors.expense,
+                          opacity: isDimmed ? 0.38 : 1,
+                          transform: isHovered ? 'scaleX(1.12)' : 'scaleX(1)',
+                        }}
+                        className="w-2 sm:w-2.5 rounded-t-md transition-all duration-200 ease-out shrink-0"
+                      />
+                    </div>
+                  </div>
+                );
+              })}
             </div>
 
-            <div className="space-y-1 text-[11px]">
-              <div className="flex items-center justify-between gap-4">
-                <span className="inline-flex items-center gap-1.5 text-[#71717A]">
-                  <span
-                    style={{ backgroundColor: barColors.income }}
-                    className="h-2 w-2 rounded-full"
-                  />
-                  <span>{lang === 'th' ? 'รายรับ' : 'Income'}</span>
-                </span>
-                <span style={{ color: barColors.income }}>
-                  +
-                  {formatMoney(
-                    hoveredBarTooltipMeta.item.income,
-                    currency,
-                    locale
-                  )}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between gap-4">
-                <span className="inline-flex items-center gap-1.5 text-[#71717A]">
-                  <span
-                    style={{ backgroundColor: barColors.expense }}
-                    className="h-2 w-2 rounded-full"
-                  />
-                  <span>{lang === 'th' ? 'รายจ่าย' : 'Expense'}</span>
-                </span>
-                <span style={{ color: barColors.expense }}>
-                  -
-                  {formatMoney(
-                    hoveredBarTooltipMeta.item.expense,
-                    currency,
-                    locale
-                  )}
-                </span>
-              </div>
+            <div className="flex items-center justify-between gap-1.5 sm:gap-2 pt-2 text-[10px] text-[#71717A] tabular-nums">
+              {monthlyBars.map((pt, idx) => {
+                const barKey = pt.yearMonth || pt.month || `bar-lbl-${idx}`;
+                const displayShort =
+                  pt.shortLabel || pt.month || pt.label.slice(0, 3);
+                return (
+                  <div
+                    key={barKey}
+                    className={`flex-1 min-w-0 text-center truncate transition-colors duration-150 ${
+                      hoveredBarIdx === idx ? 'text-[#18181B]' : ''
+                    }`}
+                  >
+                    {displayShort}
+                  </div>
+                );
+              })}
             </div>
           </div>
+        </div>
+
+        {needsHorizontalScroll && !inFullView && (
+          <p className="sm:hidden text-[10px] text-[#71717A] text-right mt-1">
+            {lang === 'th'
+              ? '← เลื่อนซ้าย-ขวาเพื่อดูครบ 12 เดือน →'
+              : '← Scroll horizontally to view all 12 months →'}
+          </p>
         )}
       </div>
+    );
+  };
 
-      <div className="h-52 flex items-end justify-between gap-1 sm:gap-2 border-b border-[#18181B]/10 pb-2 tabular-nums">
-        {monthlyBars.map((pt, idx) => {
-          const barKey = pt.yearMonth || pt.month || `bar-${idx}`;
-          const incPct = Math.max(
-            2,
-            Math.round((pt.income / maxBarValue) * 100)
-          );
-          const expPct = Math.max(
-            2,
-            Math.round((pt.expense / maxBarValue) * 100)
-          );
-          const isHovered = hoveredBarIdx === idx;
-          const isDimmed = hoveredBarIdx !== null && !isHovered;
-
-          return (
-            <div
-              key={barKey}
-              onMouseEnter={() => setHoveredBarIdx(idx)}
-              onClick={() =>
-                setHoveredBarIdx((prev) => (prev === idx ? null : idx))
-              }
-              className={`flex-1 h-full rounded-xl px-0.5 pt-2 flex flex-col justify-end items-center cursor-pointer transition-colors duration-200 ${
-                isHovered ? 'bg-[#18181B]/[0.05]' : 'bg-transparent'
-              }`}
-            >
-              <div className="w-full h-full flex items-end justify-center gap-0.5 sm:gap-1">
-                <div
-                  style={{
-                    height: `${pt.income > 0 ? incPct : 0}%`,
-                    backgroundColor: barColors.income,
-                    opacity: isDimmed ? 0.38 : 1,
-                    transform: isHovered ? 'scaleX(1.12)' : 'scaleX(1)',
-                  }}
-                  className="w-2 sm:w-2.5 rounded-t-md transition-all duration-200 ease-out"
-                />
-                <div
-                  style={{
-                    height: `${pt.expense > 0 ? expPct : 0}%`,
-                    backgroundColor: barColors.expense,
-                    opacity: isDimmed ? 0.38 : 1,
-                    transform: isHovered ? 'scaleX(1.12)' : 'scaleX(1)',
-                  }}
-                  className="w-2 sm:w-2.5 rounded-t-md transition-all duration-200 ease-out"
-                />
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="flex items-center justify-between gap-1 sm:gap-2 pt-2 text-[10px] text-[#71717A] tabular-nums">
-        {monthlyBars.map((pt, idx) => {
-          const barKey = pt.yearMonth || pt.month || `bar-lbl-${idx}`;
-          const displayShort =
-            pt.shortLabel || pt.month || pt.label.slice(0, 3);
-          return (
-            <div
-              key={barKey}
-              className={`flex-1 text-center truncate transition-colors duration-150 ${
-                hoveredBarIdx === idx ? 'text-[#18181B]' : ''
-              }`}
-            >
-              {displayShort}
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-
-  const renderTrendStage = () => (
+  const renderTrendStage = (inFullView = false) => (
     <div
       onMouseLeave={() => setHoveredTrendIdx(null)}
       className="relative w-full overflow-visible select-none"
@@ -731,11 +767,17 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
       <div className="w-full overflow-hidden">
         <svg
           viewBox={`0 0 ${trendSvg.width} ${trendSvg.height}`}
-          className="w-full h-56 select-none tabular-nums"
+          className={`w-full ${
+            inFullView ? 'h-[48dvh] sm:h-72' : 'h-56'
+          } select-none tabular-nums`}
         >
           <defs>
             <linearGradient
-              id="analyticsTrendCustomFill"
+              id={
+                inFullView
+                  ? 'analyticsTrendCustomFillFull'
+                  : 'analyticsTrendCustomFill'
+              }
               x1="0"
               y1="0"
               x2="0"
@@ -796,7 +838,11 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
           {trendSvg.areaPath && (
             <path
               d={trendSvg.areaPath}
-              fill="url(#analyticsTrendCustomFill)"
+              fill={`url(#${
+                inFullView
+                  ? 'analyticsTrendCustomFillFull'
+                  : 'analyticsTrendCustomFill'
+              })`}
             />
           )}
           {trendSvg.linePath && (
@@ -859,10 +905,14 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
     </div>
   );
 
-  const renderDonutStage = () => (
+  const renderDonutStage = (inFullView = false) => (
     <div className="flex-1 flex flex-col justify-start gap-4 min-h-0">
       <div className="flex justify-center pt-1 shrink-0">
-        <div className="relative h-44 w-44 flex items-center justify-center tabular-nums">
+        <div
+          className={`relative ${
+            inFullView ? 'h-60 w-60 sm:h-52 sm:w-52' : 'h-44 w-44'
+          } flex items-center justify-center tabular-nums`}
+        >
           <svg
             viewBox="0 0 200 200"
             className="h-full w-full overflow-visible"
@@ -933,7 +983,12 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
         </div>
       </div>
 
-      <div className="flex flex-col gap-1.5 max-h-[146px] overflow-y-auto pr-1 tabular-nums">
+      {/* ใน Full View บนมือถือซ่อนรายการซ้ำ (มีแถบ Tap-to-Inspect ด้านล่าง Modal แล้ว) */}
+      <div
+        className={`${
+          inFullView ? 'hidden sm:flex' : 'flex'
+        } flex-col gap-1.5 max-h-[146px] overflow-y-auto pr-1 tabular-nums`}
+      >
         {donutGeometry.segments.map((seg) => {
           const isDrilled = drillCategoryId === seg.key;
           return (
@@ -980,10 +1035,10 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* แถวกราฟที่ 1: Grouped Bar Chart (Income vs Expense) + Smooth Trend Line Chart (Cumulative Net Trend) */}
+      {/* แถวกราฟที่ 1: Grouped Bar Chart (Income vs Expense) + Smooth Trend Line Chart */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-stretch">
         {/* Grouped Bar Chart: Income vs Expense */}
-        <section className="md:col-span-6 rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 flex flex-col justify-between space-y-4">
+        <section className="md:col-span-6 rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 flex flex-col justify-between space-y-4 overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-base sm:text-lg text-[#18181B]">
@@ -1111,11 +1166,11 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
             </span>
           </div>
 
-          {renderBarStage()}
+          {renderBarStage(false)}
         </section>
 
-        {/* Smooth Line / Area Trend Chart: Cumulative Net Trend + Circular Color Picker */}
-        <section className="md:col-span-6 rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 flex flex-col justify-between space-y-4">
+        {/* Smooth Line / Area Trend Chart: Cumulative Net Trend */}
+        <section className="md:col-span-6 rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 flex flex-col justify-between space-y-4 overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-base sm:text-lg text-[#18181B]">
@@ -1232,7 +1287,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
             </div>
           )}
 
-          {renderTrendStage()}
+          {renderTrendStage(false)}
         </section>
       </div>
 
@@ -1360,7 +1415,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                 : 'No data in this period'}
             </div>
           ) : (
-            renderDonutStage()
+            renderDonutStage(false)
           )}
         </section>
 
@@ -1482,7 +1537,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
         </section>
       </div>
 
-      {/* Full View Modal for Mobile & iPad */}
+      {/* Full View Modal (ไร้กรอบ Card ซ้อนบนมือถือ + ซูม 2 นิ้ว + ลากเลื่อน) */}
       <ChartFullViewModal
         open={fullViewChart !== null}
         title={
@@ -1544,10 +1599,10 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
         }}
         onClose={() => setFullViewChart(null)}
       >
-        <div className="rounded-3xl bg-white p-4 sm:p-6 ring-1 ring-[#18181B]/8">
-          {fullViewChart === 'bar' && renderBarStage()}
-          {fullViewChart === 'trend' && renderTrendStage()}
-          {fullViewChart === 'donut' && renderDonutStage()}
+        <div className="p-0 sm:rounded-3xl sm:bg-white sm:p-6 sm:ring-1 sm:ring-[#18181B]/8">
+          {fullViewChart === 'bar' && renderBarStage(true)}
+          {fullViewChart === 'trend' && renderTrendStage(true)}
+          {fullViewChart === 'donut' && renderDonutStage(true)}
         </div>
       </ChartFullViewModal>
     </div>

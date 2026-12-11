@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useFinance } from '../store/financeStore';
 import { FinanceAccount } from '../types/finance';
+import { resolveCardTextColors } from '../utils/cardStyle';
 import {
   calculateLiquidBalanceTotal,
   formatMoney,
@@ -25,17 +26,6 @@ const DEFAULT_CARD_COLORS = [
 
 const HANG_ANGLES = [-2.2, 1.8, -1.5, 2.1, -1.9, 1.4];
 
-function isDarkHexColor(hexColor: string): boolean {
-  const cleaned = (hexColor || '').replace('#', '').trim();
-  if (cleaned.length !== 6) return false;
-  const r = parseInt(cleaned.slice(0, 2), 16);
-  const g = parseInt(cleaned.slice(2, 4), 16);
-  const b = parseInt(cleaned.slice(4, 6), 16);
-  if ([r, g, b].some((n) => Number.isNaN(n))) return false;
-  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return luminance < 0.46;
-}
-
 function getKindLabel(kindValue: string, lang: 'th' | 'en'): string {
   if (kindValue === 'bank') return lang === 'th' ? 'บัญชีธนาคาร' : 'Bank Account';
   if (kindValue === 'debit_card') return lang === 'th' ? 'บัตรเดบิต' : 'Debit Card';
@@ -47,6 +37,7 @@ function getKindLabel(kindValue: string, lang: 'th' | 'en'): string {
 interface FlipCardShellProps {
   tiltDeg: number;
   isFlipped: boolean;
+  hasCustomArtwork?: boolean;
   onToggleFlip: () => void;
   ariaLabel: string;
   front: React.ReactNode;
@@ -56,6 +47,7 @@ interface FlipCardShellProps {
 const HangingFlipCardShell: React.FC<FlipCardShellProps> = ({
   tiltDeg,
   isFlipped,
+  hasCustomArtwork = false,
   onToggleFlip,
   ariaLabel,
   front,
@@ -63,15 +55,28 @@ const HangingFlipCardShell: React.FC<FlipCardShellProps> = ({
 }) => {
   const [pointer, setPointer] = useState({ x: 50, y: 50, active: false });
 
-  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    // ปิด Hover Tilt บนมือถือและหน้าจอทัชสกรีน
+    if (
+      e.pointerType !== 'mouse' ||
+      (typeof window !== 'undefined' && window.innerWidth < 768)
+    ) {
+      return;
+    }
     const rect = e.currentTarget.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
-    const x = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
-    const y = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
+    const x = Math.max(
+      0,
+      Math.min(100, ((e.clientX - rect.left) / rect.width) * 100)
+    );
+    const y = Math.max(
+      0,
+      Math.min(100, ((e.clientY - rect.top) / rect.height) * 100)
+    );
     setPointer({ x, y, active: true });
   };
 
-  const handleMouseLeave = () => {
+  const handlePointerLeave = () => {
     setPointer((prev) => ({ ...prev, active: false }));
   };
 
@@ -94,7 +99,7 @@ const HangingFlipCardShell: React.FC<FlipCardShellProps> = ({
         </span>
       </div>
 
-      {/* ตัวบัตรแนวนอนเพิ่มความสูงบนมือถือให้เห็นข้อมูลด้านหลังครบทุกบรรทัด */}
+      {/* ตัวบัตรแนวนอน */}
       <div
         role="button"
         tabIndex={0}
@@ -106,8 +111,8 @@ const HangingFlipCardShell: React.FC<FlipCardShellProps> = ({
             onToggleFlip();
           }
         }}
-        onMouseMove={handleMouseMove}
-        onMouseLeave={handleMouseLeave}
+        onPointerMove={handlePointerMove}
+        onPointerLeave={handlePointerLeave}
         style={{
           perspective: '1200px',
           transform: `rotate(${baseSwingZ}deg)`,
@@ -126,24 +131,30 @@ const HangingFlipCardShell: React.FC<FlipCardShellProps> = ({
           }}
           className="relative w-full h-full will-change-transform"
         >
-          {/* ด้านหน้าบัตร */}
+          {/* ด้านหน้าบัตร: เงานุ่มบางเมื่อใส่รูปภาพ เพื่อไม่ให้สีรูปดูหมอง */}
           <div
             style={{
               backfaceVisibility: 'hidden',
               WebkitBackfaceVisibility: 'hidden',
             }}
-            className="absolute inset-0 rounded-[22px] overflow-hidden shadow-[0_14px_28px_-12px_rgba(24,24,27,0.28)] ring-1 ring-[#18181B]/12"
+            className={`absolute inset-0 rounded-[22px] overflow-hidden ring-1 ring-[#18181B]/10 ${
+              hasCustomArtwork
+                ? 'shadow-[0_10px_22px_-12px_rgba(24,24,27,0.18)]'
+                : 'shadow-[0_14px_28px_-12px_rgba(24,24,27,0.28)]'
+            }`}
           >
             {front}
-            <div
-              aria-hidden="true"
-              style={{
-                opacity: pointer.active && !isFlipped ? 0.45 : 0,
-                background: `radial-gradient(circle 180px at ${pointer.x}% ${pointer.y}%, rgba(255,255,255,0.65) 0%, transparent 75%)`,
-                transition: 'opacity 240ms ease',
-              }}
-              className="pointer-events-none absolute inset-0"
-            />
+            {!hasCustomArtwork && (
+              <div
+                aria-hidden="true"
+                style={{
+                  opacity: pointer.active && !isFlipped ? 0.45 : 0,
+                  background: `radial-gradient(circle 180px at ${pointer.x}% ${pointer.y}%, rgba(255,255,255,0.65) 0%, transparent 75%)`,
+                  transition: 'opacity 240ms ease',
+                }}
+                className="pointer-events-none absolute inset-0"
+              />
+            )}
           </div>
 
           {/* ด้านหลังบัตร (เคลือบฟิล์มเย็นสีรุ้ง Holographic Cold-Foil) */}
@@ -203,7 +214,6 @@ export const HangingCardsSection: React.FC<HangingCardsSectionProps> = ({
     [state.accounts, activeProfile.id]
   );
 
-  // ยอด Balance รวมพร้อมใช้ทั้งหมด (ไม่รวมบัตรเครดิต และไม่นับซ้ำบัตรเดบิตที่เชื่อมบัญชี)
   const liquidSummary = useMemo(
     () =>
       calculateLiquidBalanceTotal(
@@ -215,7 +225,6 @@ export const HangingCardsSection: React.FC<HangingCardsSectionProps> = ({
     [state.accounts, activeProfile.id, baseCurrency, state.exchangeRatesToTHB]
   );
 
-  // ข้อความวิเคราะห์อัจฉริยะหลังบัตรพิเศษ
   const smartInsights = useMemo(
     () =>
       buildSmartFinanceInsights({
@@ -241,7 +250,6 @@ export const HangingCardsSection: React.FC<HangingCardsSectionProps> = ({
   const activeInsight =
     smartInsights[insightIndex % smartInsights.length] || smartInsights[0];
 
-  // สรุปยอดรับ/จ่ายเดือนนี้แยกตามบัตร/บัญชี
   const monthlyActivityByAccount = useMemo(() => {
     const map = new Map<string, { income: number; expense: number }>();
 
@@ -334,7 +342,7 @@ export const HangingCardsSection: React.FC<HangingCardsSectionProps> = ({
             className="pointer-events-none absolute left-0 right-0 top-[26px] h-[2px] bg-gradient-to-r from-transparent via-[#A1A1AA]/85 to-transparent"
           />
 
-          {/* ใบที่ 1: บัตรพิเศษสรุปยอดเงินรวมทั้งหมด (ไม่รวมบัตรเครดิต) + Smart Analyze */}
+          {/* ใบที่ 1: บัตรพิเศษสรุปยอดเงินรวมทั้งหมด */}
           <HangingFlipCardShell
             tiltDeg={HANG_ANGLES[0]}
             isFlipped={Boolean(flippedMap['__special_total__'])}
@@ -429,12 +437,20 @@ export const HangingCardsSection: React.FC<HangingCardsSectionProps> = ({
           {/* ใบที่ 2 เป็นต้นไป: บัตรและบัญชีทั้งหมดจากหน้า Accounts */}
           {profileAccounts.map((acc: FinanceAccount, idx: number) => {
             const effectiveKind = acc.cardSubKind || acc.kind;
-            const bgColor =
-              acc.accentColor ||
+            const fallbackColor =
               DEFAULT_CARD_COLORS[idx % DEFAULT_CARD_COLORS.length];
+            const bgColor = acc.accentColor || fallbackColor;
             const artUrl =
               acc.iconType === 'custom' && acc.iconValue ? acc.iconValue : '';
-            const isDarkBg = Boolean(artUrl) || isDarkHexColor(bgColor);
+
+            const textColors = resolveCardTextColors({
+              colorMode: 'solid',
+              accentColor: acc.accentColor,
+              textColor: acc.textColor,
+              artworkUrl: artUrl,
+              fallbackColor,
+            });
+
             const showChip =
               effectiveKind === 'debit_card' || effectiveKind === 'credit_card';
 
@@ -463,6 +479,7 @@ export const HangingCardsSection: React.FC<HangingCardsSectionProps> = ({
                 key={acc.id}
                 tiltDeg={HANG_ANGLES[(idx + 1) % HANG_ANGLES.length]}
                 isFlipped={Boolean(flippedMap[acc.id])}
+                hasCustomArtwork={Boolean(artUrl)}
                 onToggleFlip={() => toggleFlip(acc.id)}
                 ariaLabel={
                   lang === 'th'
@@ -473,27 +490,24 @@ export const HangingCardsSection: React.FC<HangingCardsSectionProps> = ({
                   <div
                     style={{
                       backgroundColor: bgColor,
-                      backgroundImage: artUrl
-                        ? `linear-gradient(135deg, rgba(24,24,27,0.16), rgba(24,24,27,0.42)), url(${artUrl})`
-                        : undefined,
+                      backgroundImage: artUrl ? `url(${artUrl})` : undefined,
                       backgroundSize: 'cover',
                       backgroundPosition: 'center',
+                      backgroundRepeat: 'no-repeat',
                     }}
                     className="h-full w-full p-5 flex flex-col justify-between"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p
-                          className={`text-base sm:text-lg tracking-tight truncate ${
-                            isDarkBg ? 'text-white' : 'text-[#18181B]'
-                          }`}
+                          style={{ color: textColors.primary }}
+                          className="text-base sm:text-lg tracking-tight truncate"
                         >
                           {acc.name}
                         </p>
                         <p
-                          className={`text-[11px] truncate ${
-                            isDarkBg ? 'text-white/80' : 'text-[#18181B]/70'
-                          }`}
+                          style={{ color: textColors.secondary }}
+                          className="text-[11px] truncate"
                         >
                           {getKindLabel(effectiveKind, lang)}
                         </p>
@@ -508,9 +522,8 @@ export const HangingCardsSection: React.FC<HangingCardsSectionProps> = ({
                     </div>
 
                     <div
-                      className={`flex items-center justify-between text-xs tabular-nums ${
-                        isDarkBg ? 'text-white/90' : 'text-[#18181B]/85'
-                      }`}
+                      style={{ color: textColors.secondary }}
+                      className="flex items-center justify-between text-xs tabular-nums"
                     >
                       <div className="flex items-center gap-2.5">
                         {acc.last4 && <span>*{acc.last4}</span>}

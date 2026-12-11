@@ -91,13 +91,19 @@ export const BudgetDetailModal: React.FC<BudgetDetailModalProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !editCalcOpen) {
         onClose();
       }
     };
     window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKey);
+    };
   }, [open, editCalcOpen, onClose]);
 
   const groupedTransactions = useMemo(() => {
@@ -144,8 +150,8 @@ export const BudgetDetailModal: React.FC<BudgetDetailModalProps> = ({
   const ringStrokeColor = isExceeded
     ? '#E11D48'
     : isIncomeTarget || isTargetReached
-    ? '#16A34A'
-    : '#18181B';
+      ? '#16A34A'
+      : '#18181B';
 
   const baseMonthlyVal =
     Number(budget.monthlyAmount ?? budget.monthlyLimit) || 0;
@@ -157,7 +163,7 @@ export const BudgetDetailModal: React.FC<BudgetDetailModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label={catName}
-        className="fixed inset-0 z-[165] flex items-end md:items-center justify-center bg-black/35 backdrop-blur-xs p-0 md:p-4"
+        className="fixed inset-0 z-[165] flex items-center justify-center bg-black/35 backdrop-blur-xs p-0 md:p-4"
       >
         <div
           onClick={(e) => e.stopPropagation()}
@@ -165,10 +171,10 @@ export const BudgetDetailModal: React.FC<BudgetDetailModalProps> = ({
             animation:
               'budgetDetailPop 200ms cubic-bezier(0.22, 1, 0.36, 1) both',
           }}
-          className="w-full h-[90dvh] md:h-auto md:max-h-[86vh] md:max-w-lg rounded-t-[30px] md:rounded-[30px] bg-white ring-1 ring-[#18181B]/10 shadow-2xl flex flex-col overflow-hidden"
+          className="w-full h-[100dvh] md:h-auto md:max-h-[86vh] md:max-w-lg rounded-none md:rounded-[30px] bg-white md:ring-1 md:ring-[#18181B]/10 md:shadow-2xl flex flex-col overflow-hidden"
         >
           {/* Header */}
-          <div className="shrink-0 px-5 pt-4 pb-3 border-b border-[#18181B]/8 flex items-center justify-between gap-3">
+          <div className="shrink-0 px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-3 border-b border-[#18181B]/8 flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h3 className="text-base sm:text-lg text-[#18181B] truncate">
@@ -186,8 +192,8 @@ export const BudgetDetailModal: React.FC<BudgetDetailModalProps> = ({
                       ? 'เป้ารายรับ'
                       : 'Target'
                     : lang === 'th'
-                    ? 'งบรายจ่าย'
-                    : 'Budget'}
+                      ? 'งบรายจ่าย'
+                      : 'Budget'}
                 </span>
               </div>
               <p className="text-[11px] text-[#71717A] mt-0.5">{periodLabel}</p>
@@ -257,8 +263,8 @@ export const BudgetDetailModal: React.FC<BudgetDetailModalProps> = ({
                           ? 'รายรับจริง'
                           : 'Actual income'
                         : lang === 'th'
-                        ? 'ใช้ไปแล้ว'
-                        : 'Spent'}
+                          ? 'ใช้ไปแล้ว'
+                          : 'Spent'}
                     </span>
                     <span className="text-xs text-[#71717A]">{pct}%</span>
                   </div>
@@ -391,7 +397,7 @@ export const BudgetDetailModal: React.FC<BudgetDetailModalProps> = ({
           </div>
 
           {/* Footer: Delete Budget */}
-          <div className="shrink-0 px-5 py-3.5 border-t border-[#18181B]/8 bg-white flex items-center justify-between gap-2">
+          <div className="shrink-0 px-5 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-[#18181B]/8 bg-white flex items-center justify-between gap-2">
             {confirmDelete ? (
               <div className="flex items-center gap-2 w-full justify-between">
                 <span className="text-xs text-[#E11D48]">
@@ -540,13 +546,19 @@ export const AddCategoryBudgetModal: React.FC<AddCategoryBudgetModalProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && calcTargetField === null) {
         onClose();
       }
     };
     window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKey);
+    };
   }, [open, calcTargetField, onClose]);
 
   if (!open) return null;
@@ -595,8 +607,9 @@ export const AddCategoryBudgetModal: React.FC<AddCategoryBudgetModalProps> = ({
         onClick={onClose}
         role="dialog"
         aria-modal="true"
-        className="fixed inset-0 z-[165] flex items-end md:items-center justify-center bg-black/35 backdrop-blur-xs p-0 md:p-4"
+        className="fixed inset-0 z-[165] flex items-center justify-center bg-black/35 backdrop-blur-xs p-0 md:p-4"
       >
+        {/* Full-screen on mobile (<768px), Centered Rounded Modal on iPad/Desktop */}
         <form
           onSubmit={handleSubmit}
           onClick={(e) => e.stopPropagation()}
@@ -604,10 +617,10 @@ export const AddCategoryBudgetModal: React.FC<AddCategoryBudgetModalProps> = ({
             animation:
               'budgetDetailPop 200ms cubic-bezier(0.22, 1, 0.36, 1) both',
           }}
-          className="w-full max-h-[88dvh] md:max-w-md rounded-t-[30px] md:rounded-[30px] bg-white ring-1 ring-[#18181B]/10 shadow-2xl flex flex-col overflow-hidden"
+          className="w-full h-[100dvh] md:h-auto md:max-h-[88dvh] md:max-w-md rounded-none md:rounded-[30px] bg-white md:ring-1 md:ring-[#18181B]/10 md:shadow-2xl flex flex-col overflow-hidden"
         >
           {/* Header */}
-          <div className="shrink-0 px-5 pt-4 pb-3 border-b border-[#18181B]/8 flex items-center justify-between gap-2">
+          <div className="shrink-0 px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-3 border-b border-[#18181B]/8 flex items-center justify-between gap-2">
             <div>
               <h3 className="text-base text-[#18181B]">
                 {kind === 'expense'
@@ -615,8 +628,8 @@ export const AddCategoryBudgetModal: React.FC<AddCategoryBudgetModalProps> = ({
                     ? 'ตั้งงบประมาณรายหมวด'
                     : 'Set Category Budget'
                   : lang === 'th'
-                  ? 'ตั้งเป้าหมายรายรับรายหมวด'
-                  : 'Set Income Target'}
+                    ? 'ตั้งเป้าหมายรายรับรายหมวด'
+                    : 'Set Income Target'}
               </h3>
               <p className="text-[11px] text-[#71717A] mt-0.5">
                 {lang === 'th'
@@ -636,7 +649,7 @@ export const AddCategoryBudgetModal: React.FC<AddCategoryBudgetModalProps> = ({
           </div>
 
           {/* Body */}
-          <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-4">
             {errorMsg && (
               <div className="rounded-2xl bg-rose-50 px-3.5 py-2 text-xs text-[#E11D48] ring-1 ring-rose-500/20">
                 {errorMsg}
@@ -649,7 +662,7 @@ export const AddCategoryBudgetModal: React.FC<AddCategoryBudgetModalProps> = ({
                 {lang === 'th' ? 'เลือกหมวดหมู่' : 'Category'}
               </label>
 
-              <div className="grid grid-cols-4 gap-2 max-h-48 overflow-y-auto p-1">
+              <div className="grid grid-cols-4 gap-2 max-h-[38dvh] md:max-h-52 overflow-y-auto p-1">
                 {categories.map((cat) => {
                   const isSelected = selectedCatId === cat.id;
                   const hasBudgetAlready = existingBudgets.some(
@@ -696,7 +709,7 @@ export const AddCategoryBudgetModal: React.FC<AddCategoryBudgetModalProps> = ({
               </div>
             </div>
 
-            {/* Monthly Amount Trigger (Opens Mini Calculator) */}
+            {/* Monthly Amount Trigger (ขนาดตัวหนังสือ text-sm เป็นระเบียบเท่าช่องอื่น) */}
             <div className="space-y-1.5">
               <label className="text-xs text-[#71717A]">
                 {kind === 'expense'
@@ -704,31 +717,31 @@ export const AddCategoryBudgetModal: React.FC<AddCategoryBudgetModalProps> = ({
                     ? 'งบประมาณต่อเดือน'
                     : 'Monthly Budget Limit'
                   : lang === 'th'
-                  ? 'เป้าหมายรายรับต่อเดือน'
-                  : 'Monthly Income Target'}
+                    ? 'เป้าหมายรายรับต่อเดือน'
+                    : 'Monthly Income Target'}
               </label>
 
               <button
                 type="button"
                 onClick={() => setCalcTargetField('monthly')}
-                className="w-full rounded-2xl bg-[#F7F7F6] hover:bg-[#EFEFEE] px-4 py-3 ring-1 ring-[#18181B]/10 flex items-center justify-between gap-2 transition cursor-pointer tabular-nums"
+                className="w-full rounded-2xl bg-[#F7F7F6] hover:bg-[#EFEFEE] px-4 py-2.5 ring-1 ring-[#18181B]/10 flex items-center justify-between gap-2 transition cursor-pointer tabular-nums"
               >
                 <span className="text-xs text-[#71717A]">{currency}</span>
                 <span
-                  className={`text-lg ${
+                  className={`text-sm ${
                     monthlyAmount > 0 ? 'text-[#18181B]' : 'text-[#A1A1AA]'
                   }`}
                 >
                   {monthlyAmount > 0
                     ? formatMoney(monthlyAmount, currency, locale)
                     : lang === 'th'
-                    ? 'แตะเพื่อกรอกตัวเลข...'
-                    : 'Tap to enter amount...'}
+                      ? 'แตะเพื่อกรอกตัวเลข...'
+                      : 'Tap to enter amount...'}
                 </span>
               </button>
             </div>
 
-            {/* Optional Cumulative Target Trigger (Opens Mini Calculator) */}
+            {/* Optional Cumulative Target Trigger */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <label className="text-xs text-[#71717A]">
@@ -761,15 +774,15 @@ export const AddCategoryBudgetModal: React.FC<AddCategoryBudgetModalProps> = ({
                   {targetTotal > 0
                     ? formatMoney(targetTotal, currency, locale)
                     : lang === 'th'
-                    ? 'เช่น เป้าหมายทั้งปี'
-                    : 'e.g. Yearly target'}
+                      ? 'เช่น เป้าหมายทั้งปี'
+                      : 'e.g. Yearly target'}
                 </span>
               </button>
             </div>
           </div>
 
           {/* Footer */}
-          <div className="shrink-0 p-4 pt-3 border-t border-[#18181B]/8 bg-white grid grid-cols-2 gap-2.5">
+          <div className="shrink-0 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-[#18181B]/8 bg-white grid grid-cols-2 gap-2.5">
             <button
               type="button"
               onClick={onClose}
@@ -796,12 +809,12 @@ export const AddCategoryBudgetModal: React.FC<AddCategoryBudgetModalProps> = ({
               ? 'เป้าหมายสะสมรวม'
               : 'Cumulative Target'
             : kind === 'expense'
-            ? lang === 'th'
-              ? 'งบประมาณต่อเดือน'
-              : 'Monthly Budget'
-            : lang === 'th'
-            ? 'เป้าหมายต่อเดือน'
-            : 'Monthly Target'
+              ? lang === 'th'
+                ? 'งบประมาณต่อเดือน'
+                : 'Monthly Budget'
+              : lang === 'th'
+                ? 'เป้าหมายต่อเดือน'
+                : 'Monthly Target'
         }
         initialValue={
           calcTargetField === 'target' ? targetTotal : monthlyAmount

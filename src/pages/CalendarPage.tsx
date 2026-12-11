@@ -57,13 +57,16 @@ function formatCompactMobileMoney(amount: number): string {
   const abs = Math.abs(amount);
   if (abs >= 1_000_000) {
     const m = abs / 1_000_000;
-    return `${m % 1 === 0 ? m.toFixed(0) : m.toFixed(1)}M`;
+    return `${m >= 10 ? Math.round(m) : m.toFixed(1).replace(/\.0$/, '')}M`;
+  }
+  if (abs >= 10_000) {
+    return `${Math.round(abs / 1_000)}k`;
   }
   if (abs >= 1_000) {
     const k = abs / 1_000;
-    return `${k % 1 === 0 ? k.toFixed(0) : k.toFixed(1)}k`;
+    return `${k.toFixed(1).replace(/\.0$/, '')}k`;
   }
-  return abs.toFixed(0);
+  return String(Math.round(abs));
 }
 
 interface CalendarPageProps {
@@ -107,6 +110,8 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
     loadCalendarColors(activeProfile.id)
   );
   const [colorPickerOpen, setColorPickerOpen] = useState<boolean>(false);
+  // โหมดขยายช่องปฏิทินบนมือถือสำหรับดูยอดเต็มทุกหลัก
+  const [mobileWideMode, setMobileWideMode] = useState<boolean>(false);
 
   useEffect(() => {
     setCalColors(loadCalendarColors(activeProfile.id));
@@ -400,19 +405,37 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
       </SmoothReveal>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <div className="lg:col-span-7 rounded-3xl bg-white p-3.5 sm:p-6 ring-1 ring-[#18181B]/8 space-y-3.5 min-w-0">
-          {/* แถบเลื่อนเดือน + ปุ่มเลือกสีปฏิทิน */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+        <div className="lg:col-span-7 rounded-3xl bg-white p-3 sm:p-6 ring-1 ring-[#18181B]/8 space-y-3 min-w-0">
+          {/* แถบเลื่อนเดือน + ปุ่มเลือกสีปฏิทิน + ปุ่มขยายช่องบนมือถือ */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-1 px-0.5">
             <h2 className="text-base sm:text-lg text-[#18181B] truncate">
               {monthLabel}
             </h2>
 
-            <div className="inline-flex items-center gap-1.5 shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setMobileWideMode((prev) => !prev)}
+                className={`sm:hidden rounded-full px-2.5 py-1.5 text-[11px] transition cursor-pointer whitespace-nowrap ring-1 ${
+                  mobileWideMode
+                    ? 'bg-[#18181B] text-white ring-[#18181B]'
+                    : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-[#18181B]/8'
+                }`}
+              >
+                {mobileWideMode
+                  ? lang === 'th'
+                    ? 'พอดีจอ'
+                    : 'Fit'
+                  : lang === 'th'
+                    ? '↔ ขยายช่อง'
+                    : '↔ Wide'}
+              </button>
+
               <button
                 type="button"
                 onClick={() => setColorPickerOpen((prev) => !prev)}
                 aria-label={lang === 'th' ? 'ปรับสีปฏิทิน' : 'Calendar colors'}
-                className={`rounded-full px-3 py-1.5 text-xs transition cursor-pointer whitespace-nowrap ring-1 ${
+                className={`rounded-full px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs transition cursor-pointer whitespace-nowrap ring-1 ${
                   colorPickerOpen
                     ? 'bg-[#18181B] text-white ring-[#18181B]'
                     : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-[#18181B]/8'
@@ -433,7 +456,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
               <button
                 type="button"
                 onClick={handleJumpToday}
-                className="rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/8 px-3 py-1.5 text-xs transition cursor-pointer whitespace-nowrap"
+                className="rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/8 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs transition cursor-pointer whitespace-nowrap"
               >
                 {lang === 'th' ? 'วันนี้' : 'Today'}
               </button>
@@ -455,18 +478,9 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 {(
                   [
-                    {
-                      key: 'logged',
-                      label: lang === 'th' ? 'Logged' : 'Logged',
-                    },
-                    {
-                      key: 'noSpend',
-                      label: lang === 'th' ? 'No spend' : 'No spend',
-                    },
-                    {
-                      key: 'today',
-                      label: lang === 'th' ? 'Today' : 'Today',
-                    },
+                    { key: 'logged', label: 'Logged' },
+                    { key: 'noSpend', label: 'No spend' },
+                    { key: 'today', label: 'Today' },
                   ] as Array<{ key: keyof CalendarThemeColors; label: string }>
                 ).map((item) => (
                   <label
@@ -505,159 +519,183 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
             </div>
           )}
 
-          <div className="grid grid-cols-7 gap-1.5 sm:gap-2 text-center text-xs text-[#71717A]">
-            {weekdayHeaders.map((wd, i) => (
-              <div key={`${wd}-${i}`} className="py-1 min-w-0">
-                {wd}
+          {/* Calendar Grid Wrapper: รองรับทั้ง Fit 7 คอลัมน์คมชัด และ Wide Scroll บนมือถือ */}
+          <div
+            className={
+              mobileWideMode ? 'overflow-x-auto -mx-1 px-1 pb-1.5' : ''
+            }
+          >
+            <div
+              className={
+                mobileWideMode
+                  ? 'min-w-[600px] sm:min-w-0 space-y-2'
+                  : 'space-y-1.5 sm:space-y-2'
+              }
+            >
+              <div className="grid grid-cols-7 gap-1 sm:gap-2 text-center text-xs text-[#71717A]">
+                {weekdayHeaders.map((wd, i) => (
+                  <div key={`${wd}-${i}`} className="py-1 min-w-0">
+                    {wd}
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
 
-          {/* Grid ปฏิทิน */}
-          <div className="grid grid-cols-7 gap-1.5 sm:gap-2 tabular-nums">
-            {calendarCells.map((cell, idx) => {
-              if (!cell.day || !cell.iso) {
-                return (
-                  <div
-                    key={`blank-${idx}`}
-                    className="min-h-[60px] sm:min-h-[82px]"
-                  />
-                );
-              }
-
-              const summary = dailySummaryMap.get(cell.iso);
-              const isSelected = cell.iso === activeDateValue;
-              const isToday = cell.iso === todayStr;
-              const isFuture = cell.iso > todayStr;
-
-              const hasExpense = Boolean(summary && summary.expense > 0);
-              const isMarkedNoSpend = noSpendDates.includes(cell.iso);
-              const isAutoPastNoSpend = Boolean(
-                cell.iso < todayStr &&
-                  earliestLoggedDate &&
-                  cell.iso >= earliestLoggedDate &&
-                  !hasExpense
-              );
-              const hasLoggedOnlyNoSpend = Boolean(
-                !hasExpense &&
-                  (isMarkedNoSpend ||
-                    isAutoPastNoSpend ||
-                    (summary && summary.count > 0))
-              );
-
-              let customBg: string | undefined;
-              if (!isFuture) {
-                if (isToday) customBg = calColors.today;
-                else if (hasExpense) customBg = calColors.logged;
-                else if (hasLoggedOnlyNoSpend) customBg = calColors.noSpend;
-              }
-
-              const hasCustomBg = Boolean(customBg);
-              const cellTextColor = customBg
-                ? getReadableCalendarTextColor(customBg)
-                : '#3F3F46';
-              const cellIsDark = customBg ? isDarkHexColor(customBg) : false;
-
-              const selectedRingClass = isSelected
-                ? 'ring-2 ring-[#18181B] ring-offset-1 sm:ring-offset-2 ring-offset-white'
-                : '';
-
-              return (
-                <button
-                  key={cell.iso}
-                  type="button"
-                  onClick={() => setSelectedDayIso(cell.iso!)}
-                  style={
-                    hasCustomBg
-                      ? {
-                          backgroundColor: customBg,
-                          color: cellTextColor,
-                          borderColor: customBg,
-                        }
-                      : undefined
+              <div className="grid grid-cols-7 gap-1 sm:gap-2 tabular-nums">
+                {calendarCells.map((cell, idx) => {
+                  if (!cell.day || !cell.iso) {
+                    return (
+                      <div
+                        key={`blank-${idx}`}
+                        className="min-h-[68px] sm:min-h-[84px]"
+                      />
+                    );
                   }
-                  className={`min-h-[60px] sm:min-h-[82px] w-full min-w-0 overflow-hidden rounded-xl sm:rounded-2xl px-1.5 py-1.5 sm:p-2 text-left flex flex-col justify-between gap-1 transition cursor-pointer ring-1 ${
-                    hasCustomBg
-                      ? 'ring-black/5 hover:brightness-95'
-                      : 'bg-[#F3F2EE]/90 text-[#3F3F46] hover:bg-[#EAE8E2] ring-[#18181B]/6'
-                  } ${selectedRingClass}`}
-                >
-                  <div className="flex items-center justify-between gap-0.5 w-full min-w-0">
-                    <span className="text-[13px] sm:text-sm leading-none">
-                      {cell.day}
-                    </span>
 
-                    {isFuture && (hasExpense || hasLoggedOnlyNoSpend) && (
-                      <span className="inline-flex items-center gap-0.5 shrink-0">
-                        <span
-                          style={{
-                            backgroundColor: hasExpense
-                              ? calColors.logged
-                              : calColors.noSpend,
-                          }}
-                          className="h-2 w-2 rounded-full ring-1 ring-black/15"
-                        />
-                      </span>
-                    )}
-                  </div>
+                  const summary = dailySummaryMap.get(cell.iso);
+                  const isSelected = cell.iso === activeDateValue;
+                  const isToday = cell.iso === todayStr;
+                  const isFuture = cell.iso > todayStr;
 
-                  {/* Mobile: ยอดแบบกระชับบรรทัดเดียว (+45k / -320) */}
-                  <div className="sm:hidden w-full min-w-0 space-y-0.5 text-[10px] leading-tight">
-                    {summary && summary.income > 0 && (
-                      <div
-                        className={`truncate whitespace-nowrap ${
-                          cellIsDark ? 'text-emerald-300' : 'text-[#14532D]'
-                        }`}
-                      >
-                        +{formatCompactMobileMoney(summary.income)}
-                      </div>
-                    )}
-                    {summary && summary.expense > 0 && (
-                      <div
-                        className={`truncate whitespace-nowrap ${
-                          cellIsDark ? 'text-rose-300' : 'text-[#881337]'
-                        }`}
-                      >
-                        -{formatCompactMobileMoney(summary.expense)}
-                      </div>
-                    )}
-                  </div>
+                  const hasExpense = Boolean(summary && summary.expense > 0);
+                  const isMarkedNoSpend = noSpendDates.includes(cell.iso);
+                  const isAutoPastNoSpend = Boolean(
+                    cell.iso < todayStr &&
+                      earliestLoggedDate &&
+                      cell.iso >= earliestLoggedDate &&
+                      !hasExpense
+                  );
+                  const hasLoggedOnlyNoSpend = Boolean(
+                    !hasExpense &&
+                      (isMarkedNoSpend ||
+                        isAutoPastNoSpend ||
+                        (summary && summary.count > 0))
+                  );
 
-                  {/* Tablet / Desktop: ยอดเต็มรูปแบบ */}
-                  <div
-                    style={{
-                      fontSize: 'clamp(10px, 1.1vw, 12px)',
-                      lineHeight: 1.2,
-                      overflowWrap: 'anywhere',
-                      wordBreak: 'break-word',
-                    }}
-                    className="hidden sm:block w-full min-w-0 space-y-0.5 whitespace-normal"
-                  >
-                    {summary && summary.income > 0 && (
-                      <div
-                        className={
-                          cellIsDark ? 'text-emerald-300' : 'text-[#15803D]'
-                        }
-                      >
-                        +{formatMoney(summary.income, currency, locale)}
+                  let customBg: string | undefined;
+                  if (!isFuture) {
+                    if (isToday) customBg = calColors.today;
+                    else if (hasExpense) customBg = calColors.logged;
+                    else if (hasLoggedOnlyNoSpend) customBg = calColors.noSpend;
+                  }
+
+                  const hasCustomBg = Boolean(customBg);
+                  const cellTextColor = customBg
+                    ? getReadableCalendarTextColor(customBg)
+                    : '#3F3F46';
+                  const cellIsDark = customBg
+                    ? isDarkHexColor(customBg)
+                    : false;
+
+                  const selectedRingClass = isSelected
+                    ? 'ring-2 ring-[#18181B] ring-offset-1 sm:ring-offset-2 ring-offset-white'
+                    : '';
+
+                  return (
+                    <button
+                      key={cell.iso}
+                      type="button"
+                      onClick={() => setSelectedDayIso(cell.iso!)}
+                      style={
+                        hasCustomBg
+                          ? {
+                              backgroundColor: customBg,
+                              color: cellTextColor,
+                              borderColor: customBg,
+                            }
+                          : undefined
+                      }
+                      className={`min-h-[68px] sm:min-h-[84px] w-full min-w-0 overflow-hidden rounded-xl sm:rounded-2xl ${
+                        mobileWideMode ? 'p-2' : 'px-0.5 py-1.5 sm:p-2'
+                      } text-left flex flex-col justify-between gap-1 transition cursor-pointer ring-1 ${
+                        hasCustomBg
+                          ? 'ring-black/5 hover:brightness-95'
+                          : 'bg-[#F3F2EE]/90 text-[#3F3F46] hover:bg-[#EAE8E2] ring-[#18181B]/6'
+                      } ${selectedRingClass}`}
+                    >
+                      <div className="flex items-center justify-between gap-0.5 w-full px-1 sm:px-0 min-w-0">
+                        <span className="text-xs sm:text-sm font-medium leading-none">
+                          {cell.day}
+                        </span>
+
+                        {isFuture && (hasExpense || hasLoggedOnlyNoSpend) && (
+                          <span className="inline-flex items-center gap-0.5 shrink-0">
+                            <span
+                              style={{
+                                backgroundColor: hasExpense
+                                  ? calColors.logged
+                                  : calColors.noSpend,
+                              }}
+                              className="h-2 w-2 rounded-full ring-1 ring-black/15"
+                            />
+                          </span>
+                        )}
                       </div>
-                    )}
-                    {summary && summary.expense > 0 && (
+
+                      {/* Mobile Fit Mode: แสดงครบทุกหลักไม่ตัดเป็น ... (เช่น +95k / -9.5k / -149) */}
+                      {!mobileWideMode && (
+                        <div className="sm:hidden w-full min-w-0 space-y-0.5 text-[9.5px] leading-tight tracking-[-0.04em] text-center">
+                          {summary && summary.income > 0 && (
+                            <div
+                              className={`whitespace-nowrap font-medium ${
+                                cellIsDark
+                                  ? 'text-emerald-200'
+                                  : 'text-[#14532D]'
+                              }`}
+                            >
+                              +{formatCompactMobileMoney(summary.income)}
+                            </div>
+                          )}
+                          {summary && summary.expense > 0 && (
+                            <div
+                              className={`whitespace-nowrap font-medium ${
+                                cellIsDark ? 'text-rose-200' : 'text-[#881337]'
+                              }`}
+                            >
+                              -{formatCompactMobileMoney(summary.expense)}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Mobile Wide Mode & Tablet/Desktop: แสดงตัวเลขเต็มครบทุกหลัก */}
                       <div
-                        className={
-                          cellIsDark ? 'text-rose-300' : 'text-[#9F1239]'
-                        }
+                        style={{
+                          fontSize: 'clamp(10px, 1.1vw, 12px)',
+                          lineHeight: 1.2,
+                          overflowWrap: 'anywhere',
+                          wordBreak: 'break-word',
+                        }}
+                        className={`${
+                          mobileWideMode ? 'block' : 'hidden sm:block'
+                        } w-full min-w-0 space-y-0.5 whitespace-normal`}
                       >
-                        -{formatMoney(summary.expense, currency, locale)}
+                        {summary && summary.income > 0 && (
+                          <div
+                            className={
+                              cellIsDark ? 'text-emerald-200' : 'text-[#15803D]'
+                            }
+                          >
+                            +{formatMoney(summary.income, currency, locale)}
+                          </div>
+                        )}
+                        {summary && summary.expense > 0 && (
+                          <div
+                            className={
+                              cellIsDark ? 'text-rose-200' : 'text-[#9F1239]'
+                            }
+                          >
+                            -{formatMoney(summary.expense, currency, locale)}
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
-                </button>
-              );
-            })}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 sm:gap-4 pt-1 text-[11px] text-[#71717A]">
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4 pt-1 px-0.5 text-[11px] text-[#71717A]">
             <span className="inline-flex items-center gap-1.5">
               <span
                 style={{ backgroundColor: calColors.logged }}
@@ -721,7 +759,9 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                     isSelectedDayMarkedNoSpend
                       ? {
                           backgroundColor: calColors.noSpend,
-                          color: getReadableCalendarTextColor(calColors.noSpend),
+                          color: getReadableCalendarTextColor(
+                            calColors.noSpend
+                          ),
                         }
                       : undefined
                   }

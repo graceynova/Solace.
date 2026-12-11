@@ -26,6 +26,36 @@ import { getTodayDateString } from './store/seedData';
 import { FinanceTransaction } from './types/finance';
 
 const AUTH_SESSION_STORAGE_KEY = 'grace_finance_auth_session_v1';
+const ACTIVE_TAB_STORAGE_KEY = 'silkysolace_active_tab_v1';
+
+const VALID_NAV_TABS: NavTab[] = [
+  'overview',
+  'transactions',
+  'commitments',
+  'budgets',
+  'analytics',
+  'calendar',
+  'accounts',
+  'settings',
+  'profile',
+];
+
+function isValidNavTab(val: string | null | undefined): val is NavTab {
+  return Boolean(val && VALID_NAV_TABS.includes(val as NavTab));
+}
+
+function resolveInitialNavTab(): NavTab {
+  if (typeof window === 'undefined') return 'overview';
+  const fromHash = window.location.hash.replace(/^#\/?/, '').trim();
+  if (isValidNavTab(fromHash)) return fromHash;
+  try {
+    const saved = window.sessionStorage.getItem(ACTIVE_TAB_STORAGE_KEY);
+    if (isValidNavTab(saved)) return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return 'overview';
+}
 
 interface StoredAuthRecord extends AuthSession {
   userId: string;
@@ -74,7 +104,9 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
   const { activeProfile, isAuthenticated, setLanguage } = useFinance();
   const lang = activeProfile.language;
 
-  const [activeTab, setActiveTab] = useState<NavTab>('overview');
+  const [activeTab, setActiveTab] = useState<NavTab>(() =>
+    resolveInitialNavTab()
+  );
   const [authViewOpen, setAuthViewOpen] = useState<boolean>(false);
 
   const [modalOpen, setModalOpen] = useState<boolean>(false);
@@ -85,6 +117,31 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
 
   useEffect(() => {
     document.title = 'silkysolace.';
+  }, []);
+
+  // ซิงก์ activeTab กับ URL Hash + sessionStorage เพื่อให้ Pull-to-Refresh อยู่ที่หน้าเดิมเสมอ
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(ACTIVE_TAB_STORAGE_KEY, activeTab);
+    } catch {
+      // ignore
+    }
+    const targetHash = `#${activeTab}`;
+    if (window.location.hash !== targetHash && !window.location.hash.includes('access_token=')) {
+      window.history.replaceState(null, '', targetHash);
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const fromHash = window.location.hash.replace(/^#\/?/, '').trim();
+      if (isValidNavTab(fromHash)) {
+        setAuthViewOpen(false);
+        setActiveTab(fromHash);
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
   useEffect(() => {

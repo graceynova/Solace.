@@ -22,6 +22,13 @@ export interface ChartFullViewModalProps {
   children: React.ReactNode;
 }
 
+const MIN_ZOOM = 0.75;
+const MAX_ZOOM = 3.0;
+
+function clampZoom(val: number): number {
+  return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number(val.toFixed(3))));
+}
+
 export const ChartFullViewModal: React.FC<ChartFullViewModalProps> = ({
   open,
   title,
@@ -35,26 +42,61 @@ export const ChartFullViewModal: React.FC<ChartFullViewModalProps> = ({
 }) => {
   const [zoom, setZoom] = useState<number>(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [isInteracting, setIsInteracting] = useState<boolean>(false);
+
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const zoomRef = useRef<number>(1);
+  const panRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+
   const dragRef = useRef<{
     active: boolean;
+    pointerId: number | null;
     startX: number;
     startY: number;
     origX: number;
     origY: number;
-    moved: boolean;
   }>({
     active: false,
+    pointerId: null,
     startX: 0,
     startY: 0,
     origX: 0,
     origY: 0,
-    moved: false,
   });
+
+  const pinchRef = useRef<{
+    active: boolean;
+    startDist: number;
+    startZoom: number;
+    startMidX: number;
+    startMidY: number;
+    origPanX: number;
+    origPanY: number;
+  }>({
+    active: false,
+    startDist: 0,
+    startZoom: 1,
+    startMidX: 0,
+    startMidY: 0,
+    origPanX: 0,
+    origPanY: 0,
+  });
+
+  useEffect(() => {
+    zoomRef.current = zoom;
+  }, [zoom]);
+
+  useEffect(() => {
+    panRef.current = pan;
+  }, [pan]);
 
   useEffect(() => {
     if (!open) return;
     setZoom(1);
     setPan({ x: 0, y: 0 });
+    zoomRef.current = 1;
+    panRef.current = { x: 0, y: 0 };
+
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
@@ -68,17 +110,127 @@ export const ChartFullViewModal: React.FC<ChartFullViewModalProps> = ({
     };
   }, [open, onClose]);
 
-  if (!open || typeof document === 'undefined') return null;
+  // 2-Finger Pinch-to-Zoom (Touch) + 2-Finger Trackpad Zoom (Wheel / Safari Gesture)
+  useEffect(() => {
+    if (!open) return;
+    const stageEl = stageRef.current;
+    if (!stageEl) return;
 
-  const stepZoom = (delta: number) => {
-    setZoom((z) => {
-      const next = Math.max(0.75, Math.min(2.6, Number((z + delta).toFixed(2))));
-      if (next <= 1) {
-        setPan({ x: 0, y: 0 });
+    const getTouchDist = (t1: Touch, t2: Touch) =>
+      Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        dragRef.current.active = false;
+        const [t1, t2] = [e.touches[0], e.touches[1]];
+        pinchRef.current = {
+          active: true,
+          startDist: Math.max(10, getTouchDist(t1, t2)),
+          startZoom: zoomRef.current,
+          startMidX: (t1.clientX + t2.clientX) / 2,
+          startMidY: (t1.clientY + t2.clientY) / 2,
+          origPanX: panRef.current.x,
+          origPanY: panRef.current.y,
+        };
+        setIsInteracting(true);
       }
-      return next;
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && pinchRef.current.active) {
+        e.preventDefault();
+        const [t1, t2] = [e.touches[0], e.touches[1]];
+        const dist = getTouchDist(t1, t2);
+        const ratio = dist / pinchRef.current.startDist;
+        const nextZoom = clampZoom(pinchRef.current.startZoom * ratio);
+
+        const midX = (t1.clientX + t2.clientX) / 2;
+        const midY = (t1.clientY + t2.clientY) / 2;
+        const dx = midX - pinchRef.current.startMidX;
+        const dy = midY - pinchRef.current.startMidY;
+
+        setZoom(nextZoom);
+        setPan({
+          x: pinchRef.current.origPanX + dx,
+          y: pinchRef.current.origPanY + dy,
+        });
+      }
+    };
+
+    const handleTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2 && pinchRef.current.active) {
+        pinchRef.current.active = false;
+        setIsInteracting(false);
+      }
+    };
+
+    // Trackpad 2-Finger Pinch (ctrlKey=true) & Wheel Zoom on Desktop
+    const handleWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      if (e.ctrlKey) {
+        // Trackpad 2-finger pinch on Mac/Windows
+        const deltaScale = -e.deltaY * 0.012;
+        setZoom((z) => clampZoom(z * (1 + deltaScale)));
+      } else if (Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
+        // Trackpad 2-finger vertical zoom or mouse wheel zoom
+        const deltaScale = -e.deltaY * 0.0028;
+        setZoom((z) => clampZoom(z * (1 + deltaScale)));
+      } else {
+        // Trackpad 2-finger horizontal pan
+        setPan((prev) => ({
+          x: prev.x - e.deltaX,
+          y: prev.y,
+        }));
+      }
+    };
+
+    // Safari Desktop Trackpad Gesture Events fallback
+    let gestureStartZoom = 1;
+    const handleGestureStart = (e: Event) => {
+      e.preventDefault();
+      gestureStartZoom = zoomRef.current;
+      setIsInteracting(true);
+    };
+    const handleGestureChange = (e: Event) => {
+      e.preventDefault();
+      const scale = (e as unknown as { scale?: number }).scale;
+      if (typeof scale === 'number' && Number.isFinite(scale)) {
+        setZoom(clampZoom(gestureStartZoom * scale));
+      }
+    };
+    const handleGestureEnd = () => {
+      setIsInteracting(false);
+    };
+
+    stageEl.addEventListener('touchstart', handleTouchStart, {
+      passive: false,
     });
-  };
+    stageEl.addEventListener('touchmove', handleTouchMove, { passive: false });
+    stageEl.addEventListener('touchend', handleTouchEnd);
+    stageEl.addEventListener('touchcancel', handleTouchEnd);
+    stageEl.addEventListener('wheel', handleWheel, { passive: false });
+    stageEl.addEventListener('gesturestart', handleGestureStart, {
+      passive: false,
+    } as AddEventListenerOptions);
+    stageEl.addEventListener('gesturechange', handleGestureChange, {
+      passive: false,
+    } as AddEventListenerOptions);
+    stageEl.addEventListener('gestureend', handleGestureEnd);
+
+    return () => {
+      stageEl.removeEventListener('touchstart', handleTouchStart);
+      stageEl.removeEventListener('touchmove', handleTouchMove);
+      stageEl.removeEventListener('touchend', handleTouchEnd);
+      stageEl.removeEventListener('touchcancel', handleTouchEnd);
+      stageEl.removeEventListener('wheel', handleWheel);
+      stageEl.removeEventListener('gesturestart', handleGestureStart);
+      stageEl.removeEventListener('gesturechange', handleGestureChange);
+      stageEl.removeEventListener('gestureend', handleGestureEnd);
+    };
+  }, [open]);
+
+  if (!open || typeof document === 'undefined') return null;
 
   const resetView = () => {
     setZoom(1);
@@ -86,27 +238,30 @@ export const ChartFullViewModal: React.FC<ChartFullViewModalProps> = ({
     onSelectInspectId?.(null);
   };
 
+  // 1 นิ้วแตะพื้นที่ว่างเพื่อเลื่อนตำแหน่งหน้าจอ (ถ้า 3D Pie รับการแตะโดนตัวพายไปแล้ว จะ stopPropagation ไม่เข้ามาที่นี่)
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (pinchRef.current.active) return;
     if ((e.target as HTMLElement).closest('button, input, label, select')) {
       return;
     }
     dragRef.current = {
       active: true,
+      pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
       origX: pan.x,
       origY: pan.y,
-      moved: false,
     };
+    setIsInteracting(true);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current.active) return;
+    if (pinchRef.current.active) return;
+    if (!dragRef.current.active || dragRef.current.pointerId !== e.pointerId) {
+      return;
+    }
     const dx = e.clientX - dragRef.current.startX;
     const dy = e.clientY - dragRef.current.startY;
-    if (Math.hypot(dx, dy) > 5) {
-      dragRef.current.moved = true;
-    }
     setPan({
       x: dragRef.current.origX + dx,
       y: dragRef.current.origY + dy,
@@ -115,6 +270,10 @@ export const ChartFullViewModal: React.FC<ChartFullViewModalProps> = ({
 
   const handlePointerUp = () => {
     dragRef.current.active = false;
+    dragRef.current.pointerId = null;
+    if (!pinchRef.current.active) {
+      setIsInteracting(false);
+    }
   };
 
   const activeInspect =
@@ -130,10 +289,10 @@ export const ChartFullViewModal: React.FC<ChartFullViewModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full h-[100dvh] sm:h-[90dvh] sm:max-w-4xl rounded-none sm:rounded-[30px] bg-[#F7F7F6] ring-1 ring-[#18181B]/12 shadow-2xl flex flex-col overflow-hidden"
+        className="w-full h-[100dvh] sm:h-[90dvh] sm:max-w-4xl rounded-none sm:rounded-[30px] bg-white sm:bg-[#F7F7F6] sm:ring-1 sm:ring-[#18181B]/12 sm:shadow-2xl flex flex-col overflow-hidden"
       >
-        {/* Top Bar: Title + Zoom Controls + Reset + Close */}
-        <div className="shrink-0 bg-white px-4 py-3 border-b border-[#18181B]/8 flex items-center justify-between gap-2">
+        {/* Top Bar: Title + Zoom % + Reset + Close */}
+        <div className="shrink-0 bg-white px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 border-b border-[#18181B]/8 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <h3 className="text-sm sm:text-base text-[#18181B] truncate">
               {title}
@@ -144,28 +303,9 @@ export const ChartFullViewModal: React.FC<ChartFullViewModalProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {/* Zoom Controls */}
-            <div className="inline-flex items-center rounded-2xl bg-[#F7F7F6] p-0.5 ring-1 ring-[#18181B]/10 tabular-nums">
-              <button
-                type="button"
-                onClick={() => stepZoom(-0.25)}
-                aria-label="Zoom out"
-                className="h-7 w-7 rounded-xl hover:bg-white text-xs text-[#18181B] flex items-center justify-center cursor-pointer transition"
-              >
-                −
-              </button>
-              <span className="px-2 text-[11px] text-[#18181B] whitespace-nowrap">
-                {Math.round(zoom * 100)}%
-              </span>
-              <button
-                type="button"
-                onClick={() => stepZoom(0.25)}
-                aria-label="Zoom in"
-                className="h-7 w-7 rounded-xl hover:bg-white text-xs text-[#18181B] flex items-center justify-center cursor-pointer transition"
-              >
-                +
-              </button>
-            </div>
+            <span className="rounded-full bg-[#F7F7F6] px-2.5 py-1 text-[11px] text-[#52525B] ring-1 ring-[#18181B]/8 tabular-nums whitespace-nowrap">
+              {Math.round(zoom * 100)}%
+            </span>
 
             <button
               type="button"
@@ -186,31 +326,32 @@ export const ChartFullViewModal: React.FC<ChartFullViewModalProps> = ({
           </div>
         </div>
 
-        {/* Interactive Zoom & Pan Stage */}
+        {/* Interactive Pinch-Zoom & Pan Stage (ไม่มีกรอบ Card ซ้อนบนมือถือ) */}
         <div
+          ref={stageRef}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
-          className="flex-1 min-h-0 overflow-hidden relative flex items-center justify-center p-3 sm:p-5 touch-none select-none cursor-grab active:cursor-grabbing"
+          className="flex-1 min-h-0 overflow-hidden relative flex items-center justify-center p-0 sm:p-5 bg-white sm:bg-[#F7F7F6] touch-none select-none cursor-grab active:cursor-grabbing"
         >
           <div
             style={{
               transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
               transformOrigin: 'center center',
-              transition: dragRef.current.active
+              transition: isInteracting
                 ? 'none'
                 : 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)',
             }}
-            className="w-full max-w-3xl"
+            className="w-full max-w-3xl px-2 sm:px-0"
           >
             {children}
           </div>
         </div>
 
-        {/* Bottom Tap-to-Inspect Drawer / Pills for Mobile & iPad */}
+        {/* Bottom Tap-to-Inspect Bar */}
         {inspectItems.length > 0 && (
-          <div className="shrink-0 bg-white border-t border-[#18181B]/8 px-4 py-3 space-y-2.5">
+          <div className="shrink-0 bg-white border-t border-[#18181B]/8 px-4 pt-3 pb-[max(0.85rem,env(safe-area-inset-bottom))] space-y-2.5">
             {activeInspect ? (
               <div className="rounded-2xl bg-[#F7F7F6] px-4 py-2.5 ring-1 ring-[#18181B]/10 flex items-center justify-between gap-3 tabular-nums">
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -248,8 +389,8 @@ export const ChartFullViewModal: React.FC<ChartFullViewModalProps> = ({
             ) : (
               <p className="text-[11px] text-[#71717A]">
                 {lang === 'th'
-                  ? 'แตะชิ้นส่วน/จุดข้อมูลบนกราฟ หรือเลือกด้านล่างเพื่อดูรายละเอียด'
-                  : 'Tap a chart element or pick below to inspect details'}
+                  ? 'ใช้ 2 นิ้วซูม · ลากพื้นที่ว่างเพื่อเลื่อนดู · แตะเพื่อดูรายละเอียด'
+                  : 'Pinch with 2 fingers to zoom · Drag empty space to pan · Tap to inspect'}
               </p>
             )}
 

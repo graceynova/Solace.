@@ -25,7 +25,7 @@ type RadarFlowKind = 'expense' | 'income';
 
 interface RadarSeriesConfig {
   id: string;
-  targetKey: string; // 'YYYY-MM' เมื่อ axis='categories' หรือ categoryId เมื่อ axis='months'
+  targetKey: string;
   color: string;
 }
 
@@ -90,7 +90,6 @@ export const ComparisonModePanel: React.FC<ComparisonModePanelProps> = ({
     null
   );
 
-  // รายชื่อเดือนที่มีข้อมูล + ย้อนหลัง 12 เดือนสำหรับให้เลือกเทียบ
   const availableMonths = useMemo(() => {
     const set = new Set<string>(buildRecentMonthList(selectedYearMonth, 12));
     for (const tx of dimensionFilteredTx) {
@@ -101,7 +100,6 @@ export const ComparisonModePanel: React.FC<ComparisonModePanelProps> = ({
     return Array.from(set).sort((a, b) => b.localeCompare(a));
   }, [selectedYearMonth, dimensionFilteredTx]);
 
-  // หมวดหมู่ที่เข้ากับฝั่ง Expense / Income
   const eligibleCategories = useMemo(() => {
     const filtered = categories
       .filter(
@@ -113,16 +111,13 @@ export const ComparisonModePanel: React.FC<ComparisonModePanelProps> = ({
     return filtered.length > 0 ? filtered : categories;
   }, [categories, flowKind]);
 
-  // มุมที่เลือกเมื่อ axisDimension === 'categories' (เริ่มต้นสูงสุด 8 มุม)
   const [selectedCategoryAxes, setSelectedCategoryAxes] = useState<string[]>(
     []
   );
-  // มุมที่เลือกเมื่อ axisDimension === 'months' (เริ่มต้น 6 เดือนล่าสุด)
   const [selectedMonthAxes, setSelectedMonthAxes] = useState<string[]>(() =>
     buildRecentMonthList(selectedYearMonth, 6).reverse()
   );
 
-  // ชุดข้อมูลที่ซ้อนข้างใน Radar (เช่น เลือก 4 เดือนมาเทียบกัน)
   const [seriesList, setSeriesList] = useState<RadarSeriesConfig[]>([]);
 
   useEffect(() => {
@@ -551,25 +546,36 @@ export const ComparisonModePanel: React.FC<ComparisonModePanelProps> = ({
   };
 
   return (
-    <section className="rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/10 space-y-5">
-      {/* Top Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-lg sm:text-xl text-[#18181B] tracking-tight">
-            Multi-Axis Radar Comparison
-          </h2>
-          <p className="text-xs text-[#71717A] mt-0.5">
-            {lang === 'th'
-              ? `แสดงสมดุล ${radarData.axes.length} มุม · เทียบ ${radarData.series.length} ชุดข้อมูลพร้อมกัน`
-              : `Visualizing balance across ${radarData.axes.length} axes · Comparing ${radarData.series.length} series`}
-          </p>
+    <section className="rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/10 space-y-5 overflow-hidden">
+      {/* Top Header + Horizontal Scrollable Actions */}
+      <div className="space-y-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="text-lg sm:text-xl text-[#18181B] tracking-tight leading-snug">
+              Multi-Axis Radar Comparison
+            </h2>
+            <p className="text-xs text-[#71717A] mt-0.5">
+              {lang === 'th'
+                ? `แสดงสมดุล ${radarData.axes.length} มุม · เทียบ ${radarData.series.length} ชุดข้อมูลพร้อมกัน`
+                : `Balance across ${radarData.axes.length} axes · ${radarData.series.length} series`}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close comparison mode"
+            className="h-8 w-8 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-xs text-[#18181B] flex items-center justify-center cursor-pointer shrink-0"
+          >
+            ✕
+          </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 overflow-x-auto pb-1 sm:pb-0 -mx-1 px-1 no-scrollbar">
           <button
             type="button"
             onClick={() => setFullViewOpen(true)}
-            className="rounded-full gf-tactile-light px-3 py-1.5 text-xs cursor-pointer whitespace-nowrap"
+            className="rounded-full gf-tactile-light px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap shrink-0"
           >
             ⛶ Full View
           </button>
@@ -577,7 +583,7 @@ export const ComparisonModePanel: React.FC<ComparisonModePanelProps> = ({
           <button
             type="button"
             onClick={() => setCustomizeOpen((prev) => !prev)}
-            className={`rounded-full px-3 py-1.5 text-xs cursor-pointer whitespace-nowrap ${
+            className={`rounded-full px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap shrink-0 ${
               customizeOpen ? 'gf-tactile-dark' : 'gf-tactile-light'
             }`}
           >
@@ -587,34 +593,25 @@ export const ComparisonModePanel: React.FC<ComparisonModePanelProps> = ({
           <button
             type="button"
             onClick={() => setColorsOpen((prev) => !prev)}
-            className={`rounded-full px-3 py-1.5 text-xs cursor-pointer whitespace-nowrap ${
+            className={`rounded-full px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap shrink-0 ${
               colorsOpen ? 'gf-tactile-dark' : 'gf-tactile-light'
             }`}
           >
             🎨 Colors
           </button>
-
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close comparison mode"
-            className="h-8 w-8 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-xs text-[#18181B] flex items-center justify-center cursor-pointer"
-          >
-            ✕
-          </button>
         </div>
       </div>
 
-      {/* Control Deck */}
+      {/* Control Deck: จัดพอดีกรอบ 100% ไม่เลยขอบมือถือ + แถวเลือกมุม Slide แนวนอน */}
       {customizeOpen && (
-        <div className="rounded-2xl bg-[#F7F7F6] p-4 ring-1 ring-[#18181B]/8 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="rounded-2xl bg-[#F7F7F6] p-3.5 sm:p-4 ring-1 ring-[#18181B]/8 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
             {/* Flow Type */}
-            <div className="inline-flex rounded-xl bg-white p-1 ring-1 ring-[#18181B]/8 text-xs">
+            <div className="grid grid-cols-2 sm:inline-flex rounded-xl bg-white p-1 ring-1 ring-[#18181B]/8 text-xs w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => setFlowKind('expense')}
-                className={`rounded-lg px-3 py-1 transition cursor-pointer ${
+                className={`rounded-lg px-3 py-1.5 transition cursor-pointer text-center whitespace-nowrap ${
                   flowKind === 'expense'
                     ? 'bg-[#18181B] text-white'
                     : 'text-[#71717A] hover:text-[#18181B]'
@@ -625,7 +622,7 @@ export const ComparisonModePanel: React.FC<ComparisonModePanelProps> = ({
               <button
                 type="button"
                 onClick={() => setFlowKind('income')}
-                className={`rounded-lg px-3 py-1 transition cursor-pointer ${
+                className={`rounded-lg px-3 py-1.5 transition cursor-pointer text-center whitespace-nowrap ${
                   flowKind === 'income'
                     ? 'bg-[#18181B] text-white'
                     : 'text-[#71717A] hover:text-[#18181B]'
@@ -635,54 +632,54 @@ export const ComparisonModePanel: React.FC<ComparisonModePanelProps> = ({
               </button>
             </div>
 
-            {/* Axis Mode Switcher */}
-            <div className="inline-flex rounded-xl bg-white p-1 ring-1 ring-[#18181B]/8 text-xs">
+            {/* Axis Mode Switcher: พอดีกรอบ 2 ช่องบนมือถือไม่เลยขอบ */}
+            <div className="grid grid-cols-2 sm:inline-flex rounded-xl bg-white p-1 ring-1 ring-[#18181B]/8 text-[11px] sm:text-xs w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => setAxisDimension('categories')}
-                className={`rounded-lg px-3 py-1 transition cursor-pointer whitespace-nowrap ${
+                className={`rounded-lg px-2 sm:px-3 py-1.5 transition cursor-pointer text-center truncate ${
                   axisDimension === 'categories'
                     ? 'bg-[#18181B] text-white'
                     : 'text-[#71717A] hover:text-[#18181B]'
                 }`}
               >
-                {lang === 'th' ? 'มุม = หมวดหมู่' : 'Corners = Categories'}
+                {lang === 'th' ? 'มุม = หมวดหมู่' : 'Corners: Categories'}
               </button>
               <button
                 type="button"
                 onClick={() => setAxisDimension('months')}
-                className={`rounded-lg px-3 py-1 transition cursor-pointer whitespace-nowrap ${
+                className={`rounded-lg px-2 sm:px-3 py-1.5 transition cursor-pointer text-center truncate ${
                   axisDimension === 'months'
                     ? 'bg-[#18181B] text-white'
                     : 'text-[#71717A] hover:text-[#18181B]'
                 }`}
               >
-                {lang === 'th' ? 'มุม = เดือนต่างๆ' : 'Corners = Months'}
+                {lang === 'th' ? 'มุม = เดือนต่างๆ' : 'Corners: Months'}
               </button>
             </div>
           </div>
 
-          {/* Step 1: Select Corners */}
+          {/* Step 1: Select Corners (Horizontal Scroll Strip) */}
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs text-[#18181B]">
                 {axisDimension === 'categories'
                   ? lang === 'th'
-                    ? `1. เลือกหมวดหมู่เป็นมุมเรดาร์ (${selectedCategoryAxes.length} มุม · เลือกได้ 3–12 มุม)`
-                    : `1. Pick Category Corners (${selectedCategoryAxes.length} selected · 3–12)`
+                    ? `1. เลือกหมวดหมู่เป็นมุม (${selectedCategoryAxes.length} มุม · 3–12)`
+                    : `1. Category Corners (${selectedCategoryAxes.length} · 3–12)`
                   : lang === 'th'
-                    ? `1. เลือกเดือนเป็นมุมเรดาร์ (${selectedMonthAxes.length} มุม · เลือกได้ 3–12 มุม)`
-                    : `1. Pick Month Corners (${selectedMonthAxes.length} selected · 3–12)`}
+                    ? `1. เลือกเดือนเป็นมุม (${selectedMonthAxes.length} มุม · 3–12)`
+                    : `1. Month Corners (${selectedMonthAxes.length} · 3–12)`}
               </span>
 
               {axisDimension === 'categories' && (
-                <div className="inline-flex items-center gap-1 text-[11px]">
+                <div className="inline-flex items-center gap-1 text-[11px] shrink-0">
                   {[5, 6, 8].map((cnt) => (
                     <button
                       key={cnt}
                       type="button"
                       onClick={() => applyQuickCategoryCount(cnt)}
-                      className="rounded-lg bg-white hover:bg-[#EFEFEE] px-2 py-0.5 text-[#18181B] ring-1 ring-[#18181B]/10 cursor-pointer tabular-nums"
+                      className="rounded-lg bg-white hover:bg-[#EFEFEE] px-2 py-0.5 text-[#18181B] ring-1 ring-[#18181B]/10 cursor-pointer tabular-nums whitespace-nowrap"
                     >
                       {cnt} {lang === 'th' ? 'มุม' : 'axes'}
                     </button>
@@ -692,7 +689,7 @@ export const ComparisonModePanel: React.FC<ComparisonModePanelProps> = ({
             </div>
 
             {axisDimension === 'categories' ? (
-              <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto p-0.5">
+              <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-1.5 -mx-0.5 px-0.5 no-scrollbar">
                 {eligibleCategories.map((cat) => {
                   const isChecked = selectedCategoryAxes.includes(cat.id);
                   const label = getCategoryName(cat, cat.id, lang);
@@ -701,7 +698,7 @@ export const ComparisonModePanel: React.FC<ComparisonModePanelProps> = ({
                       key={cat.id}
                       type="button"
                       onClick={() => toggleCategoryAxis(cat.id)}
-                      className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs transition cursor-pointer whitespace-nowrap ${
+                      className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs transition cursor-pointer whitespace-nowrap shrink-0 ${
                         isChecked
                           ? 'bg-[#18181B] text-white'
                           : 'bg-white text-[#52525B] ring-1 ring-[#18181B]/10 hover:text-[#18181B]'
@@ -714,7 +711,7 @@ export const ComparisonModePanel: React.FC<ComparisonModePanelProps> = ({
                 })}
               </div>
             ) : (
-              <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto p-0.5">
+              <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-1.5 -mx-0.5 px-0.5 no-scrollbar">
                 {availableMonths.slice(0, 12).map((ym) => {
                   const isChecked = selectedMonthAxes.includes(ym);
                   return (
@@ -722,7 +719,7 @@ export const ComparisonModePanel: React.FC<ComparisonModePanelProps> = ({
                       key={ym}
                       type="button"
                       onClick={() => toggleMonthAxis(ym)}
-                      className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs transition cursor-pointer whitespace-nowrap tabular-nums ${
+                      className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs transition cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
                         isChecked
                           ? 'bg-[#18181B] text-white'
                           : 'bg-white text-[#52525B] ring-1 ring-[#18181B]/10 hover:text-[#18181B]'
@@ -740,13 +737,13 @@ export const ComparisonModePanel: React.FC<ComparisonModePanelProps> = ({
           {/* Step 2: Select Overlay Series + Circular Color Picker */}
           <div className="space-y-2 pt-2 border-t border-[#18181B]/8">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs text-[#18181B]">
+              <span className="text-xs text-[#18181B] min-w-0 truncate">
                 {axisDimension === 'categories'
                   ? lang === 'th'
-                    ? `2. เลือกเดือนที่ต้องการเทียบซ้อนกัน (${seriesList.length}/6 เดือน)`
+                    ? `2. เลือกเดือนเทียบ (${seriesList.length}/6)`
                     : `2. Months to Compare (${seriesList.length}/6)`
                   : lang === 'th'
-                    ? `2. เลือกหมวดหมู่ที่ต้องการเทียบซ้อนกัน (${seriesList.length}/6 หมวด)`
+                    ? `2. เลือกหมวดเทียบ (${seriesList.length}/6)`
                     : `2. Categories to Compare (${seriesList.length}/6)`}
               </span>
 
@@ -754,7 +751,7 @@ export const ComparisonModePanel: React.FC<ComparisonModePanelProps> = ({
                 <button
                   type="button"
                   onClick={handleAddSeries}
-                  className="rounded-xl gf-tactile-dark px-3 py-1 text-[11px] text-white cursor-pointer whitespace-nowrap"
+                  className="rounded-xl gf-tactile-dark px-3 py-1 text-[11px] text-white cursor-pointer whitespace-nowrap shrink-0"
                 >
                   +{' '}
                   {axisDimension === 'categories'
@@ -774,7 +771,6 @@ export const ComparisonModePanel: React.FC<ComparisonModePanelProps> = ({
                   key={ser.id}
                   className="rounded-2xl bg-white p-2 ring-1 ring-[#18181B]/10 flex items-center gap-2"
                 >
-                  {/* Circular Color Picker */}
                   <label className="relative h-7 w-7 rounded-full overflow-hidden ring-1 ring-[#18181B]/20 cursor-pointer shrink-0 shadow-2xs">
                     <input
                       type="color"
@@ -791,7 +787,6 @@ export const ComparisonModePanel: React.FC<ComparisonModePanelProps> = ({
                     />
                   </label>
 
-                  {/* Month or Category Dropdown */}
                   <div className="flex-1 min-w-0">
                     <DropdownSelect
                       value={ser.targetKey}
@@ -858,12 +853,12 @@ export const ComparisonModePanel: React.FC<ComparisonModePanelProps> = ({
         </div>
       )}
 
-      {/* Active Legend Pills */}
-      <div className="flex flex-wrap items-center gap-3 text-xs tabular-nums">
+      {/* Active Legend Pills (Horizontal Scroll on Mobile) */}
+      <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 overflow-x-auto pb-1 sm:pb-0 no-scrollbar text-xs tabular-nums">
         {radarData.series.map((ser) => (
           <div
             key={ser.id}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#F7F7F6] px-3 py-1 ring-1 ring-[#18181B]/8"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#F7F7F6] px-3 py-1 ring-1 ring-[#18181B]/8 shrink-0 whitespace-nowrap"
           >
             <span
               style={{ backgroundColor: ser.color }}
@@ -966,7 +961,7 @@ export const ComparisonModePanel: React.FC<ComparisonModePanelProps> = ({
         })}
       </div>
 
-      {/* Full View Modal for Mobile & iPad */}
+      {/* Full View Modal (ไร้กรอบ Card ซ้อนบนมือถือ + ซูม 2 นิ้ว + ลากเลื่อน) */}
       <ChartFullViewModal
         open={fullViewOpen}
         title="Multi-Axis Radar Comparison (Full View)"
@@ -985,8 +980,8 @@ export const ComparisonModePanel: React.FC<ComparisonModePanelProps> = ({
         }
         onClose={() => setFullViewOpen(false)}
       >
-        <div className="rounded-3xl bg-white p-4 sm:p-6 ring-1 ring-[#18181B]/8">
-          {renderRadarSvg('h-[52dvh]')}
+        <div className="p-0 sm:rounded-3xl sm:bg-white sm:p-6 sm:ring-1 sm:ring-[#18181B]/8">
+          {renderRadarSvg('h-[56dvh] sm:h-[52dvh]')}
         </div>
       </ChartFullViewModal>
     </section>
