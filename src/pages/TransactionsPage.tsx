@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CategoryIconBadge } from '../components/CategoryIconBadge';
 import { SmoothReveal } from '../components/motion/SmoothReveal';
+import { ReceiptPrinterModal } from '../components/ReceiptPrinterModal';
 import { TagBadgePill } from '../components/TagBadgePill';
 import {
   FilterBarValue,
@@ -12,6 +13,7 @@ import { FinanceTransaction } from '../types/finance';
 import { formatMoney } from '../utils/financeCalc';
 import { t } from '../utils/i18n';
 import { getStaggerDelay } from '../utils/motion';
+import { ReceiptBillType } from '../utils/receiptBuilder';
 
 interface TransactionsPageProps {
   onOpenAddModal: () => void;
@@ -30,16 +32,17 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
   onOpenAddModal,
   onEditTransaction,
 }) => {
-  const { state, activeProfile, deleteTransaction } = useFinance();
+  const { state, activeProfile, selectedYearMonth, deleteTransaction } =
+    useFinance();
   const [filter, setFilter] = useState<FilterBarValue>(INITIAL_FILTER);
-  const [selectedActionTx, setSelectedActionTx] =
+  const [selectedDetailTx, setSelectedDetailTx] =
     useState<FinanceTransaction | null>(null);
+  const [receiptModalOpen, setReceiptModalOpen] = useState<boolean>(false);
 
   const lang = activeProfile.language;
   const locale = lang === 'th' ? 'th-TH' : 'en-US';
   const currency = activeProfile.baseCurrency;
 
-  // Refs สำหรับแสงสะท้อนบนแผ่น Frosted Acrylic แบบ GPU-only
   const acrylicCardRef = useRef<HTMLDivElement | null>(null);
   const glareLayerRef = useRef<HTMLDivElement | null>(null);
   const cardBoundsRef = useRef<{
@@ -210,6 +213,43 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
     return { income, expense };
   }, [filteredTransactions]);
 
+  const selectedDetailMeta = useMemo(() => {
+    if (!selectedDetailTx) {
+      return {
+        categoryName: '',
+        categoryIcon: undefined,
+        categoryColor: undefined,
+        accountName: '',
+      };
+    }
+    const catInfo = categoryMap.get(selectedDetailTx.categoryId);
+    const categoryName =
+      selectedDetailTx.type === 'transfer'
+        ? t(lang, 'transfer')
+        : catInfo?.name ||
+          (lang === 'th' ? 'ไม่ระบุหมวดหมู่' : 'Uncategorized');
+    const fromAcc = accountMap.get(selectedDetailTx.accountId) || '';
+    const toAcc = selectedDetailTx.toAccountId
+      ? accountMap.get(selectedDetailTx.toAccountId) || ''
+      : '';
+    const accountName =
+      selectedDetailTx.type === 'transfer'
+        ? `${fromAcc} → ${toAcc}`
+        : fromAcc;
+
+    return {
+      categoryName,
+      categoryIcon: catInfo?.iconValue,
+      categoryColor: catInfo?.color,
+      accountName,
+    };
+  }, [selectedDetailTx, categoryMap, accountMap, lang]);
+
+  const initialReceiptBillType: ReceiptBillType =
+    filter.type === 'expense' || filter.type === 'income'
+      ? filter.type
+      : 'all';
+
   const frostedAcrylicCardStyle: React.CSSProperties = {
     background: `
       radial-gradient(80% 70% at 12% 15%, rgba(224, 242, 254, 0.52) 0%, transparent 60%),
@@ -228,41 +268,9 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
     `,
   };
 
-  const selectedModalMeta = useMemo(() => {
-    if (!selectedActionTx) {
-      return {
-        categoryName: '',
-        categoryIcon: undefined,
-        categoryColor: undefined,
-        accountName: '',
-      };
-    }
-    const catInfo = categoryMap.get(selectedActionTx.categoryId);
-    const categoryName =
-      selectedActionTx.type === 'transfer'
-        ? t(lang, 'transfer')
-        : catInfo?.name ||
-          (lang === 'th' ? 'ไม่ระบุหมวดหมู่' : 'Uncategorized');
-    const fromAcc = accountMap.get(selectedActionTx.accountId) || '';
-    const toAcc = selectedActionTx.toAccountId
-      ? accountMap.get(selectedActionTx.toAccountId) || ''
-      : '';
-    const accountName =
-      selectedActionTx.type === 'transfer'
-        ? `${fromAcc} → ${toAcc}`
-        : fromAcc;
-
-    return {
-      categoryName,
-      categoryIcon: catInfo?.iconValue,
-      categoryColor: catInfo?.color,
-      accountName,
-    };
-  }, [selectedActionTx, categoryMap, accountMap, lang]);
-
   return (
-    <div className="space-y-6 pb-24 lg:pb-8">
-      {/* Header */}
+    <div className="space-y-6 pb-28 lg:pb-8">
+      {/* Header + Print Receipt & Add Transaction Buttons */}
       <SmoothReveal delayMs={getStaggerDelay(0)} immediate>
         <div className="rounded-3xl bg-white p-5 sm:px-6 sm:py-5 ring-1 ring-[#18181B]/8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
@@ -274,13 +282,24 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={onOpenAddModal}
-            className="rounded-2xl gf-tactile-dark px-4 py-2.5 text-xs cursor-pointer shrink-0"
-          >
-            + {t(lang, 'addTransaction')}
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setReceiptModalOpen(true)}
+              className="rounded-2xl gf-tactile-light px-4 py-2.5 text-xs text-[#18181B] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <span>🧾</span>
+              <span>{lang === 'th' ? 'ปริ้นท์ใบเสร็จ' : 'Print Receipt'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenAddModal}
+              className="rounded-2xl gf-tactile-dark px-4 py-2.5 text-xs cursor-pointer whitespace-nowrap"
+            >
+              + {t(lang, 'addTransaction')}
+            </button>
+          </div>
         </div>
       </SmoothReveal>
 
@@ -377,9 +396,9 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
         </div>
       </SmoothReveal>
 
-      {/* Transactions List (Emoji/Icon Front + Title/Account + Amount/Date Right, Click for Edit/Delete Pop-up) */}
+      {/* Transactions List (แตะแถวเพื่อเปิดหน้า Bill Details) */}
       <SmoothReveal delayMs={getStaggerDelay(2)}>
-        <div className="rounded-3xl bg-white p-4 sm:p-5 ring-1 ring-[#18181B]/8 divide-y divide-[#18181B]/8">
+        <div className="rounded-3xl bg-white p-4 sm:p-5 ring-1 ring-[#18181B]/8 space-y-2.5">
           {filteredTransactions.length === 0 ? (
             <div className="py-10 text-center text-xs text-[#71717A]">
               {t(lang, 'noMatchingTransactions')}
@@ -392,27 +411,29 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                   ? t(lang, 'transfer')
                   : catInfo?.name ||
                     (lang === 'th' ? 'ไม่ระบุหมวดหมู่' : 'Uncategorized');
-              const accName = accountMap.get(tx.accountId) || '';
+              const accName =
+                accountMap.get(tx.accountId) ||
+                (lang === 'th' ? 'ไม่ผูกบัญชีส่วนตัว' : 'Unbound account');
               const toAccName = tx.toAccountId
-                ? accountMap.get(tx.toAccountId) || ''
+                ? accountMap.get(tx.toAccountId) ||
+                  (lang === 'th' ? 'บัญชีภายนอก' : 'External account')
                 : '';
-              const accountLine =
-                tx.type === 'transfer'
-                  ? `${accName} → ${toAccName}`
-                  : accName ||
-                    (lang === 'th'
-                      ? 'ไม่ผูกบัญชีส่วนตัว'
-                      : 'Unbound account');
 
               return (
-                <button
+                <div
                   key={tx.id}
-                  type="button"
-                  onClick={() => setSelectedActionTx(tx)}
-                  className="w-full py-3 px-2.5 first:pt-1.5 last:pb-1.5 rounded-2xl hover:bg-[#F7F7F6] transition cursor-pointer flex items-center justify-between gap-3 text-left"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setSelectedDetailTx(tx)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedDetailTx(tx);
+                    }
+                  }}
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-[#F7F7F6] hover:bg-[#F3F3F1] px-4 py-3 transition cursor-pointer"
                 >
-                  {/* ซ้าย: อีโมจิ/ไอคอนหมวดหมู่ + ชื่อรายการ + บัตรที่ผูก */}
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div className="flex items-start gap-3 min-w-0">
                     <CategoryIconBadge
                       iconValue={
                         tx.type === 'transfer' ? '⇄' : catInfo?.iconValue
@@ -421,19 +442,39 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                         tx.type === 'transfer' ? '#18181B' : catInfo?.color
                       }
                       label={catName}
+                      size="sm"
                     />
 
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm text-[#18181B] truncate">
-                        {tx.note || catName}
-                      </p>
-                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#71717A] mt-0.5">
-                        <span className="truncate">{accountLine}</span>
-                        {tx.note && tx.type !== 'transfer' && (
-                          <span className="text-[#A1A1AA] truncate">
-                            • {catName}
+                    <div className="min-w-0 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm text-[#18181B] truncate">
+                          {tx.note || catName}
+                        </p>
+
+                        <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] text-[#71717A] ring-1 ring-[#18181B]/8">
+                          {tx.type === 'transfer'
+                            ? `${accName} → ${toAccName}`
+                            : accName}
+                        </span>
+
+                        {tx.type !== 'transfer' && (
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-0.5 text-[11px] text-[#18181B] ring-1 ring-[#18181B]/8">
+                            <span
+                              className="h-2 w-2 rounded-full"
+                              style={{
+                                backgroundColor: catInfo?.color || '#18181B',
+                              }}
+                            />
+                            <span>{catName}</span>
                           </span>
                         )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#71717A] tabular-nums">
+                        <span>
+                          {tx.date}
+                          {tx.time ? ` · ${tx.time.slice(0, 5)}` : ''}
+                        </span>
                         {(tx.tagIds || []).map((tagId) => {
                           const tg = tagMap.get(tagId);
                           if (!tg) return null;
@@ -450,47 +491,83 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                     </div>
                   </div>
 
-                  {/* ขวา: จำนวนเงิน + วันที่เล็กๆ ใต้จำนวนเงิน */}
-                  <div className="text-right shrink-0 tabular-nums">
-                    <p
-                      className={`text-sm ${
-                        tx.type === 'income'
-                          ? 'text-[#16A34A]'
-                          : tx.type === 'expense'
-                            ? 'text-[#E11D48]'
-                            : 'text-[#18181B]'
-                      }`}
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="flex items-center justify-between sm:justify-end gap-3 shrink-0 tabular-nums"
+                  >
+                    <div
+                      onClick={() => setSelectedDetailTx(tx)}
+                      className="text-right cursor-pointer"
                     >
-                      {tx.type === 'income'
-                        ? '+'
-                        : tx.type === 'expense'
-                          ? '-'
-                          : ''}
-                      {formatMoney(tx.amount, tx.currency, locale)}
-                    </p>
-                    <p className="text-[11px] text-[#71717A] mt-0.5">
-                      {tx.date}
-                    </p>
+                      <p
+                        className={`text-sm ${
+                          tx.type === 'income'
+                            ? 'text-[#16A34A]'
+                            : tx.type === 'expense'
+                              ? 'text-[#E11D48]'
+                              : 'text-[#18181B]'
+                        }`}
+                      >
+                        {tx.type === 'income'
+                          ? '+'
+                          : tx.type === 'expense'
+                            ? '-'
+                            : ''}
+                        {formatMoney(tx.amount, tx.currency, locale)}
+                      </p>
+                      {tx.currency.toUpperCase() !== currency.toUpperCase() && (
+                        <p className="text-[10px] text-[#71717A]">
+                          ≈ {formatMoney(tx.baseAmount, currency, locale)}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onEditTransaction(tx)}
+                        className="rounded-xl bg-white hover:bg-[#EFEFEE] px-2.5 py-1.5 text-[11px] text-[#18181B] ring-1 ring-[#18181B]/10 transition cursor-pointer"
+                      >
+                        {t(lang, 'editBtn')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteTransaction(tx.id)}
+                        className="rounded-xl bg-white hover:bg-rose-50 px-2.5 py-1.5 text-[11px] text-[#E11D48] ring-1 ring-[#18181B]/10 transition cursor-pointer"
+                      >
+                        {t(lang, 'deleteBtn')}
+                      </button>
+                    </div>
                   </div>
-                </button>
+                </div>
               );
             })
           )}
         </div>
       </SmoothReveal>
 
-      {/* Pop-up เลือก Edit หรือ Delete เมื่อคลิกที่แถวรายการ */}
+      {/* Bill Details Screen */}
       <TransactionRowActionModal
-        tx={selectedActionTx}
+        tx={selectedDetailTx}
         lang={lang}
         currency={currency}
-        categoryName={selectedModalMeta.categoryName}
-        categoryIcon={selectedModalMeta.categoryIcon}
-        categoryColor={selectedModalMeta.categoryColor}
-        accountName={selectedModalMeta.accountName}
-        onClose={() => setSelectedActionTx(null)}
-        onEdit={onEditTransaction}
+        categoryName={selectedDetailMeta.categoryName}
+        categoryIcon={selectedDetailMeta.categoryIcon}
+        categoryColor={selectedDetailMeta.categoryColor}
+        accountName={selectedDetailMeta.accountName}
+        onClose={() => setSelectedDetailTx(null)}
+        onEdit={(targetTx) => onEditTransaction(targetTx)}
         onDelete={deleteTransaction}
+      />
+
+      {/* Thermal Print Receipt Pop-up */}
+      <ReceiptPrinterModal
+        open={receiptModalOpen}
+        initialBillType={initialReceiptBillType}
+        initialAccountId={filter.accountId !== 'all' ? filter.accountId : ''}
+        initialCategoryId={filter.categoryId !== 'all' ? filter.categoryId : ''}
+        initialYearMonth={selectedYearMonth}
+        onClose={() => setReceiptModalOpen(false)}
       />
     </div>
   );

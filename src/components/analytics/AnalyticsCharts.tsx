@@ -310,12 +310,12 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
   }, [hoveredBarIdx, monthlyBars]);
 
   const trendSvg = useMemo(() => {
-    const width = 640;
-    const height = 210;
-    const padLeft = 48;
-    const padRight = 16;
+    const width = Math.min(2400, Math.max(660, trendPoints.length * 26));
+    const height = 236;
+    const padLeft = 52;
+    const padRight = 20;
     const padTop = 18;
-    const padBottom = 28;
+    const padBottom = 30;
     const innerW = width - padLeft - padRight;
     const innerH = height - padTop - padBottom;
 
@@ -323,6 +323,10 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
       return {
         width,
         height,
+        padLeft,
+        padRight,
+        padTop,
+        innerH,
         coords: [] as Array<{
           x: number;
           y: number;
@@ -356,7 +360,8 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
           : padLeft + (idx / (trendPoints.length - 1)) * innerW;
       const ratio = (pt.value - minVal) / span;
       const y = padTop + (1 - ratio) * innerH;
-      const xPct = Math.max(16, Math.min(84, (x / width) * 100));
+      const clampedTooltipX = Math.max(96, Math.min(width - 96, x));
+      const xPct = (clampedTooltipX / width) * 100;
       return { x, y, xPct, point: pt };
     });
 
@@ -374,7 +379,20 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
     const lastX = coords[coords.length - 1].x.toFixed(1);
     const areaPath = `${linePath} L ${lastX} ${zeroY.toFixed(1)} L ${firstX} ${zeroY.toFixed(1)} Z`;
 
-    return { width, height, coords, linePath, areaPath, zeroY, minVal, maxVal };
+    return {
+      width,
+      height,
+      padLeft,
+      padRight,
+      padTop,
+      innerH,
+      coords,
+      linePath,
+      areaPath,
+      zeroY,
+      minVal,
+      maxVal,
+    };
   }, [trendPoints, trendMode]);
 
   const donutGeometry = useMemo(() => {
@@ -554,7 +572,6 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
         onMouseLeave={() => setHoveredBarIdx(null)}
         className="relative pt-4 select-none"
       >
-        {/* Tooltip อยู่นอก rางเลื่อนแนวนอนเพื่อไม่ให้ถูก overflow-x-auto ตัดขอบบน */}
         <div
           aria-hidden="true"
           style={{
@@ -633,7 +650,6 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
           )}
         </div>
 
-        {/* รางเลื่อนแนวนอนเมื่อแสดง 12 เดือนบนมือถือ ไม่ให้แท่งกราฟเบียดหรือล้นชิดขอบขวา */}
         <div
           className={
             needsHorizontalScroll && !inFullView
@@ -733,177 +749,234 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
     );
   };
 
-  const renderTrendStage = (inFullView = false) => (
-    <div
-      onMouseLeave={() => setHoveredTrendIdx(null)}
-      className="relative w-full overflow-visible select-none"
-    >
-      {hoveredTrendIdx !== null && trendSvg.coords[hoveredTrendIdx] && (
+  const renderTrendStage = (inFullView = false) => {
+    const maxLabels = Math.max(6, Math.floor((trendSvg.width - 72) / 64));
+    const labelStep = Math.max(
+      1,
+      Math.ceil(trendSvg.coords.length / maxLabels)
+    );
+    const midY = trendSvg.padTop + trendSvg.innerH / 2;
+
+    return (
+      <div
+        onMouseLeave={() => setHoveredTrendIdx(null)}
+        className="w-full select-none"
+      >
         <div
-          style={{
-            left: `${trendSvg.coords[hoveredTrendIdx].xPct}%`,
-            transform: 'translate3d(-50%, 0, 0)',
-            transition: 'left 160ms cubic-bezier(0.22, 1, 0.36, 1)',
-          }}
-          className="pointer-events-none absolute -top-2 z-20 rounded-2xl bg-white/92 backdrop-blur-md ring-1 ring-[#18181B]/12 shadow-[0_12px_28px_-10px_rgba(24,24,27,0.2)] px-3 py-1.5 text-xs flex items-center gap-2.5 whitespace-nowrap tabular-nums"
+          className={
+            inFullView
+              ? 'w-full overflow-hidden'
+              : 'w-full overflow-x-auto pb-1.5 -mx-1 px-1'
+          }
         >
-          <span
-            style={{ backgroundColor: trendLineColor }}
-            className="h-2 w-2 rounded-full shrink-0"
-          />
-          <span className="text-[#71717A]">
-            {trendSvg.coords[hoveredTrendIdx].point.label}
-          </span>
-          <span className="text-[#18181B]">
-            {formatMoney(
-              trendSvg.coords[hoveredTrendIdx].point.value,
-              currency,
-              locale
+          <div
+            style={
+              inFullView ? undefined : { width: `${trendSvg.width}px` }
+            }
+            className={
+              inFullView
+                ? 'w-full relative pt-10'
+                : 'sm:!w-full relative pt-10'
+            }
+          >
+            {hoveredTrendIdx !== null && trendSvg.coords[hoveredTrendIdx] && (
+              <div
+                style={{
+                  left: `${trendSvg.coords[hoveredTrendIdx].xPct}%`,
+                  transform: 'translate3d(-50%, 0, 0)',
+                  transition: 'left 160ms cubic-bezier(0.22, 1, 0.36, 1)',
+                }}
+                className="pointer-events-none absolute top-0 z-20 rounded-2xl bg-white/95 backdrop-blur-md ring-1 ring-[#18181B]/12 shadow-[0_10px_24px_-8px_rgba(24,24,27,0.2)] px-3 py-1.5 text-xs flex items-center gap-2 whitespace-nowrap tabular-nums"
+              >
+                <span
+                  style={{ backgroundColor: trendLineColor }}
+                  className="h-2 w-2 rounded-full shrink-0"
+                />
+                <span className="text-[#71717A]">
+                  {trendSvg.coords[hoveredTrendIdx].point.label}
+                </span>
+                <span className="text-[#18181B] font-medium">
+                  {formatMoney(
+                    trendSvg.coords[hoveredTrendIdx].point.value,
+                    currency,
+                    locale
+                  )}
+                </span>
+              </div>
             )}
-          </span>
-        </div>
-      )}
 
-      <div className="w-full overflow-hidden">
-        <svg
-          viewBox={`0 0 ${trendSvg.width} ${trendSvg.height}`}
-          className={`w-full ${
-            inFullView ? 'h-[48dvh] sm:h-72' : 'h-56'
-          } select-none tabular-nums`}
-        >
-          <defs>
-            <linearGradient
-              id={
-                inFullView
-                  ? 'analyticsTrendCustomFillFull'
-                  : 'analyticsTrendCustomFill'
-              }
-              x1="0"
-              y1="0"
-              x2="0"
-              y2="1"
+            <svg
+              viewBox={`0 0 ${trendSvg.width} ${trendSvg.height}`}
+              className={`w-full ${
+                inFullView ? 'h-[48dvh] sm:h-72' : 'h-[236px] sm:h-60'
+              } overflow-visible select-none tabular-nums`}
             >
-              <stop
-                offset="0%"
-                stopColor={trendLineColor}
-                stopOpacity="0.22"
-              />
-              <stop
-                offset="100%"
-                stopColor={trendLineColor}
-                stopOpacity="0.01"
-              />
-            </linearGradient>
-          </defs>
-
-          <line
-            x1={48}
-            y1={trendSvg.zeroY}
-            x2={trendSvg.width - 16}
-            y2={trendSvg.zeroY}
-            stroke="#18181B"
-            strokeOpacity="0.14"
-            strokeDasharray="4 4"
-          />
-
-          {hoveredTrendIdx !== null && trendSvg.coords[hoveredTrendIdx] && (
-            <line
-              x1={trendSvg.coords[hoveredTrendIdx].x}
-              y1={14}
-              x2={trendSvg.coords[hoveredTrendIdx].x}
-              y2={trendSvg.height - 24}
-              stroke={trendLineColor}
-              strokeOpacity="0.28"
-              strokeDasharray="3 3"
-            />
-          )}
-
-          <text
-            x={42}
-            y={24}
-            textAnchor="end"
-            className="fill-[#71717A] text-[10px]"
-          >
-            {formatCompactAxis(trendSvg.maxVal, currency)}
-          </text>
-          <text
-            x={42}
-            y={trendSvg.height - 32}
-            textAnchor="end"
-            className="fill-[#71717A] text-[10px]"
-          >
-            {formatCompactAxis(trendSvg.minVal, currency)}
-          </text>
-
-          {trendSvg.areaPath && (
-            <path
-              d={trendSvg.areaPath}
-              fill={`url(#${
-                inFullView
-                  ? 'analyticsTrendCustomFillFull'
-                  : 'analyticsTrendCustomFill'
-              })`}
-            />
-          )}
-          {trendSvg.linePath && (
-            <path
-              d={trendSvg.linePath}
-              fill="none"
-              stroke={trendLineColor}
-              strokeWidth="2.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          )}
-
-          {trendSvg.coords.map((c, idx) => {
-            const ptId = c.point.date || c.point.day || `pt-${idx}`;
-            const isHovered = hoveredTrendIdx === idx;
-            const showLabel =
-              trendSvg.coords.length <= 10 ||
-              idx === 0 ||
-              idx === trendSvg.coords.length - 1 ||
-              idx % Math.ceil(trendSvg.coords.length / 6) === 0;
-
-            return (
-              <g key={ptId}>
-                {showLabel && (
-                  <text
-                    x={c.x}
-                    y={trendSvg.height - 8}
-                    textAnchor="middle"
-                    className="fill-[#71717A] text-[10px]"
-                  >
-                    {c.point.label}
-                  </text>
-                )}
-                <circle
-                  cx={c.x}
-                  cy={c.y}
-                  r={14}
-                  fill="transparent"
-                  className="cursor-pointer"
-                  onMouseEnter={() => setHoveredTrendIdx(idx)}
-                  onClick={() =>
-                    setHoveredTrendIdx((prev) => (prev === idx ? null : idx))
+              <defs>
+                <linearGradient
+                  id={
+                    inFullView
+                      ? 'analyticsTrendCustomFillFull'
+                      : 'analyticsTrendCustomFill'
                   }
-                />
-                <circle
-                  cx={c.x}
-                  cy={c.y}
-                  r={isHovered ? 5.5 : 3.2}
-                  fill={isHovered ? trendLineColor : '#FFFFFF'}
+                  x1="0"
+                  y1="0"
+                  x2="0"
+                  y2="1"
+                >
+                  <stop
+                    offset="0%"
+                    stopColor={trendLineColor}
+                    stopOpacity="0.24"
+                  />
+                  <stop
+                    offset="100%"
+                    stopColor={trendLineColor}
+                    stopOpacity="0.02"
+                  />
+                </linearGradient>
+              </defs>
+
+              {/* เส้นกริดแนวนอน บน / กลาง / ล่าง */}
+              <line
+                x1={trendSvg.padLeft}
+                y1={trendSvg.padTop}
+                x2={trendSvg.width - trendSvg.padRight}
+                y2={trendSvg.padTop}
+                stroke="#18181B"
+                strokeOpacity="0.06"
+              />
+              <line
+                x1={trendSvg.padLeft}
+                y1={midY}
+                x2={trendSvg.width - trendSvg.padRight}
+                y2={midY}
+                stroke="#18181B"
+                strokeOpacity="0.06"
+              />
+              <line
+                x1={trendSvg.padLeft}
+                y1={trendSvg.zeroY}
+                x2={trendSvg.width - trendSvg.padRight}
+                y2={trendSvg.zeroY}
+                stroke="#18181B"
+                strokeOpacity="0.16"
+                strokeDasharray="4 4"
+              />
+
+              {hoveredTrendIdx !== null && trendSvg.coords[hoveredTrendIdx] && (
+                <line
+                  x1={trendSvg.coords[hoveredTrendIdx].x}
+                  y1={trendSvg.padTop}
+                  x2={trendSvg.coords[hoveredTrendIdx].x}
+                  y2={trendSvg.height - 28}
                   stroke={trendLineColor}
-                  strokeWidth="2.2"
-                  className="pointer-events-none transition-all duration-150"
+                  strokeOpacity="0.3"
+                  strokeDasharray="3 3"
                 />
-              </g>
-            );
-          })}
-        </svg>
+              )}
+
+              <text
+                x={trendSvg.padLeft - 8}
+                y={trendSvg.padTop + 6}
+                textAnchor="end"
+                className="fill-[#71717A] text-[11px]"
+              >
+                {formatCompactAxis(trendSvg.maxVal, currency)}
+              </text>
+              <text
+                x={trendSvg.padLeft - 8}
+                y={trendSvg.height - 34}
+                textAnchor="end"
+                className="fill-[#71717A] text-[11px]"
+              >
+                {formatCompactAxis(trendSvg.minVal, currency)}
+              </text>
+
+              {trendSvg.areaPath && (
+                <path
+                  d={trendSvg.areaPath}
+                  fill={`url(#${
+                    inFullView
+                      ? 'analyticsTrendCustomFillFull'
+                      : 'analyticsTrendCustomFill'
+                  })`}
+                />
+              )}
+              {trendSvg.linePath && (
+                <path
+                  d={trendSvg.linePath}
+                  fill="none"
+                  stroke={trendLineColor}
+                  strokeWidth="2.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              )}
+
+              {trendSvg.coords.map((c, idx) => {
+                const ptId = c.point.date || c.point.day || `pt-${idx}`;
+                const isHovered = hoveredTrendIdx === idx;
+                const isLast = idx === trendSvg.coords.length - 1;
+                const farEnoughFromLast =
+                  trendSvg.coords.length - 1 - idx >=
+                  Math.ceil(labelStep * 0.5);
+                const showLabel =
+                  trendSvg.coords.length <= 10 ||
+                  idx === 0 ||
+                  isLast ||
+                  (idx % labelStep === 0 && farEnoughFromLast);
+
+                return (
+                  <g key={ptId}>
+                    {showLabel && (
+                      <text
+                        x={c.x}
+                        y={trendSvg.height - 8}
+                        textAnchor="middle"
+                        className="fill-[#71717A] text-[11px]"
+                      >
+                        {c.point.label}
+                      </text>
+                    )}
+                    <circle
+                      cx={c.x}
+                      cy={c.y}
+                      r={15}
+                      fill="transparent"
+                      className="cursor-pointer"
+                      onMouseEnter={() => setHoveredTrendIdx(idx)}
+                      onClick={() =>
+                        setHoveredTrendIdx((prev) =>
+                          prev === idx ? null : idx
+                        )
+                      }
+                    />
+                    <circle
+                      cx={c.x}
+                      cy={c.y}
+                      r={isHovered ? 6 : 3.8}
+                      fill={isHovered ? trendLineColor : '#FFFFFF'}
+                      stroke={trendLineColor}
+                      strokeWidth="2.3"
+                      className="pointer-events-none transition-all duration-150"
+                    />
+                  </g>
+                );
+              })}
+            </svg>
+          </div>
+        </div>
+
+        {!inFullView && (
+          <p className="sm:hidden text-[10px] text-[#71717A] text-right mt-1">
+            {lang === 'th'
+              ? '← เลื่อนซ้าย-ขวาเพื่อดูรายวัน · แตะจุดเพื่อดูยอด →'
+              : '← Scroll horizontally for daily view · Tap point to inspect →'}
+          </p>
+        )}
       </div>
-    </div>
-  );
+    );
+  };
 
   const renderDonutStage = (inFullView = false) => (
     <div className="flex-1 flex flex-col justify-start gap-4 min-h-0">
@@ -983,7 +1056,6 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
         </div>
       </div>
 
-      {/* ใน Full View บนมือถือซ่อนรายการซ้ำ (มีแถบ Tap-to-Inspect ด้านล่าง Modal แล้ว) */}
       <div
         className={`${
           inFullView ? 'hidden sm:flex' : 'flex'
@@ -1094,7 +1166,6 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
             </div>
           </div>
 
-          {/* Circular Color Preview Picker */}
           {barPickerOpen && (
             <div className="rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/8 p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="flex flex-wrap items-center gap-2.5">
@@ -1170,7 +1241,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
         </section>
 
         {/* Smooth Line / Area Trend Chart: Cumulative Net Trend */}
-        <section className="md:col-span-6 rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 flex flex-col justify-between space-y-4 overflow-hidden">
+        <section className="md:col-span-6 rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 flex flex-col justify-between space-y-3 overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-base sm:text-lg text-[#18181B]">
