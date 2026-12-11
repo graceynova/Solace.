@@ -18,9 +18,20 @@ interface PaperPalette {
   ink: string;
   muted: string;
   subtleLine: string;
+  isPureWhite: boolean;
 }
 
 function getPaperPalette(tone: ReceiptPaperTone): PaperPalette {
+  if (tone === 'pure_white') {
+    return {
+      base: '#FFFFFF',
+      shade: '#FAFAFA',
+      ink: '#141416',
+      muted: '#66666D',
+      subtleLine: 'rgba(20, 20, 22, 0.22)',
+      isPureWhite: true,
+    };
+  }
   if (tone === 'soft_ivory') {
     return {
       base: '#FDFBF7',
@@ -28,6 +39,7 @@ function getPaperPalette(tone: ReceiptPaperTone): PaperPalette {
       ink: '#1A1A1D',
       muted: '#66635D',
       subtleLine: 'rgba(26, 26, 29, 0.24)',
+      isPureWhite: false,
     };
   }
   return {
@@ -36,6 +48,7 @@ function getPaperPalette(tone: ReceiptPaperTone): PaperPalette {
     ink: '#1E1C1A',
     muted: '#6A6258',
     subtleLine: 'rgba(30, 28, 26, 0.26)',
+    isPureWhite: false,
   };
 }
 
@@ -166,11 +179,15 @@ function drawBarcode(
   barHeight: number,
   inkColor: string
 ) {
-  // สร้างรูปแบบแท่งบาร์โค้ดสม่ำเสมอจากตัวเลขรหัสใบเสร็จ
   const pattern: number[] = [2, 1, 1, 2, 1];
   for (let i = 0; i < digits.length; i += 1) {
     const code = digits.charCodeAt(i);
-    pattern.push((code % 3) + 1, ((code >> 1) % 2) + 1, ((code >> 2) % 3) + 1, 1);
+    pattern.push(
+      (code % 3) + 1,
+      ((code >> 1) % 2) + 1,
+      ((code >> 2) % 3) + 1,
+      1
+    );
   }
   pattern.push(2, 1, 2);
 
@@ -188,7 +205,8 @@ function drawBarcode(
     cursorX += barW;
   }
 
-  ctx.font = '500 11px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.font =
+    '500 11px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
   ctx.fillText(digits, centerX, topY + barHeight + 6);
@@ -235,7 +253,6 @@ export async function renderReceiptToCanvas(
   const innerPadX = 28;
   const contentW = paperW - innerPadX * 2;
 
-  // คำนวณความสูงกระดาษแบบแม่นยำตามจำนวนรายการ
   const topLogoBlockH = isFirstHeader ? 128 : 56;
   const metaBlockH = isFirstHeader ? 98 : 34;
   const tableHeaderH = 30;
@@ -249,7 +266,8 @@ export async function renderReceiptToCanvas(
       ? 62
       : itemsToDraw.length * itemRowH + perforationCount * 28;
   const totalsBlockH = isLastFooter
-    ? receipt.billTypeLabel.includes('&') || receipt.billTypeLabel.includes('ALL')
+    ? receipt.billTypeLabel.includes('&') ||
+      receipt.billTypeLabel.includes('ALL')
       ? 112
       : 78
     : 48;
@@ -289,38 +307,41 @@ export async function renderReceiptToCanvas(
   ctx.fill();
   ctx.restore();
 
-  // Clip ภายในทรงใบเสร็จเพื่อวาดลายกระดาษความร้อนและข้อความทั้งหมด
+  // Clip ภายในทรงใบเสร็จ
   ctx.save();
   buildSerratedPaperPath(ctx, outerPad, outerPad, paperW, paperH, 12, 7);
   ctx.clip();
 
-  // พื้นหลังไล่โทนกระดาษอ่อนๆ เหมือนกระดาษใบเสร็จจริง
-  const paperGrad = ctx.createLinearGradient(
-    outerPad,
-    outerPad,
-    outerPad + paperW,
-    outerPad + paperH
-  );
-  paperGrad.addColorStop(0, palette.base);
-  paperGrad.addColorStop(0.45, palette.shade);
-  paperGrad.addColorStop(0.55, palette.base);
-  paperGrad.addColorStop(1, palette.shade);
-  ctx.fillStyle = paperGrad;
-  ctx.fillRect(outerPad, outerPad, paperW, paperH);
+  if (palette.isPureWhite) {
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(outerPad, outerPad, paperW, paperH);
+  } else {
+    const paperGrad = ctx.createLinearGradient(
+      outerPad,
+      outerPad,
+      outerPad + paperW,
+      outerPad + paperH
+    );
+    paperGrad.addColorStop(0, palette.base);
+    paperGrad.addColorStop(0.45, palette.shade);
+    paperGrad.addColorStop(0.55, palette.base);
+    paperGrad.addColorStop(1, palette.shade);
+    ctx.fillStyle = paperGrad;
+    ctx.fillRect(outerPad, outerPad, paperW, paperH);
 
-  // เงาพับกระดาษบางๆ สร้างความสมจริงแบบกระดาษ Receiptify / Editorial
-  const creaseGrad = ctx.createRadialGradient(
-    outerPad + paperW * 0.25,
-    outerPad + paperH * 0.3,
-    10,
-    outerPad + paperW * 0.25,
-    outerPad + paperH * 0.3,
-    paperW * 0.85
-  );
-  creaseGrad.addColorStop(0, 'rgba(255, 255, 255, 0.42)');
-  creaseGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-  ctx.fillStyle = creaseGrad;
-  ctx.fillRect(outerPad, outerPad, paperW, paperH);
+    const creaseGrad = ctx.createRadialGradient(
+      outerPad + paperW * 0.25,
+      outerPad + paperH * 0.3,
+      10,
+      outerPad + paperW * 0.25,
+      outerPad + paperH * 0.3,
+      paperW * 0.85
+    );
+    creaseGrad.addColorStop(0, 'rgba(255, 255, 255, 0.42)');
+    creaseGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = creaseGrad;
+    ctx.fillRect(outerPad, outerPad, paperW, paperH);
+  }
 
   const leftX = outerPad + innerPadX;
   const rightX = outerPad + paperW - innerPadX;
@@ -369,7 +390,7 @@ export async function renderReceiptToCanvas(
     y += 38;
   }
 
-  // 3. เมทาดาต้า (DATE, LEDGER, ACCOUNT, TYPE)
+  // 3. เมทาดาต้า (DATE, LEDGER, ACCOUNT, FILTER)
   drawDoubleRule(ctx, leftX, rightX, y, palette.subtleLine);
   y += 12;
 
@@ -414,7 +435,7 @@ export async function renderReceiptToCanvas(
   drawDoubleRule(ctx, leftX, rightX, y, palette.subtleLine);
   y += 14;
 
-  // 4. หัวตาราง ITEM / AMT
+  // 4. หัวตาราง ITEM / AMOUNT
   ctx.font =
     '700 10.5px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.fillStyle = palette.muted;
@@ -428,7 +449,7 @@ export async function renderReceiptToCanvas(
   drawDashedRule(ctx, leftX, rightX, y, palette.subtleLine);
   y += 10;
 
-  // 5. รายการทีละบรรทัดพร้อมเส้นจุดไข่ปลา (Dot Leaders)
+  // 5. รายการทีละบรรทัดพร้อมจุดไข่ปลา
   if (itemsToDraw.length === 0) {
     ctx.font = monoFont;
     ctx.fillStyle = palette.muted;
@@ -444,7 +465,6 @@ export async function renderReceiptToCanvas(
     y += 58;
   } else {
     itemsToDraw.forEach((item, idx) => {
-      // วาดรอยปะคั่นหน้าในโหมดใบเสร็จยาวต่อเนื่อง
       if (isAllMode && idx > 0 && idx % RECEIPT_ITEMS_PER_PAGE === 0) {
         y += 6;
         drawDashedRule(ctx, leftX, rightX, y, palette.subtleLine);
@@ -461,7 +481,6 @@ export async function renderReceiptToCanvas(
         y += 22;
       }
 
-      // ลำดับ + ชื่อรายการ + ยอดเงิน
       ctx.font = monoFont;
       ctx.textBaseline = 'top';
 
@@ -484,7 +503,6 @@ export async function renderReceiptToCanvas(
       ctx.textAlign = 'left';
       ctx.fillText(fittedTitle, titleStartX, y);
 
-      // จุดไข่ปลาเชื่อมชื่อกับราคา (แบบ Reference รูป 2 & 4)
       const titleEndX = titleStartX + ctx.measureText(fittedTitle).width + 6;
       const dotsEndX = rightX - amtWidth - 8;
       if (dotsEndX - titleEndX > 10) {
@@ -499,7 +517,6 @@ export async function renderReceiptToCanvas(
         ctx.restore();
       }
 
-      // บรรทัดย่อย (วันที่ / หมวด / บัญชี หรือจำนวนรายการ)
       if (item.subLabel) {
         ctx.font =
           '400 9.5px "Prompt", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
@@ -555,7 +572,6 @@ export async function renderReceiptToCanvas(
       y += 21;
     }
 
-    // TOTAL บรรทัดใหญ่
     ctx.font =
       '700 15px "Prompt", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.fillStyle = palette.ink;
@@ -568,8 +584,15 @@ export async function renderReceiptToCanvas(
     drawDashedRule(ctx, leftX, rightX, y, palette.subtleLine);
     y += 16;
 
-    // Barcode + ข้อความปิดท้าย
-    drawBarcode(ctx, receipt.barcodeDigits, centerX, y, contentW * 0.84, 44, palette.ink);
+    drawBarcode(
+      ctx,
+      receipt.barcodeDigits,
+      centerX,
+      y,
+      contentW * 0.84,
+      44,
+      palette.ink
+    );
     y += 72;
 
     ctx.font =
@@ -592,11 +615,7 @@ export async function renderReceiptToCanvas(
     ctx.fillStyle = palette.muted;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillText(
-      `PAGE ${activePage.pageNumber} SUBTOTAL`,
-      leftX,
-      y
-    );
+    ctx.fillText(`PAGE ${activePage.pageNumber} SUBTOTAL`, leftX, y);
     ctx.fillStyle = palette.ink;
     ctx.textAlign = 'right';
     ctx.fillText(activePage.pageSubtotalText, rightX, y);
@@ -618,10 +637,10 @@ export async function renderReceiptToCanvas(
 
   ctx.restore();
 
-  // วาดเส้นขอบบางรอบรอยหยักกระดาษเพื่อให้รูป PNG พื้นหลังใสเห็นขอบชัดทั้งบนพื้นขาวและพื้นเข้ม
+  // ขอบบางรอบรอยหยักกระดาษเพื่อให้ PNG พื้นหลังใสเห็นขอบชัดเจน
   ctx.save();
   buildSerratedPaperPath(ctx, outerPad, outerPad, paperW, paperH, 12, 7);
-  ctx.strokeStyle = 'rgba(24, 24, 27, 0.08)';
+  ctx.strokeStyle = 'rgba(24, 24, 27, 0.09)';
   ctx.lineWidth = 0.8;
   ctx.stroke();
   ctx.restore();

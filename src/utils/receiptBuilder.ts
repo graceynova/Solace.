@@ -9,7 +9,7 @@ import { formatMoney } from './financeCalc';
 export type ReceiptBillType = 'all' | 'expense' | 'income';
 export type ReceiptDisplayMode = 'itemized' | 'category_summary';
 export type ReceiptDateMode = 'month' | 'range';
-export type ReceiptPaperTone = 'warm_cream' | 'soft_ivory';
+export type ReceiptPaperTone = 'pure_white' | 'warm_cream' | 'soft_ivory';
 
 export interface ReceiptFilterOptions {
   billType: ReceiptBillType;
@@ -68,14 +68,17 @@ export interface BuiltReceiptData {
   pages: ReceiptPageData[];
 }
 
-export const RECEIPT_ITEMS_PER_PAGE = 12;
+// ตัดช่วงบิล 7 รายการต่อแผ่น ให้ความสูงแต่ละบิลพอดีกับขนาดหน้าจอมือถือ
+export const RECEIPT_ITEMS_PER_PAGE = 7;
 
 function getCategoryDisplayName(
   cat: FinanceCategory | undefined,
   fallbackId: string,
   lang: LanguageCode
 ): string {
-  if (!cat) return fallbackId || (lang === 'th' ? 'ไม่ระบุหมวดหมู่' : 'Uncategorized');
+  if (!cat) {
+    return fallbackId || (lang === 'th' ? 'ไม่ระบุหมวดหมู่' : 'Uncategorized');
+  }
   if (lang === 'en' && cat.nameEn && cat.nameEn.trim()) {
     return cat.nameEn.trim();
   }
@@ -321,7 +324,7 @@ export function buildReceiptData({
     });
   }
 
-  // 3. แบ่งหน้าใบเสร็จพร้อมรอยปะสำหรับรายการที่ยาวเกิน 1 หน้า
+  // 3. แบ่งหน้าใบเสร็จพร้อมรอยปะอัตโนมัติ (พอดีหน้าจอมือถือทุกแผ่น)
   const pages: ReceiptPageData[] = [];
   if (allItems.length === 0) {
     pages.push({

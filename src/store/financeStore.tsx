@@ -43,8 +43,37 @@ const LEGACY_STORAGE_KEY = 'grace_finance_state_v1';
 const LEGACY_SUBCAT_STORAGE_KEY = 'grace_finance_subcategories_v1';
 const GUEST_LANG_KEY = 'grace_finance_guest_lang_v1';
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function getUserStorageKey(userId: string): string {
   return `grace_finance_state_user_${userId}`;
+}
+
+function getUserUpdatedAtKey(userId: string): string {
+  return `grace_finance_state_updated_at_${userId}`;
+}
+
+function loadLocalUpdatedAt(userId: string): string | null {
+  try {
+    return localStorage.getItem(getUserUpdatedAtKey(userId));
+  } catch {
+    return null;
+  }
+}
+
+function saveLocalUpdatedAt(userId: string, iso: string): void {
+  try {
+    localStorage.setItem(getUserUpdatedAtKey(userId), iso);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function parseIsoMs(iso: string | null | undefined): number {
+  if (!iso) return 0;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : 0;
 }
 
 function loadGuestLanguage(): LanguageCode {
@@ -303,6 +332,12 @@ function applySavingsDepositToAccounts(
   });
 }
 
+export interface SyncNowResult {
+  ok: boolean;
+  action?: 'pushed' | 'pulled' | 'up_to_date';
+  error?: string;
+}
+
 interface FinanceProviderProps {
   authUserId?: string | null;
   children: React.ReactNode;
@@ -315,8 +350,9 @@ interface FinanceContextValue {
   selectedYearMonth: string;
   setSelectedYearMonth: (ym: string) => void;
   cloudStatus: 'local' | 'syncing' | 'synced' | 'error';
+  cloudError: string | null;
   lastSyncAt: string | null;
-  syncNow: () => Promise<void>;
+  syncNow: (mode?: 'auto' | 'push' | 'pull') => Promise<SyncNowResult>;
 
   // Profile actions
   switchProfile: (profileId: string) => void;
@@ -592,15 +628,60 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
   const [cloudStatus, setCloudStatus] = useState<
     'local' | 'syncing' | 'synced' | 'error'
   >('local');
-  const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  const [lastSyncAt, setLastSyncAt] = useState<string | null>(() =>
+    authUserId ? loadLocalUpdatedAt(authUserId) : null
+  );
 
+  const stateRef = useRef<FinanceState>(state);
   const hydratedCloudUserRef = useRef<string | null>(null);
   const isApplyingCloudRef = useRef<boolean>(false);
   const hasPendingLocalSaveRef = useRef<boolean>(false);
-  const lastSyncAtRef = useRef<string | null>(null);
+  const lastSyncAtRef = useRef<string | null>(
+    authUserId ? loadLocalUpdatedAt(authUserId) : null
+  );
   const lastFocusPullMsRef = useRef<number>(0);
 
-  // 1. สลับข้อมูลและซิงก์กับ Supabase ทันทีเมื่อ Login / Logout
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+
+  const applyRemoteCloudPayload = useCallback(
+    (userId: string, remotePayload: FinanceState, remoteUpdatedAt: string) => {
+      if (
+        !remotePayload ||
+        !Array.isArray(remotePayload.profiles) ||
+        remotePayload.profiles.length === 0
+      ) {
+        return false;
+      }
+      const hydrated = hydrateWithSubCategories({
+        ...createSeedFinanceState(),
+        ...remotePayload,
+      });
+      isApplyingCloudRef.current = true;
+      stateRef.current = hydrated;
+      setState(hydrated);
+
+      const ts = remoteUpdatedAt || new Date().toISOString();
+      lastSyncAtRef.current = ts;
+      setLastSyncAt(ts);
+      saveLocalUpdatedAt(userId, ts);
+      try {
+        const serialized = JSON.stringify(hydrated);
+        localStorage.setItem(getUserStorageKey(userId), serialized);
+        localStorage.setItem(LEGACY_STORAGE_KEY, serialized);
+      } catch {
+        // ignore quota errors
+      }
+      setCloudError(null);
+      setCloudStatus('synced');
+      return true;
+    },
+    []
+  );
+
+  // 1. สลับข้อมูลและซิงก์แบบเทียบเวลา 2 ทาง (Two-Way) ทันทีเมื่อ Login / Logout
   useEffect(() => {
     if (!authUserId) {
       hydratedCloudUserRef.current = null;
@@ -608,24 +689,31 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
       hasPendingLocalSaveRef.current = false;
       lastSyncAtRef.current = null;
       setCloudStatus('local');
+      setCloudError(null);
       setLastSyncAt(null);
       setState(createGuestEmptyState(loadGuestLanguage()));
       return;
     }
 
     const localState = loadUserStateFromLocal(authUserId);
+    const localTs = loadLocalUpdatedAt(authUserId);
     isApplyingCloudRef.current = true;
+    stateRef.current = localState;
     setState(localState);
+    lastSyncAtRef.current = localTs;
+    setLastSyncAt(localTs);
 
-    if (!isSupabaseConfigured || !supabase) {
+    if (!isSupabaseConfigured || !supabase || !UUID_REGEX.test(authUserId)) {
       hydratedCloudUserRef.current = authUserId;
       setCloudStatus('local');
+      setCloudError(null);
       return;
     }
 
     const client = supabase;
     let active = true;
     setCloudStatus('syncing');
+    setCloudError(null);
 
     client
       .from('grace_finance_states')
@@ -637,29 +725,56 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
         if (error) {
           console.error('[silkysolace] Supabase fetch failed:', error.message);
           hydratedCloudUserRef.current = authUserId;
+          setCloudError(error.message);
           setCloudStatus('error');
           return;
         }
 
         hydratedCloudUserRef.current = authUserId;
 
-        if (
-          data?.payload &&
-          Array.isArray((data.payload as FinanceState).profiles) &&
-          (data.payload as FinanceState).profiles.length > 0
-        ) {
-          const cloudHydrated = hydrateWithSubCategories({
-            ...createSeedFinanceState(),
-            ...(data.payload as FinanceState),
-          });
-          isApplyingCloudRef.current = true;
-          setState(cloudHydrated);
-          const syncTs = data.updated_at || new Date().toISOString();
-          lastSyncAtRef.current = syncTs;
-          setLastSyncAt(syncTs);
-          setCloudStatus('synced');
+        const remotePayload = data?.payload as FinanceState | undefined;
+        const hasValidRemote = Boolean(
+          remotePayload &&
+            Array.isArray(remotePayload.profiles) &&
+            remotePayload.profiles.length > 0
+        );
+        const remoteMs = parseIsoMs(data?.updated_at);
+        const localMs = parseIsoMs(localTs);
+
+        if (hasValidRemote && remotePayload) {
+          // หากเครื่องนี้มีแก้ไขล่าสุดใหม่กว่า Cloud ชัดเจน (> 2 วินาที) ให้ส่งขึ้น Cloud แทนที่จะโดนทับ
+          if (localMs > 0 && localMs > remoteMs + 2000) {
+            const pushIso = new Date().toISOString();
+            const { error: pushErr } = await client
+              .from('grace_finance_states')
+              .upsert(
+                {
+                  user_id: authUserId,
+                  payload: localState,
+                  updated_at: pushIso,
+                },
+                { onConflict: 'user_id' }
+              );
+            if (!active) return;
+            if (pushErr) {
+              setCloudError(pushErr.message);
+              setCloudStatus('error');
+            } else {
+              lastSyncAtRef.current = pushIso;
+              setLastSyncAt(pushIso);
+              saveLocalUpdatedAt(authUserId, pushIso);
+              setCloudError(null);
+              setCloudStatus('synced');
+            }
+          } else {
+            applyRemoteCloudPayload(
+              authUserId,
+              remotePayload,
+              data?.updated_at || new Date().toISOString()
+            );
+          }
         } else {
-          // บน Cloud ยังไม่มีข้อมูลของบัญชีนี้ -> อัปโหลดข้อมูลชุดปัจจุบันขึ้น Cloud ทันทีเพื่อให้เครื่องอื่นเห็นตรงกัน
+          // บน Cloud ยังไม่มีข้อมูลของบัญชีนี้ -> อัปโหลดข้อมูลชุดปัจจุบันขึ้น Cloud ทันที
           const nowIso = new Date().toISOString();
           const { error: upsertErr } = await client
             .from('grace_finance_states')
@@ -678,10 +793,13 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
               '[silkysolace] Initial cloud push failed:',
               upsertErr.message
             );
+            setCloudError(upsertErr.message);
             setCloudStatus('error');
           } else {
             lastSyncAtRef.current = nowIso;
             setLastSyncAt(nowIso);
+            saveLocalUpdatedAt(authUserId, nowIso);
+            setCloudError(null);
             setCloudStatus('synced');
           }
         }
@@ -690,18 +808,19 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
     return () => {
       active = false;
     };
-  }, [authUserId]);
+  }, [authUserId, applyRemoteCloudPayload]);
 
-  // 2. ดึงข้อมูลล่าสุดจาก Supabase อัตโนมัติเมื่อสลับกลับมาเปิดหน้าเว็บ/แอป (Cross-Device Sync)
+  // 2. Supabase Realtime + Focus / Online Sync (รับข้อมูลอัปเดตจากอุปกรณ์อื่นอัตโนมัติ)
   useEffect(() => {
     if (!authUserId || !isSupabaseConfigured || !supabase) return;
+    if (!UUID_REGEX.test(authUserId)) return;
     const client = supabase;
 
-    const pullLatestFromCloud = () => {
+    const pullLatestIfNewer = () => {
       if (hydratedCloudUserRef.current !== authUserId) return;
       if (hasPendingLocalSaveRef.current) return;
       const nowMs = Date.now();
-      if (nowMs - lastFocusPullMsRef.current < 5000) return;
+      if (nowMs - lastFocusPullMsRef.current < 3000) return;
       lastFocusPullMsRef.current = nowMs;
 
       client
@@ -711,42 +830,62 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
         .maybeSingle()
         .then(({ data, error }) => {
           if (error || !data?.payload) return;
-          const remoteTs = data.updated_at || '';
-          const localTs = lastSyncAtRef.current || '';
-          if (remoteTs && localTs && remoteTs <= localTs) return;
+          const remoteMs = parseIsoMs(data.updated_at);
+          const localMs = parseIsoMs(lastSyncAtRef.current);
+          if (remoteMs > 0 && localMs > 0 && remoteMs <= localMs + 1000) return;
 
-          const remotePayload = data.payload as FinanceState;
-          if (
-            Array.isArray(remotePayload.profiles) &&
-            remotePayload.profiles.length > 0
-          ) {
-            isApplyingCloudRef.current = true;
-            setState(
-              hydrateWithSubCategories({
-                ...createSeedFinanceState(),
-                ...remotePayload,
-              })
-            );
-            lastSyncAtRef.current = remoteTs || new Date().toISOString();
-            setLastSyncAt(lastSyncAtRef.current);
-            setCloudStatus('synced');
-          }
+          applyRemoteCloudPayload(
+            authUserId,
+            data.payload as FinanceState,
+            data.updated_at || new Date().toISOString()
+          );
         });
     };
 
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
-        pullLatestFromCloud();
+        pullLatestIfNewer();
       }
     };
 
-    window.addEventListener('focus', pullLatestFromCloud);
+    // Realtime subscription สำหรับรับอัปเดตทันทีจากเครื่องอื่น
+    const channel = client
+      .channel(`gf-sync-${authUserId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'grace_finance_states',
+          filter: `user_id=eq.${authUserId}`,
+        },
+        (change: any) => {
+          if (hasPendingLocalSaveRef.current) return;
+          const nextRow = change?.new;
+          if (!nextRow?.payload) return;
+          const remoteMs = parseIsoMs(nextRow.updated_at);
+          const localMs = parseIsoMs(lastSyncAtRef.current);
+          if (remoteMs > 0 && localMs > 0 && remoteMs <= localMs + 1000) return;
+          applyRemoteCloudPayload(
+            authUserId,
+            nextRow.payload as FinanceState,
+            nextRow.updated_at || new Date().toISOString()
+          );
+        }
+      )
+      .subscribe();
+
+    window.addEventListener('focus', pullLatestIfNewer);
+    window.addEventListener('online', pullLatestIfNewer);
     document.addEventListener('visibilitychange', handleVisibility);
+
     return () => {
-      window.removeEventListener('focus', pullLatestFromCloud);
+      window.removeEventListener('focus', pullLatestIfNewer);
+      window.removeEventListener('online', pullLatestIfNewer);
       document.removeEventListener('visibilitychange', handleVisibility);
+      void client.removeChannel(channel);
     };
-  }, [authUserId]);
+  }, [authUserId, applyRemoteCloudPayload]);
 
   // 3. บันทึกลง localStorage เฉพาะตอนที่เข้าสู่ระบบแล้วเท่านั้น
   useEffect(() => {
@@ -760,10 +899,9 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
     }
   }, [state, authUserId]);
 
-  // 4. ซิงก์ขึ้น Supabase อัตโนมัติทุกครั้งที่มีการแก้ไข (Debounce 700ms)
+  // 4. ซิงก์ขึ้น Supabase อัตโนมัติทุกครั้งที่มีการแก้ไขในเครื่องนี้ (Debounce 700ms)
   useEffect(() => {
-    if (!authUserId || !isSupabaseConfigured || !supabase) return;
-    const client = supabase;
+    if (!authUserId) return;
 
     if (isApplyingCloudRef.current) {
       isApplyingCloudRef.current = false;
@@ -772,6 +910,15 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
 
     if (hydratedCloudUserRef.current !== authUserId) return;
 
+    // อัปเดตเวลาแก้ไขในเครื่องทันทีเมื่อผู้ใช้แก้ไขข้อมูล
+    const localEditIso = new Date().toISOString();
+    saveLocalUpdatedAt(authUserId, localEditIso);
+
+    if (!isSupabaseConfigured || !supabase || !UUID_REGEX.test(authUserId)) {
+      return;
+    }
+
+    const client = supabase;
     hasPendingLocalSaveRef.current = true;
     const timer = window.setTimeout(() => {
       setCloudStatus('syncing');
@@ -790,10 +937,13 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
           hasPendingLocalSaveRef.current = false;
           if (error) {
             console.error('[silkysolace] Auto-sync failed:', error.message);
+            setCloudError(error.message);
             setCloudStatus('error');
           } else {
             lastSyncAtRef.current = nowIso;
             setLastSyncAt(nowIso);
+            saveLocalUpdatedAt(authUserId, nowIso);
+            setCloudError(null);
             setCloudStatus('synced');
           }
         });
@@ -809,36 +959,110 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
     );
   }, [state.profiles, state.activeProfileId]);
 
-  const syncNow = useCallback(async () => {
-    if (!authUserId || !isSupabaseConfigured || !supabase) {
-      setCloudStatus('local');
-      return;
-    }
-    const client = supabase;
-    setCloudStatus('syncing');
-    try {
-      const nowIso = new Date().toISOString();
-      const { error } = await client.from('grace_finance_states').upsert(
-        {
-          user_id: authUserId,
-          payload: state,
-          updated_at: nowIso,
-        },
-        { onConflict: 'user_id' }
-      );
-
-      if (error) {
-        console.error('[silkysolace] Manual syncNow failed:', error.message);
-        setCloudStatus('error');
-        return;
+  // Two-Way Smart Sync เมื่อผู้ใช้กดปุ่ม Sync Now
+  const syncNow = useCallback(
+    async (mode: 'auto' | 'push' | 'pull' = 'auto'): Promise<SyncNowResult> => {
+      if (!authUserId || !isSupabaseConfigured || !supabase) {
+        setCloudStatus('local');
+        setCloudError('ยังไม่ได้เชื่อมต่อระบบคลาวด์ หรือยังไม่ได้เข้าสู่ระบบ');
+        return {
+          ok: false,
+          error: 'Supabase is not configured or not signed in.',
+        };
       }
-      lastSyncAtRef.current = nowIso;
-      setLastSyncAt(nowIso);
-      setCloudStatus('synced');
-    } catch {
-      setCloudStatus('error');
-    }
-  }, [authUserId, state]);
+
+      const client = supabase;
+      setCloudStatus('syncing');
+      setCloudError(null);
+
+      try {
+        // ตรวจสอบ user.id จาก Session จริงเพื่อให้ตรงกับ RLS ของ Supabase
+        const { data: sessionData } = await client.auth.getSession();
+        const verifiedUserId = sessionData.session?.user?.id || authUserId;
+
+        if (!UUID_REGEX.test(verifiedUserId)) {
+          const msg =
+            'บัญชีนี้ล็อกอินแบบ Local กรุณา Log out แล้วเข้าสู่ระบบผ่าน Google / Email จริง';
+          setCloudStatus('error');
+          setCloudError(msg);
+          return { ok: false, error: msg };
+        }
+
+        // 1. ดึงข้อมูลล่าสุดจาก Cloud มาตรวจสอบก่อนเสมอ (ยกเว้นสั่ง force push)
+        if (mode !== 'push') {
+          const { data: remoteRow, error: fetchErr } = await client
+            .from('grace_finance_states')
+            .select('payload, updated_at')
+            .eq('user_id', verifiedUserId)
+            .maybeSingle();
+
+          if (fetchErr) {
+            setCloudStatus('error');
+            setCloudError(fetchErr.message);
+            return { ok: false, error: fetchErr.message };
+          }
+
+          const remotePayload = remoteRow?.payload as FinanceState | undefined;
+          const hasValidRemote = Boolean(
+            remotePayload &&
+              Array.isArray(remotePayload.profiles) &&
+              remotePayload.profiles.length > 0
+          );
+          const remoteMs = parseIsoMs(remoteRow?.updated_at);
+          const localMs = parseIsoMs(
+            loadLocalUpdatedAt(verifiedUserId) || lastSyncAtRef.current
+          );
+
+          if (
+            hasValidRemote &&
+            remotePayload &&
+            (mode === 'pull' || remoteMs > localMs + 1500)
+          ) {
+            applyRemoteCloudPayload(
+              verifiedUserId,
+              remotePayload,
+              remoteRow?.updated_at || new Date().toISOString()
+            );
+            return { ok: true, action: 'pulled' };
+          }
+        }
+
+        // 2. ส่งข้อมูลชุดปัจจุบันจากเครื่องนี้ขึ้น Cloud
+        const nowIso = new Date().toISOString();
+        const { error: upsertErr } = await client
+          .from('grace_finance_states')
+          .upsert(
+            {
+              user_id: verifiedUserId,
+              payload: stateRef.current,
+              updated_at: nowIso,
+            },
+            { onConflict: 'user_id' }
+          );
+
+        if (upsertErr) {
+          console.error('[silkysolace] Manual syncNow failed:', upsertErr.message);
+          setCloudStatus('error');
+          setCloudError(upsertErr.message);
+          return { ok: false, error: upsertErr.message };
+        }
+
+        lastSyncAtRef.current = nowIso;
+        setLastSyncAt(nowIso);
+        saveLocalUpdatedAt(verifiedUserId, nowIso);
+        setCloudError(null);
+        setCloudStatus('synced');
+        return { ok: true, action: 'pushed' };
+      } catch (err: unknown) {
+        const msg =
+          err instanceof Error ? err.message : 'Cloud sync failed unexpectedly';
+        setCloudStatus('error');
+        setCloudError(msg);
+        return { ok: false, error: msg };
+      }
+    },
+    [authUserId, applyRemoteCloudPayload]
+  );
 
   const switchProfile = useCallback((profileId: string) => {
     setState((prev) => ({
@@ -2739,6 +2963,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
       selectedYearMonth,
       setSelectedYearMonth,
       cloudStatus,
+      cloudError,
       lastSyncAt,
       syncNow,
       switchProfile,
@@ -2809,6 +3034,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
       isAuthenticated,
       selectedYearMonth,
       cloudStatus,
+      cloudError,
       lastSyncAt,
       syncNow,
       switchProfile,
