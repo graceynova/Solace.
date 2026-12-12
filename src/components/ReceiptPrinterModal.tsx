@@ -211,12 +211,14 @@ const ReceiptPaperSheet: React.FC<{
   pageIndex?: number;
   showTopSerrated: boolean;
   showBottomSerrated?: boolean;
+  maxWidthClass?: string;
 }> = ({
   receipt,
   mode,
   pageIndex = 0,
   showTopSerrated,
   showBottomSerrated = true,
+  maxWidthClass = 'max-w-[336px]',
 }) => {
   const { paperBg, paperShade, inkColor, mutedColor, isPureWhite } =
     getPaperColors(receipt.paperTone);
@@ -234,7 +236,7 @@ const ReceiptPaperSheet: React.FC<{
     receipt.billTypeLabel.includes('&') || receipt.billTypeLabel.includes('ALL');
 
   return (
-    <div className="w-full max-w-[336px] mx-auto select-none">
+    <div className={`w-full ${maxWidthClass} mx-auto select-none`}>
       {showTopSerrated && <SerratedEdgeSvg fill={paperBg} position="top" />}
 
       <div
@@ -577,12 +579,8 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [exportNotice, setExportNotice] = useState<string>('');
 
-  // Full View Overlay States (สำหรับดูใบเสร็จเต็มหน้าจอ)
+  // Full View Overlay (เฉพาะบิลเต็มจอ + ปุ่มปิด ✕ + ปัดซ้าย-ขวาได้เหมือนเดิม)
   const [fullViewOpen, setFullViewOpen] = useState<boolean>(false);
-  const [fullViewZoom, setFullViewZoom] = useState<number>(1);
-  const [fullViewRollMode, setFullViewRollMode] = useState<
-    'single_page' | 'continuous'
-  >('continuous');
 
   const [activeTornPageIdx, setActiveTornPageIdx] = useState<number>(0);
   const [deckDragX, setDeckDragX] = useState<number>(0);
@@ -639,7 +637,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
     setIsDeckDragging(false);
     setDeckTransition(null);
     setFullViewOpen(false);
-    setFullViewZoom(1);
   };
 
   useEffect(() => {
@@ -783,8 +780,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
   };
 
   const handleOpenFullView = () => {
-    setFullViewZoom(1);
-    setFullViewRollMode(totalPages > 1 ? 'continuous' : 'continuous');
     setFullViewOpen(true);
   };
 
@@ -1076,6 +1071,130 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
   })();
 
   const dragProgressNorm = Math.min(1, Math.abs(deckDragX) / 140);
+
+  const renderSwipeableReceiptDeck = (sheetMaxWidthClass = 'max-w-[336px]') =>
+    deckTransition ? (
+      <>
+        <div
+          style={{
+            transform: deckTransition.running
+              ? 'translate3d(0px, 0px, 0) scale(1) rotateZ(0deg)'
+              : `translate3d(${
+                  deckTransition.direction * 26
+                }px, 10px, 0) scale(0.955) rotateZ(${
+                  deckTransition.direction * 1.4
+                }deg)`,
+            opacity: deckTransition.running ? 1 : 0.72,
+            transition: deckTransition.running
+              ? `transform ${SWIPE_TRANSITION_MS}ms ${SWIPE_EASING}, opacity ${SWIPE_TRANSITION_MS}ms ease`
+              : 'none',
+            backfaceVisibility: 'hidden',
+            willChange: 'transform, opacity',
+          }}
+          className="relative z-10 w-full"
+        >
+          <ReceiptPaperSheet
+            receipt={builtReceipt}
+            mode="single_page"
+            pageIndex={deckTransition.toIdx}
+            showTopSerrated={true}
+            maxWidthClass={sheetMaxWidthClass}
+          />
+        </div>
+
+        <div
+          aria-hidden="true"
+          style={{
+            transform: deckTransition.running
+              ? `translate3d(${
+                  -deckTransition.direction * 340
+                }px, -8px, 0) scale(0.94) rotateZ(${
+                  -deckTransition.direction * 6.5
+                }deg)`
+              : `translate3d(${deckTransition.startX.toFixed(
+                  1
+                )}px, 0px, 0) scale(1) rotateZ(${(
+                  deckTransition.startX * 0.032
+                ).toFixed(2)}deg)`,
+            opacity: deckTransition.running ? 0 : 1,
+            transition: deckTransition.running
+              ? `transform ${SWIPE_TRANSITION_MS}ms ${SWIPE_EASING}, opacity ${Math.round(
+                  SWIPE_TRANSITION_MS * 0.85
+                )}ms ease`
+              : 'none',
+            backfaceVisibility: 'hidden',
+            willChange: 'transform, opacity',
+          }}
+          className="pointer-events-none absolute inset-x-0 top-0 z-20 max-h-full overflow-hidden"
+        >
+          <ReceiptPaperSheet
+            receipt={builtReceipt}
+            mode="single_page"
+            pageIndex={deckTransition.fromIdx}
+            showTopSerrated={true}
+            maxWidthClass={sheetMaxWidthClass}
+          />
+        </div>
+      </>
+    ) : (
+      <>
+        {totalPages > 1 && dragPreviewPageIdx !== null && (
+          <div
+            aria-hidden="true"
+            style={{
+              transform: `translate3d(${(
+                10 *
+                (1 - dragProgressNorm)
+              ).toFixed(1)}px, ${(
+                8 *
+                (1 - dragProgressNorm)
+              ).toFixed(1)}px, 0) scale(${(
+                0.96 +
+                0.04 * dragProgressNorm
+              ).toFixed(3)}) rotateZ(${(
+                1.8 *
+                (1 - dragProgressNorm)
+              ).toFixed(2)}deg)`,
+              opacity: Number((0.58 + 0.4 * dragProgressNorm).toFixed(2)),
+              transition: isDeckDragging
+                ? 'none'
+                : `transform 460ms ${SWIPE_EASING}, opacity 420ms ease`,
+              backfaceVisibility: 'hidden',
+              willChange: 'transform, opacity',
+            }}
+            className="pointer-events-none absolute inset-x-0 top-0 bottom-0 overflow-hidden z-0"
+          >
+            <ReceiptPaperSheet
+              receipt={builtReceipt}
+              mode="single_page"
+              pageIndex={dragPreviewPageIdx}
+              showTopSerrated={true}
+              maxWidthClass={sheetMaxWidthClass}
+            />
+          </div>
+        )}
+
+        <div
+          style={{
+            transform: idleFrontTransform,
+            transition: isDeckDragging
+              ? 'none'
+              : `transform 460ms ${SWIPE_EASING}`,
+            backfaceVisibility: 'hidden',
+            willChange: 'transform',
+          }}
+          className="relative z-10 w-full"
+        >
+          <ReceiptPaperSheet
+            receipt={builtReceipt}
+            mode={totalPages > 1 ? 'single_page' : 'continuous'}
+            pageIndex={activeTornPageIdx}
+            showTopSerrated={true}
+            maxWidthClass={sheetMaxWidthClass}
+          />
+        </div>
+      </>
+    );
 
   return createPortal(
     <>
@@ -1501,9 +1620,9 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                 mobilePanel === 'printer' ? 'flex' : 'hidden'
               } lg:flex lg:col-span-7 flex-col min-h-0 bg-[#ECEAE4] relative overflow-hidden`}
             >
-              {/* Printer Top Status Bar + Full View Button */}
-              <div className="shrink-0 px-4 sm:px-6 pt-3.5 pb-2 flex flex-wrap items-center justify-between gap-2">
-                <div className="text-xs text-[#52525B] min-w-0 flex-1">
+              {/* Printer Top Status Bar */}
+              <div className="shrink-0 px-4 sm:px-6 pt-3.5 pb-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div className="text-xs text-[#52525B] min-w-0 sm:flex-1 leading-relaxed">
                   {printerPhase === 'idle' && (
                     <span>
                       {lang === 'th'
@@ -1513,7 +1632,7 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                   )}
                   {printerPhase === 'printing' && (
                     <span className="inline-flex items-center gap-1.5 text-[#18181B] font-medium">
-                      <span className="h-2 w-2 rounded-full bg-[#16A34A] animate-pulse" />
+                      <span className="h-2 w-2 rounded-full bg-[#16A34A] animate-pulse shrink-0" />
                       <span>
                         {lang === 'th'
                           ? 'กำลังปริ้นท์ใบเสร็จ...'
@@ -1524,20 +1643,20 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                   {(printerPhase === 'ready_to_tear' ||
                     printerPhase === 'tearing') && (
                     <span className="inline-flex items-center gap-1.5 text-[#18181B] font-medium">
-                      <span>↑</span>
+                      <span className="shrink-0">↑</span>
                       <span>
                         {printerPhase === 'tearing'
                           ? lang === 'th'
                             ? 'กำลังฉีกใบเสร็จออกจากเครื่อง...'
                             : 'Tearing receipt along cutter...'
                           : lang === 'th'
-                            ? 'กดค้างที่บิลแล้วลากขึ้น เพื่อค่อยๆ ฉีกเป็น PNG พื้นหลังใส'
-                            : 'Hold & pull UP to tear along perforation as transparent PNG'}
+                            ? 'ลากบิลขึ้น เพื่อฉีกและบันทึก PNG'
+                            : 'Pull UP on receipt to tear & save PNG'}
                       </span>
                     </span>
                   )}
                   {printerPhase === 'torn' && (
-                    <span className="text-[#15803D] font-medium truncate block">
+                    <span className="text-[#15803D] font-medium block">
                       {exportNotice ||
                         (lang === 'th'
                           ? '✓ ฉีกใบเสร็จเรียบร้อยแล้ว'
@@ -1546,8 +1665,7 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                   )}
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {/* ปุ่ม Full View ดูใบเสร็จเต็มหน้าจอ */}
+                <div className="flex items-center justify-end gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={handleOpenFullView}
@@ -1726,126 +1844,7 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                         totalPages > 1 ? 'cursor-grab active:cursor-grabbing' : ''
                       }`}
                     >
-                      {deckTransition ? (
-                        <>
-                          <div
-                            style={{
-                              transform: deckTransition.running
-                                ? 'translate3d(0px, 0px, 0) scale(1) rotateZ(0deg)'
-                                : `translate3d(${
-                                    deckTransition.direction * 26
-                                  }px, 10px, 0) scale(0.955) rotateZ(${
-                                    deckTransition.direction * 1.4
-                                  }deg)`,
-                              opacity: deckTransition.running ? 1 : 0.72,
-                              transition: deckTransition.running
-                                ? `transform ${SWIPE_TRANSITION_MS}ms ${SWIPE_EASING}, opacity ${SWIPE_TRANSITION_MS}ms ease`
-                                : 'none',
-                              backfaceVisibility: 'hidden',
-                              willChange: 'transform, opacity',
-                            }}
-                            className="relative z-10 w-full"
-                          >
-                            <ReceiptPaperSheet
-                              receipt={builtReceipt}
-                              mode="single_page"
-                              pageIndex={deckTransition.toIdx}
-                              showTopSerrated={true}
-                            />
-                          </div>
-
-                          <div
-                            aria-hidden="true"
-                            style={{
-                              transform: deckTransition.running
-                                ? `translate3d(${
-                                    -deckTransition.direction * 340
-                                  }px, -8px, 0) scale(0.94) rotateZ(${
-                                    -deckTransition.direction * 6.5
-                                  }deg)`
-                                : `translate3d(${deckTransition.startX.toFixed(
-                                    1
-                                  )}px, 0px, 0) scale(1) rotateZ(${(
-                                    deckTransition.startX * 0.032
-                                  ).toFixed(2)}deg)`,
-                              opacity: deckTransition.running ? 0 : 1,
-                              transition: deckTransition.running
-                                ? `transform ${SWIPE_TRANSITION_MS}ms ${SWIPE_EASING}, opacity ${Math.round(
-                                    SWIPE_TRANSITION_MS * 0.85
-                                  )}ms ease`
-                                : 'none',
-                              backfaceVisibility: 'hidden',
-                              willChange: 'transform, opacity',
-                            }}
-                            className="pointer-events-none absolute inset-x-0 top-0 z-20 max-h-full overflow-hidden"
-                          >
-                            <ReceiptPaperSheet
-                              receipt={builtReceipt}
-                              mode="single_page"
-                              pageIndex={deckTransition.fromIdx}
-                              showTopSerrated={true}
-                            />
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          {totalPages > 1 && dragPreviewPageIdx !== null && (
-                            <div
-                              aria-hidden="true"
-                              style={{
-                                transform: `translate3d(${(
-                                  10 *
-                                  (1 - dragProgressNorm)
-                                ).toFixed(1)}px, ${(
-                                  8 *
-                                  (1 - dragProgressNorm)
-                                ).toFixed(1)}px, 0) scale(${(
-                                  0.96 +
-                                  0.04 * dragProgressNorm
-                                ).toFixed(3)}) rotateZ(${(
-                                  1.8 *
-                                  (1 - dragProgressNorm)
-                                ).toFixed(2)}deg)`,
-                                opacity: Number(
-                                  (0.58 + 0.4 * dragProgressNorm).toFixed(2)
-                                ),
-                                transition: isDeckDragging
-                                  ? 'none'
-                                  : `transform 460ms ${SWIPE_EASING}, opacity 420ms ease`,
-                                backfaceVisibility: 'hidden',
-                                willChange: 'transform, opacity',
-                              }}
-                              className="pointer-events-none absolute inset-x-0 top-0 bottom-0 overflow-hidden z-0"
-                            >
-                              <ReceiptPaperSheet
-                                receipt={builtReceipt}
-                                mode="single_page"
-                                pageIndex={dragPreviewPageIdx}
-                                showTopSerrated={true}
-                              />
-                            </div>
-                          )}
-
-                          <div
-                            style={{
-                              transform: idleFrontTransform,
-                              transition: isDeckDragging
-                                ? 'none'
-                                : `transform 460ms ${SWIPE_EASING}`,
-                              backfaceVisibility: 'hidden',
-                              willChange: 'transform',
-                            }}
-                            className="relative z-10 w-full"
-                          >
-                            <ReceiptPaperSheet
-                              receipt={builtReceipt}
-                              mode={totalPages > 1 ? 'single_page' : 'continuous'}
-                              pageIndex={activeTornPageIdx}
-                              showTopSerrated={true}
-                            />
-                          </div>
-                        </>
-                      )}
+                      {renderSwipeableReceiptDeck('max-w-[336px]')}
                     </div>
 
                     {totalPages > 1 && (
@@ -1941,171 +1940,48 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
         </div>
       </div>
 
-      {/* ==================== RECEIPT FULL VIEW OVERLAY ==================== */}
+      {/* ==================== RECEIPT FULL VIEW OVERLAY (Clean Full-Screen + Only ✕ + Swipeable) ==================== */}
       {fullViewOpen && (
         <div
           onClick={() => setFullViewOpen(false)}
           role="dialog"
           aria-modal="true"
           aria-label="Receipt Full View"
-          className="fixed inset-0 z-[195] bg-[#18181B]/80 backdrop-blur-sm flex flex-col overflow-hidden"
+          className="fixed inset-0 z-[195] bg-[#18181B]/82 backdrop-blur-sm flex flex-col overflow-hidden"
         >
-          {/* Full View Top Bar */}
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="shrink-0 bg-white px-4 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 border-b border-[#18181B]/10 flex flex-wrap items-center justify-between gap-2.5"
+          {/* Floating Close Button Only (มุมขวาบน) */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setFullViewOpen(false);
+            }}
+            aria-label="Close full view"
+            className="fixed right-4 top-[max(1rem,env(safe-area-inset-top))] z-[200] h-10 w-10 rounded-full bg-white/95 hover:bg-white text-[#18181B] ring-1 ring-black/10 shadow-lg flex items-center justify-center text-sm cursor-pointer transition active:scale-95"
           >
-            <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-medium text-[#18181B] truncate">
-                {lang === 'th' ? 'ดูใบเสร็จเต็มหน้าจอ' : 'Receipt Full View'} ·{' '}
-                {builtReceipt.receiptNo}
-              </h3>
-              <p className="text-[11px] text-[#71717A] truncate">
-                {builtReceipt.dateRangeLabel} · {builtReceipt.transactionCount}{' '}
-                {lang === 'th' ? 'รายการ' : 'items'}
-              </p>
-            </div>
+            ✕
+          </button>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {/* สลับโหมด บิลยาวเต็มม้วน / ทีละแผ่น (เมื่อมีหลายหน้า) */}
-              {totalPages > 1 && (
-                <div className="inline-flex rounded-full bg-[#F7F7F6] p-0.5 ring-1 ring-[#18181B]/10 text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => setFullViewRollMode('continuous')}
-                    className={`rounded-full px-2.5 py-1 transition cursor-pointer ${
-                      fullViewRollMode === 'continuous'
-                        ? 'bg-[#18181B] text-white'
-                        : 'text-[#71717A] hover:text-[#18181B]'
-                    }`}
-                  >
-                    {lang === 'th' ? 'เต็มม้วน' : 'Full Roll'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFullViewRollMode('single_page')}
-                    className={`rounded-full px-2.5 py-1 transition cursor-pointer ${
-                      fullViewRollMode === 'single_page'
-                        ? 'bg-[#18181B] text-white'
-                        : 'text-[#71717A] hover:text-[#18181B]'
-                    }`}
-                  >
-                    {lang === 'th' ? 'ทีละแผ่น' : 'By Page'}
-                  </button>
-                </div>
-              )}
-
-              {/* Zoom Controls */}
-              <div className="inline-flex items-center rounded-full bg-[#F7F7F6] p-0.5 ring-1 ring-[#18181B]/10 tabular-nums">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setFullViewZoom((z) =>
-                      Math.max(0.75, Number((z - 0.15).toFixed(2)))
-                    )
-                  }
-                  aria-label="Zoom out"
-                  className="h-7 w-7 rounded-full hover:bg-white text-xs text-[#18181B] flex items-center justify-center cursor-pointer"
-                >
-                  −
-                </button>
-                <span className="px-2 text-[11px] text-[#18181B] whitespace-nowrap">
-                  {Math.round(fullViewZoom * 100)}%
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setFullViewZoom((z) =>
-                      Math.min(1.6, Number((z + 0.15).toFixed(2)))
-                    )
-                  }
-                  aria-label="Zoom in"
-                  className="h-7 w-7 rounded-full hover:bg-white text-xs text-[#18181B] flex items-center justify-center cursor-pointer"
-                >
-                  +
-                </button>
-              </div>
-
-              <button
-                type="button"
-                disabled={isExporting}
-                onClick={() =>
-                  void handleSavePng(
-                    fullViewRollMode === 'continuous'
-                      ? 'all'
-                      : activeTornPageIdx
-                  )
-                }
-                className="rounded-full gf-tactile-dark px-3.5 py-1.5 text-xs text-white cursor-pointer whitespace-nowrap disabled:opacity-60"
-              >
-                ⬇ PNG
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setFullViewOpen(false)}
-                aria-label="Close full view"
-                className="h-8 w-8 rounded-full bg-[#18181B] text-white text-xs flex items-center justify-center cursor-pointer shrink-0"
-              >
-                ✕
-              </button>
-            </div>
-          </div>
-
-          {/* Full View Scrollable Receipt Stage */}
+          {/* Full-Screen Scrollable & Swipeable Receipt Stage */}
           <div
             onClick={(e) => e.stopPropagation()}
-            className="flex-1 min-h-0 overflow-auto overscroll-contain px-4 py-6 sm:py-8 flex flex-col items-center"
+            className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain px-3 sm:px-6 pt-[max(3.75rem,calc(env(safe-area-inset-top)+3rem))] pb-[max(1.75rem,env(safe-area-inset-bottom))] flex flex-col items-center justify-start sm:justify-center"
           >
             <div
+              onPointerDown={handleDeckPointerDown}
+              onPointerMove={handleDeckPointerMove}
+              onPointerLeave={handleDeckPointerLeave}
+              onPointerUp={handleDeckPointerUp}
+              onPointerCancel={handleDeckPointerUp}
               style={{
-                transform: `scale(${fullViewZoom})`,
-                transformOrigin: 'top center',
-                transition: 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)',
+                touchAction: 'pan-y',
               }}
-              className="w-full max-w-[360px]"
+              className={`relative w-full max-w-[420px] flex justify-center ${
+                totalPages > 1 ? 'cursor-grab active:cursor-grabbing' : ''
+              }`}
             >
-              <ReceiptPaperSheet
-                receipt={builtReceipt}
-                mode={
-                  totalPages > 1 && fullViewRollMode === 'single_page'
-                    ? 'single_page'
-                    : 'continuous'
-                }
-                pageIndex={activeTornPageIdx}
-                showTopSerrated={true}
-                showBottomSerrated={true}
-              />
+              {renderSwipeableReceiptDeck('max-w-[420px]')}
             </div>
-
-            {totalPages > 1 && fullViewRollMode === 'single_page' && (
-              <div className="mt-6 flex items-center justify-center gap-3">
-                <button
-                  type="button"
-                  disabled={activeTornPageIdx <= 0}
-                  onClick={() =>
-                    setActiveTornPageIdx((i) => Math.max(0, i - 1))
-                  }
-                  className="h-9 w-9 rounded-full bg-white text-[#18181B] flex items-center justify-center text-sm cursor-pointer disabled:opacity-35"
-                >
-                  ←
-                </button>
-                <span className="rounded-full bg-white px-4 py-1.5 text-xs text-[#18181B] tabular-nums">
-                  {lang === 'th' ? 'แผ่นที่' : 'Page'} {activeTornPageIdx + 1} /{' '}
-                  {totalPages}
-                </span>
-                <button
-                  type="button"
-                  disabled={activeTornPageIdx >= totalPages - 1}
-                  onClick={() =>
-                    setActiveTornPageIdx((i) => Math.min(totalPages - 1, i + 1))
-                  }
-                  className="h-9 w-9 rounded-full bg-white text-[#18181B] flex items-center justify-center text-sm cursor-pointer disabled:opacity-35"
-                >
-                  →
-                </button>
-              </div>
-            )}
           </div>
         </div>
       )}
