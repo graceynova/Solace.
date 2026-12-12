@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  loadCutoutAvatars,
   loadProfileAvatars,
   PROFILE_AVATARS_STORAGE_KEY,
 } from '../pages/ProfilePage';
@@ -47,23 +48,8 @@ const NAV_ITEMS: Array<{
   { id: 'profile', labelTh: 'โปรไฟล์', labelEn: 'Profile' },
 ];
 
-// รายการเมนูสำหรับแถบ iPad ทั้งแนวตั้งและแนวนอน (ซ่อนเมนู Profile ออกเพราะมี Avatar ลอยอยู่ด้านบนแล้ว)
+// รายการเมนูสำหรับแถบ iPad (แสดงเฉพาะไอคอน และซ่อนเมนู Profile ออกเพราะมี Avatar ลอยอยู่ด้านบนแล้ว)
 const IPAD_RAIL_ITEMS = NAV_ITEMS.filter((item) => item.id !== 'profile');
-
-function detectIsTouchTablet(): boolean {
-  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
-    return false;
-  }
-  const ua = navigator.userAgent || '';
-  const platform = navigator.platform || '';
-  const isIPadOS =
-    /iPad/i.test(ua) ||
-    (platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const isCoarsePointer =
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(pointer: coarse)').matches;
-  return isIPadOS || (isCoarsePointer && window.innerWidth >= 768);
-}
 
 function getSidebarLabel(
   item: { id: NavTab; labelTh: string; labelEn: string },
@@ -197,28 +183,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const { activeProfile, isAuthenticated, setLanguage } = useFinance();
   const [collapsed, setCollapsed] = useState(false);
-  const [isTouchTablet, setIsTouchTablet] = useState<boolean>(() =>
-    detectIsTouchTablet()
-  );
   const [avatars, setAvatars] = useState<Record<string, string>>(() =>
     loadProfileAvatars()
   );
-
-  useEffect(() => {
-    const updateDeviceMode = () => {
-      setIsTouchTablet(detectIsTouchTablet());
-    };
-    window.addEventListener('resize', updateDeviceMode);
-    window.addEventListener('orientationchange', updateDeviceMode);
-    return () => {
-      window.removeEventListener('resize', updateDeviceMode);
-      window.removeEventListener('orientationchange', updateDeviceMode);
-    };
-  }, []);
+  const [cutoutAvatars, setCutoutAvatars] = useState<Record<string, string>>(
+    () => loadCutoutAvatars()
+  );
 
   const lang = activeProfile.language;
   const loggedIn = isSignedIn && isAuthenticated;
-  const activeAvatar = loggedIn ? avatars[activeProfile.id] || '' : '';
+  const activeAvatar = loggedIn
+    ? avatars[activeProfile.id] || activeProfile.avatarUrl || ''
+    : '';
+  const resolvedCutoutAvatar = loggedIn
+    ? cutoutAvatarUrl ||
+      activeProfile.cutoutAvatarUrl ||
+      cutoutAvatars[activeProfile.id] ||
+      ''
+    : '';
+
   const profileInitial = loggedIn
     ? (activeProfile.name || 'S').trim().charAt(0).toUpperCase()
     : '?';
@@ -238,14 +221,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
       : 'Not signed in';
 
   useEffect(() => {
-    const syncAvatars = () => {
+    const syncAllAvatars = () => {
       setAvatars(loadProfileAvatars());
+      setCutoutAvatars(loadCutoutAvatars());
     };
-    window.addEventListener('storage', syncAvatars);
-    window.addEventListener('gf-profile-avatars-updated', syncAvatars);
+    window.addEventListener('storage', syncAllAvatars);
+    window.addEventListener('gf-profile-avatars-updated', syncAllAvatars);
+    window.addEventListener('gf-cutout-avatars-updated', syncAllAvatars);
     return () => {
-      window.removeEventListener('storage', syncAvatars);
-      window.removeEventListener('gf-profile-avatars-updated', syncAvatars);
+      window.removeEventListener('storage', syncAllAvatars);
+      window.removeEventListener('gf-profile-avatars-updated', syncAllAvatars);
+      window.removeEventListener('gf-cutout-avatars-updated', syncAllAvatars);
     };
   }, [activeProfile.id, PROFILE_AVATARS_STORAGE_KEY]);
 
@@ -257,20 +243,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
     onSelectTab('profile');
   };
 
-  // บน iPad ทั้งแนวตั้งและแนวนอน (รวม iPad Pro 12.9"/13" แนวนอน) แสดงแบบ iPad Rail เหมือนกันเสมอ
-  const ipadVisibilityClass = isTouchTablet
-    ? 'hidden md:flex'
-    : 'hidden md:flex xl:hidden';
-  const desktopVisibilityClass = isTouchTablet ? 'hidden' : 'hidden xl:flex';
-
   return (
     <>
-      {/* ==================== 1. iPad Navigation (ทั้งแนวตั้งและแนวนอนเหมือนกัน + ซ่อนไอคอน Profile & Login) ==================== */}
+      {/* ==================== 1. iPad Navigation: Floating Cutout PNG Avatar + Soft Surface Round Card (768px - 1279px) ==================== */}
       <aside
         aria-label="iPad Navigation"
-        className={`${ipadVisibilityClass} flex-col items-center gap-3 shrink-0 self-start sticky top-4 mb-4 ml-4 select-none z-30`}
+        className="hidden md:flex xl:hidden flex-col items-center gap-3 shrink-0 self-start sticky top-4 mb-4 ml-4 select-none z-30"
       >
-        {/* Cutout Avatar PNG ลอยด้านบน */}
+        {/* Cutout PNG Avatar ลอยได้ด้านบน */}
         <button
           type="button"
           onClick={handleProfileClick}
@@ -278,20 +258,34 @@ export const Sidebar: React.FC<SidebarProps> = ({
           aria-label={displayProfileName}
           className="h-14 w-14 flex items-center justify-center bg-transparent hover:scale-105 active:scale-95 transition cursor-pointer shrink-0"
         >
-          {cutoutAvatarUrl ? (
+          {resolvedCutoutAvatar ? (
             <img
-              src={cutoutAvatarUrl}
+              src={resolvedCutoutAvatar}
               alt={displayProfileName}
-              className="gf-avatar-float-rail h-14 w-14 object-contain bg-transparent pointer-events-none drop-shadow-[0_10px_14px_rgba(24,24,27,0.2)]"
+              style={{
+                animation: 'sidebarCutoutFloat 3.8s ease-in-out infinite',
+                willChange: 'transform',
+              }}
+              className="h-14 w-14 object-contain bg-transparent pointer-events-none drop-shadow-[0_10px_14px_rgba(24,24,27,0.22)]"
             />
           ) : activeAvatar ? (
             <img
               src={activeAvatar}
               alt={displayProfileName}
-              className="gf-avatar-float-rail h-12 w-12 rounded-full object-cover ring-2 ring-white shadow-[0_8px_18px_-4px_rgba(24,24,27,0.22)]"
+              style={{
+                animation: 'sidebarCutoutFloat 3.8s ease-in-out infinite',
+                willChange: 'transform',
+              }}
+              className="h-12 w-12 rounded-full object-cover ring-2 ring-white shadow-[0_8px_18px_-4px_rgba(24,24,27,0.22)]"
             />
           ) : (
-            <span className="gf-avatar-float-rail h-12 w-12 rounded-full bg-white text-[#18181B] ring-1 ring-[#18181B]/10 shadow-[0_8px_18px_-4px_rgba(24,24,27,0.16)] flex items-center justify-center text-sm">
+            <span
+              style={{
+                animation: 'sidebarCutoutFloat 3.8s ease-in-out infinite',
+                willChange: 'transform',
+              }}
+              className="h-12 w-12 rounded-full bg-white text-[#18181B] ring-1 ring-[#18181B]/10 shadow-[0_8px_18px_-4px_rgba(24,24,27,0.16)] flex items-center justify-center text-sm"
+            >
               {profileInitial}
             </span>
           )}
@@ -331,7 +325,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
               +
             </button>
 
-            {/* ซ่อนปุ่มล็อกอินทันทีเมื่อล็อกอินแล้ว */}
             {!loggedIn && onOpenAuthModal && (
               <button
                 type="button"
@@ -347,14 +340,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </aside>
 
-      {/* ==================== 2. Desktop Navigation (คอมพิวเตอร์ ≥ 1280px เท่านั้น) ==================== */}
+      {/* ==================== 2. Desktop Navigation: Soft Surface Round Card (≥ 1280px) ==================== */}
       <aside
-        className={`${desktopVisibilityClass} flex-col justify-between shrink-0 self-start sticky top-4 mb-4 ml-4 rounded-[32px] gf-soft-sidebar transition-all duration-200 select-none ${
+        className={`hidden xl:flex flex-col justify-between shrink-0 self-start sticky top-4 mb-4 ml-4 rounded-[32px] gf-soft-sidebar transition-all duration-200 select-none ${
           collapsed ? 'w-[76px] px-2.5 py-4 items-center' : 'w-64 px-3.5 py-4'
         }`}
       >
         <div className="w-full space-y-3.5 flex flex-col items-center">
-          {/* Top Row: Profile Card + ปุ่มย่อ/กางแถบเมนู */}
+          {/* Top Row: Floating Cutout PNG Avatar + ปุ่มย่อ/กางแถบเมนู */}
           <div
             className={`w-full flex items-center gap-2 ${
               collapsed ? 'flex-col' : 'justify-between'
@@ -368,7 +361,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   activeTab === 'profile' ? 'gf-soft-menu-btn-active' : ''
                 }`}
               >
-                {activeAvatar ? (
+                {resolvedCutoutAvatar ? (
+                  <img
+                    src={resolvedCutoutAvatar}
+                    alt={displayProfileName}
+                    style={{
+                      animation: 'sidebarCutoutFloat 3.8s ease-in-out infinite',
+                      willChange: 'transform',
+                    }}
+                    className="h-10 w-10 object-contain bg-transparent pointer-events-none drop-shadow-[0_6px_10px_rgba(24,24,27,0.2)] shrink-0"
+                  />
+                ) : activeAvatar ? (
                   <img
                     src={activeAvatar}
                     alt={displayProfileName}
@@ -399,9 +402,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 type="button"
                 onClick={handleProfileClick}
                 title={displayProfileName}
-                className="h-10 w-10 rounded-full flex items-center justify-center ring-1 ring-[#18181B]/10 hover:scale-105 transition cursor-pointer overflow-hidden shrink-0"
+                className={`h-11 w-11 flex items-center justify-center hover:scale-105 transition cursor-pointer shrink-0 ${
+                  resolvedCutoutAvatar
+                    ? 'bg-transparent'
+                    : 'rounded-full ring-1 ring-[#18181B]/10 overflow-hidden'
+                }`}
               >
-                {activeAvatar ? (
+                {resolvedCutoutAvatar ? (
+                  <img
+                    src={resolvedCutoutAvatar}
+                    alt={displayProfileName}
+                    style={{
+                      animation: 'sidebarCutoutFloat 3.8s ease-in-out infinite',
+                      willChange: 'transform',
+                    }}
+                    className="h-11 w-11 object-contain bg-transparent pointer-events-none drop-shadow-[0_8px_12px_rgba(24,24,27,0.22)]"
+                  />
+                ) : activeAvatar ? (
                   <img
                     src={activeAvatar}
                     alt={displayProfileName}
@@ -487,7 +504,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         collapsed ? 'items-center gap-2.5 pt-2' : 'gap-2.5 pt-2'
                       }`}
                     >
-                      {/* ปุ่ม + Add Transaction คงสไตล์ Tactile 3D Pill */}
                       <button
                         type="button"
                         onClick={onOpenAddModal}
@@ -502,7 +518,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         {!collapsed && <span>{t(lang, 'addTransaction')}</span>}
                       </button>
 
-                      {/* ปุ่ม Log in / Sign up: ซ่อนทันทีหากเข้าสู่ระบบแล้ว */}
                       {!loggedIn && onOpenAuthModal && (
                         <button
                           type="button"
@@ -533,7 +548,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         </button>
                       )}
 
-                      {/* ปุ่มสลับภาษา ไทย / EN */}
                       {!collapsed ? (
                         <div className="grid grid-cols-2 gap-2 pt-0.5">
                           <button
@@ -587,6 +601,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </nav>
         </div>
       </aside>
+
+      <style>{`
+        @keyframes sidebarCutoutFloat {
+          0%, 100% {
+            transform: translate3d(0, 2px, 0);
+          }
+          50% {
+            transform: translate3d(0, -6px, 0);
+          }
+        }
+      `}</style>
     </>
   );
 };

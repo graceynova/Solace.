@@ -1,4 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
+import {
+  loadCutoutAvatars,
+  saveCutoutAvatars,
+} from '../pages/ProfilePage';
+import { useFinance } from '../store/financeStore';
 import { LanguageCode } from '../types/finance';
 
 export const BIG_FLOATING_AVATARS_STORAGE_KEY =
@@ -27,7 +32,6 @@ export function saveBigFloatingAvatars(avatars: Record<string, string>): void {
       BIG_FLOATING_AVATARS_STORAGE_KEY,
       JSON.stringify(avatars)
     );
-    window.dispatchEvent(new Event('gf-big-avatars-updated'));
   } catch {
     // ignore storage quota errors
   }
@@ -42,13 +46,19 @@ interface BigFloatingAvatarStageProps {
 export const BigFloatingAvatarStage: React.FC<BigFloatingAvatarStageProps> = ({
   profileId,
   lang,
+  onStatusMessage,
 }) => {
-  const [bigAvatars, setBigAvatars] = useState<Record<string, string>>(() =>
-    loadBigFloatingAvatars()
+  const { state, updateProfile } = useFinance();
+
+  // อ้างอิงรูปจาก Cutout PNG Avatar โดยตรง ไม่ต้องอัปโหลดแยก
+  const [cutoutAvatars, setCutoutAvatars] = useState<Record<string, string>>(
+    () => loadCutoutAvatars()
   );
   const [actionMenuOpen, setActionMenuOpen] = useState<boolean>(false);
 
-  const currentBigAvatar = bigAvatars[profileId] || '';
+  const profileObj = state.profiles.find((p) => p.id === profileId);
+  const currentCutoutAvatar =
+    cutoutAvatars[profileId] || profileObj?.cutoutAvatarUrl || '';
 
   // Refs สำหรับแรงจิ้มตามมุม (Smooth Directional Poke) + กดค้างเพื่อเปิดเมนูเปลี่ยน/ลบ
   const avatarButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -62,20 +72,18 @@ export const BigFloatingAvatarStage: React.FC<BigFloatingAvatarStageProps> = ({
 
   useEffect(() => {
     setActionMenuOpen(false);
+    setCutoutAvatars(loadCutoutAvatars());
   }, [profileId]);
 
   useEffect(() => {
-    const syncBigAvatarsFromStorage = () => {
-      setBigAvatars(loadBigFloatingAvatars());
+    const syncCutouts = () => {
+      setCutoutAvatars(loadCutoutAvatars());
     };
-    window.addEventListener('storage', syncBigAvatarsFromStorage);
-    window.addEventListener('gf-big-avatars-updated', syncBigAvatarsFromStorage);
+    window.addEventListener('storage', syncCutouts);
+    window.addEventListener('gf-cutout-avatars-updated', syncCutouts);
     return () => {
-      window.removeEventListener('storage', syncBigAvatarsFromStorage);
-      window.removeEventListener(
-        'gf-big-avatars-updated',
-        syncBigAvatarsFromStorage
-      );
+      window.removeEventListener('storage', syncCutouts);
+      window.removeEventListener('gf-cutout-avatars-updated', syncCutouts);
     };
   }, []);
 
@@ -181,47 +189,77 @@ export const BigFloatingAvatarStage: React.FC<BigFloatingAvatarStageProps> = ({
     setActionMenuOpen(true);
   };
 
-  const handleUploadBigAvatar = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadCutoutAvatar = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (!file.type.startsWith('image/')) return;
-    if (file.size > MAX_BIG_AVATAR_BYTES) return;
+    if (!file.type.startsWith('image/')) {
+      onStatusMessage?.(
+        'err',
+        lang === 'th'
+          ? 'กรุณาเลือกไฟล์รูปภาพ PNG พื้นหลังโปร่งใสครับ'
+          : 'Please select a PNG image file.'
+      );
+      return;
+    }
+    if (file.size > MAX_BIG_AVATAR_BYTES) {
+      onStatusMessage?.(
+        'err',
+        lang === 'th'
+          ? 'ไฟล์มีขนาดเกิน 5 MB กรุณาเลือกไฟล์ที่เล็กกว่า 5 MB ครับ'
+          : 'File size exceeds 5 MB.'
+      );
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result !== 'string') return;
       const next = {
-        ...bigAvatars,
+        ...loadCutoutAvatars(),
         [profileId]: reader.result,
       };
-      setBigAvatars(next);
-      saveBigFloatingAvatars(next);
+      setCutoutAvatars(next);
+      saveCutoutAvatars(next);
+      updateProfile(profileId, { cutoutAvatarUrl: reader.result });
       setActionMenuOpen(false);
+      onStatusMessage?.(
+        'ok',
+        lang === 'th'
+          ? 'อัปเดต Cutout PNG Avatar เรียบร้อยแล้วครับ'
+          : 'Cutout PNG Avatar updated.'
+      );
     };
     reader.readAsDataURL(file);
   };
 
-  const handleRemoveBigAvatar = () => {
-    const next = { ...bigAvatars };
+  const handleRemoveCutoutAvatar = () => {
+    const next = { ...loadCutoutAvatars() };
     delete next[profileId];
-    setBigAvatars(next);
-    saveBigFloatingAvatars(next);
+    setCutoutAvatars(next);
+    saveCutoutAvatars(next);
+    updateProfile(profileId, { cutoutAvatarUrl: '' });
     setActionMenuOpen(false);
+    onStatusMessage?.(
+      'ok',
+      lang === 'th'
+        ? 'ลบ Cutout PNG Avatar เรียบร้อยแล้วครับ'
+        : 'Cutout PNG Avatar removed.'
+    );
   };
 
   return (
     <div className="h-full min-h-[320px] sm:min-h-[400px] flex flex-col items-center justify-center py-4 px-2 relative">
-      {/* Input ซ่อนสำหรับเลือก/เปลี่ยนรูป */}
+      {/* Input ซ่อนสำหรับอัปโหลด/เปลี่ยน Cutout PNG Avatar */}
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/*"
-        onChange={handleUploadBigAvatar}
+        accept="image/png,image/*"
+        onChange={handleUploadCutoutAvatar}
         className="hidden"
       />
 
-      {currentBigAvatar ? (
+      {currentCutoutAvatar ? (
         <div className="relative flex flex-col items-center justify-center">
           <button
             ref={avatarButtonRef}
@@ -234,8 +272,8 @@ export const BigFloatingAvatarStage: React.FC<BigFloatingAvatarStageProps> = ({
             onContextMenu={handleAvatarContextMenu}
             aria-label={
               lang === 'th'
-                ? 'Big Floating Avatar แตะเพื่อเล่นหรือกดค้างเพื่อเปลี่ยน/ลบ'
-                : 'Big Floating Avatar, tap to poke or long-press to change/remove'
+                ? 'Cutout PNG Avatar แตะเพื่อเล่นหรือกดค้างเพื่อเปลี่ยน/ลบ'
+                : 'Cutout PNG Avatar, tap to poke or long-press to change/remove'
             }
             className="relative flex items-center justify-center bg-transparent focus:outline-none cursor-pointer select-none touch-manipulation"
           >
@@ -255,8 +293,8 @@ export const BigFloatingAvatarStage: React.FC<BigFloatingAvatarStageProps> = ({
                 className="flex items-center justify-center"
               >
                 <img
-                  src={currentBigAvatar}
-                  alt="Big Floating Avatar"
+                  src={currentCutoutAvatar}
+                  alt="Cutout PNG Avatar"
                   draggable={false}
                   className="max-h-72 sm:max-h-96 md:max-h-[420px] w-auto max-w-[300px] sm:max-w-[380px] md:max-w-[420px] object-contain pointer-events-none drop-shadow-[0_20px_34px_rgba(24,24,27,0.18)]"
                 />
@@ -264,7 +302,7 @@ export const BigFloatingAvatarStage: React.FC<BigFloatingAvatarStageProps> = ({
             </div>
           </button>
 
-          {/* เมนูตัวเลือกที่จะเด้งขึ้นมาเมื่อกดค้างที่ตัว Big Avatar */}
+          {/* เมนูตัวเลือกที่จะเด้งขึ้นมาเมื่อกดค้างเพื่อ Edit / Remove */}
           {actionMenuOpen && (
             <div
               role="menu"
@@ -284,7 +322,7 @@ export const BigFloatingAvatarStage: React.FC<BigFloatingAvatarStageProps> = ({
 
               <button
                 type="button"
-                onClick={handleRemoveBigAvatar}
+                onClick={handleRemoveCutoutAvatar}
                 className="rounded-xl bg-[#F7F7F6] hover:bg-rose-50 text-[#E11D48] px-3.5 py-1.5 text-xs transition cursor-pointer"
               >
                 {lang === 'th' ? 'ลบ' : 'Remove'}
@@ -308,7 +346,9 @@ export const BigFloatingAvatarStage: React.FC<BigFloatingAvatarStageProps> = ({
           className="inline-flex items-center gap-1.5 rounded-2xl gf-tactile-dark px-5 py-2.5 text-xs cursor-pointer"
         >
           <span>+</span>
-          <span>Add Big Avatar</span>
+          <span>
+            {lang === 'th' ? 'เพิ่ม Cutout PNG Avatar' : 'Add Cutout Avatar'}
+          </span>
         </button>
       )}
 

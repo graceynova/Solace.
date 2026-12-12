@@ -577,6 +577,13 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [exportNotice, setExportNotice] = useState<string>('');
 
+  // Full View Overlay States (สำหรับดูใบเสร็จเต็มหน้าจอ)
+  const [fullViewOpen, setFullViewOpen] = useState<boolean>(false);
+  const [fullViewZoom, setFullViewZoom] = useState<number>(1);
+  const [fullViewRollMode, setFullViewRollMode] = useState<
+    'single_page' | 'continuous'
+  >('continuous');
+
   const [activeTornPageIdx, setActiveTornPageIdx] = useState<number>(0);
   const [deckDragX, setDeckDragX] = useState<number>(0);
   const [isDeckDragging, setIsDeckDragging] = useState<boolean>(false);
@@ -631,6 +638,8 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
     setDeckDragX(0);
     setIsDeckDragging(false);
     setDeckTransition(null);
+    setFullViewOpen(false);
+    setFullViewZoom(1);
   };
 
   useEffect(() => {
@@ -663,7 +672,12 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
     document.body.style.overflow = 'hidden';
 
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key !== 'Escape') return;
+      if (fullViewOpen) {
+        setFullViewOpen(false);
+        return;
+      }
+      onClose();
     };
     window.addEventListener('keydown', handleKey);
     return () => {
@@ -677,7 +691,7 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
       }
       clearDeckTimers();
     };
-  }, [open, onClose]);
+  }, [open, onClose, fullViewOpen]);
 
   const filteredCategoryOptions = useMemo(() => {
     if (billType === 'all') return profileCategories;
@@ -766,6 +780,12 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
     printTimerRef.current = window.setTimeout(() => {
       setPrinterPhase('ready_to_tear');
     }, feedDurationMs);
+  };
+
+  const handleOpenFullView = () => {
+    setFullViewZoom(1);
+    setFullViewRollMode(totalPages > 1 ? 'continuous' : 'continuous');
+    setFullViewOpen(true);
   };
 
   const handleSavePng = async (pageOption: number | 'all') => {
@@ -1058,845 +1078,1037 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
   const dragProgressNorm = Math.min(1, Math.abs(deckDragX) / 140);
 
   return createPortal(
-    <div
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Print Receipt"
-      className="fixed inset-0 z-[165] flex items-center justify-center bg-black/45 backdrop-blur-xs p-0 md:p-4"
-    >
+    <>
       <div
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          animation: 'receiptModalPop 220ms cubic-bezier(0.22, 1, 0.36, 1) both',
-        }}
-        className="w-full h-[100dvh] md:h-[90dvh] md:max-w-5xl rounded-none md:rounded-[32px] bg-[#F3F3F1] md:ring-1 md:ring-[#18181B]/12 md:shadow-2xl flex flex-col overflow-hidden"
+        onClick={onClose}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Print Receipt"
+        className="fixed inset-0 z-[165] flex items-center justify-center bg-black/45 backdrop-blur-xs p-0 md:p-4"
       >
-        <div className="shrink-0 bg-white px-4 sm:px-6 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3 border-b border-[#18181B]/8 flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h2 className="text-base sm:text-lg font-medium text-[#18181B] truncate">
-                {lang === 'th' ? 'ปริ้นท์ใบเสร็จ (Print Receipt)' : 'Print Receipt'}
-              </h2>
-              <span className="rounded-full bg-[#F7F7F6] px-2.5 py-0.5 text-[11px] text-[#52525B] ring-1 ring-[#18181B]/8 tabular-nums whitespace-nowrap">
-                {builtReceipt.transactionCount}{' '}
-                {lang === 'th' ? 'รายการ' : 'items'}
-              </span>
-            </div>
-            <p className="text-[11px] text-[#71717A] truncate mt-0.5">
-              {lang === 'th'
-                ? 'เลือกเงื่อนไข สั่งปริ้นท์ แล้วลากบิลขึ้นเพื่อฉีกเป็นรูป PNG พื้นหลังใส'
-                : 'Filter summary, print smoothly, then pull up to rip & save transparent PNG'}
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="h-9 w-9 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-xs text-[#18181B] flex items-center justify-center cursor-pointer shrink-0 transition"
-          >
-            ✕
-          </button>
-        </div>
-
-        {/* Mobile 2-Tab Switcher: Tactile Style */}
-        <div className="lg:hidden shrink-0 bg-white px-4 py-2.5 border-b border-[#18181B]/8">
-          <div className="grid grid-cols-2 gap-2.5 text-xs">
-            <button
-              type="button"
-              onClick={() => setMobilePanel('setup')}
-              className={`rounded-2xl py-2 px-3 cursor-pointer transition ${
-                mobilePanel === 'setup'
-                  ? 'gf-tactile-dark text-white'
-                  : 'gf-tactile-light text-[#52525B]'
-              }`}
-            >
-              {lang === 'th' ? '1. ตั้งค่าใบเสร็จ' : '1. Receipt Options'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setMobilePanel('printer')}
-              className={`rounded-2xl py-2 px-3 cursor-pointer transition ${
-                mobilePanel === 'printer'
-                  ? 'gf-tactile-dark text-white'
-                  : 'gf-tactile-light text-[#52525B]'
-              }`}
-            >
-              {lang === 'th' ? '2. เครื่องปริ้นท์บิล' : '2. Receipt Printer'}
-            </button>
-          </div>
-        </div>
-
-        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
-          <div
-            className={`${
-              mobilePanel === 'setup' ? 'flex' : 'hidden'
-            } lg:flex lg:col-span-5 flex-col min-h-0 bg-white lg:border-r border-[#18181B]/8`}
-          >
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4">
-              {/* Bill Type (Selected = พื้นหลังสีดำ) */}
-              <div className="space-y-1.5">
-                <label className="text-xs text-[#71717A]">
-                  {lang === 'th' ? 'ประเภทธุรกรรม' : 'Bill Type'}
-                </label>
-                <div className="grid grid-cols-3 gap-1 rounded-2xl bg-[#F7F7F6] p-1 ring-1 ring-[#18181B]/8 text-xs">
-                  {(
-                    [
-                      { id: 'all', th: 'ทั้งหมด', en: 'All' },
-                      { id: 'expense', th: 'รายจ่าย', en: 'Expense' },
-                      { id: 'income', th: 'รายรับ', en: 'Income' },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => {
-                        setBillType(opt.id);
-                        setSelectedCategoryIds([]);
-                      }}
-                      className={`rounded-xl py-2 transition cursor-pointer ${
-                        billType === opt.id
-                          ? 'bg-[#18181B] text-white shadow-2xs'
-                          : 'text-[#52525B] hover:text-[#18181B]'
-                      }`}
-                    >
-                      {lang === 'th' ? opt.th : opt.en}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Receipt Format (Selected = พื้นหลังสีดำ) */}
-              <div className="space-y-1.5">
-                <label className="text-xs text-[#71717A]">
-                  {lang === 'th' ? 'รูปแบบรายละเอียดบนบิล' : 'Receipt Format'}
-                </label>
-                <div className="grid grid-cols-2 gap-1 rounded-2xl bg-[#F7F7F6] p-1 ring-1 ring-[#18181B]/8 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setDisplayMode('itemized')}
-                    className={`rounded-xl py-2 px-2 transition cursor-pointer ${
-                      displayMode === 'itemized'
-                        ? 'bg-[#18181B] text-white shadow-2xs'
-                        : 'text-[#52525B] hover:text-[#18181B]'
-                    }`}
-                  >
-                    {lang === 'th' ? 'แสดงทุกรายการ' : 'Itemized List'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDisplayMode('category_summary')}
-                    className={`rounded-xl py-2 px-2 transition cursor-pointer ${
-                      displayMode === 'category_summary'
-                        ? 'bg-[#18181B] text-white shadow-2xs'
-                        : 'text-[#52525B] hover:text-[#18181B]'
-                    }`}
-                  >
-                    {lang === 'th' ? 'สรุปยอดตามหมวดหมู่' : 'Category Totals'}
-                  </button>
-                </div>
-              </div>
-
-              {/* Date Scope (Selected = พื้นหลังสีดำ) */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-xs text-[#71717A]">
-                    {lang === 'th' ? 'ช่วงวันที่' : 'Date Scope'}
-                  </label>
-                  <div className="inline-flex gap-1 rounded-xl bg-[#F7F7F6] p-0.5 ring-1 ring-[#18181B]/8 text-[11px]">
-                    <button
-                      type="button"
-                      onClick={() => setDateMode('month')}
-                      className={`rounded-lg px-2.5 py-1 transition cursor-pointer ${
-                        dateMode === 'month'
-                          ? 'bg-[#18181B] text-white shadow-2xs'
-                          : 'text-[#71717A] hover:text-[#18181B]'
-                      }`}
-                    >
-                      {lang === 'th' ? 'ทั้งเดือน' : 'Monthly'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDateMode('range')}
-                      className={`rounded-lg px-2.5 py-1 transition cursor-pointer ${
-                        dateMode === 'range'
-                          ? 'bg-[#18181B] text-white shadow-2xs'
-                          : 'text-[#71717A] hover:text-[#18181B]'
-                      }`}
-                    >
-                      {lang === 'th' ? 'ระบุช่วงวัน' : 'Date Range'}
-                    </button>
-                  </div>
-                </div>
-
-                {dateMode === 'month' ? (
-                  <MinimalDatePicker
-                    mode="month"
-                    value={yearMonth}
-                    onChange={(ym) => {
-                      if (ym) setYearMonth(ym);
-                    }}
-                    lang={lang}
-                    buttonClassName="bg-[#F7F7F6]"
-                  />
-                ) : (
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="space-y-1">
-                      <span className="text-[10px] text-[#71717A]">
-                        {lang === 'th' ? 'จากวันที่' : 'Start Date'}
-                      </span>
-                      <MinimalDatePicker
-                        mode="date"
-                        value={startDate}
-                        onChange={(d) => setStartDate(d)}
-                        allowClear
-                        lang={lang}
-                        buttonClassName="bg-[#F7F7F6]"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <span className="text-[10px] text-[#71717A]">
-                        {lang === 'th' ? 'ถึงวันที่' : 'End Date'}
-                      </span>
-                      <MinimalDatePicker
-                        mode="date"
-                        value={endDate}
-                        onChange={(d) => setEndDate(d)}
-                        allowClear
-                        align="right"
-                        lang={lang}
-                        buttonClassName="bg-[#F7F7F6]"
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs text-[#71717A]">
-                    {lang === 'th' ? 'บัญชี / บัตร' : 'Accounts'}
-                  </label>
-                  {selectedAccountIds.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedAccountIds([])}
-                      className="text-[11px] text-[#71717A] hover:text-[#18181B] cursor-pointer"
-                    >
-                      {lang === 'th' ? 'เลือกทั้งหมด' : 'Select All'}
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap gap-2 py-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedAccountIds([])}
-                    className={`rounded-full px-3 py-1.5 text-xs transition cursor-pointer ${
-                      selectedAccountIds.length === 0
-                        ? 'bg-white text-[#18181B] ring-2 ring-inset ring-[#18181B] font-medium shadow-2xs'
-                        : 'bg-[#F7F7F6] text-[#52525B] ring-1 ring-[#18181B]/10 hover:text-[#18181B]'
-                    }`}
-                  >
-                    {lang === 'th' ? 'ทุกบัญชี' : 'All Accounts'}
-                  </button>
-
-                  {profileAccounts.map((acc) => {
-                    const checked = selectedAccountIds.includes(acc.id);
-                    return (
-                      <button
-                        key={acc.id}
-                        type="button"
-                        onClick={() => toggleAccount(acc.id)}
-                        className={`rounded-full px-3 py-1.5 text-xs transition cursor-pointer max-w-[180px] truncate ${
-                          checked
-                            ? 'bg-white text-[#18181B] ring-2 ring-inset ring-[#18181B] font-medium shadow-2xs'
-                            : 'bg-[#F7F7F6] text-[#52525B] ring-1 ring-[#18181B]/10 hover:text-[#18181B]'
-                        }`}
-                      >
-                        {acc.name}
-                        {checked ? ' ✓' : ''}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs text-[#71717A]">
-                    {lang === 'th'
-                      ? 'หมวดหมู่ (เลื่อนขึ้น-ลงเพื่อเลือก)'
-                      : 'Categories (Scroll vertically)'}
-                  </label>
-                  <span className="text-[11px] text-[#71717A] tabular-nums">
-                    {selectedCategoryIds.length === 0
-                      ? lang === 'th'
-                        ? 'ทุกหมวด'
-                        : 'All'
-                      : `${selectedCategoryIds.length} ${
-                          lang === 'th' ? 'หมวด' : 'selected'
-                        }`}
-                  </span>
-                </div>
-
-                <div className="max-h-36 overflow-y-auto overscroll-contain rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/8 divide-y divide-[#18181B]/6">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCategoryIds([])}
-                    className={`w-full px-3.5 py-2 text-xs flex items-center justify-between gap-2 transition cursor-pointer ${
-                      selectedCategoryIds.length === 0
-                        ? 'bg-white text-[#18181B] font-medium ring-1 ring-inset ring-[#18181B]'
-                        : 'text-[#18181B] hover:bg-[#EFEFEE]'
-                    }`}
-                  >
-                    <span className="truncate font-medium">
-                      {lang === 'th' ? 'ทุกหมวดหมู่' : 'All Categories'}
-                    </span>
-                    <span className="text-[11px] shrink-0">
-                      {selectedCategoryIds.length === 0 ? '✓' : ''}
-                    </span>
-                  </button>
-
-                  {filteredCategoryOptions.map((cat) => {
-                    const checked = selectedCategoryIds.includes(cat.id);
-                    const catLabel =
-                      (lang === 'en' && cat.nameEn ? cat.nameEn : cat.name) ||
-                      cat.id;
-                    return (
-                      <button
-                        key={cat.id}
-                        type="button"
-                        onClick={() => toggleCategory(cat.id)}
-                        className={`w-full px-3.5 py-2 text-xs flex items-center justify-between gap-2.5 transition cursor-pointer ${
-                          checked
-                            ? 'bg-white text-[#18181B] font-medium'
-                            : 'text-[#52525B] hover:bg-[#EFEFEE] hover:text-[#18181B]'
-                        }`}
-                      >
-                        <span className="truncate">{catLabel}</span>
-                        <span
-                          className={`h-4 w-4 rounded-full text-[10px] flex items-center justify-center shrink-0 ${
-                            checked
-                              ? 'bg-[#18181B] text-white'
-                              : 'ring-1 ring-[#18181B]/20 bg-white'
-                          }`}
-                        >
-                          {checked ? '✓' : ''}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs text-[#71717A]">
-                  {lang === 'th' ? 'สีกระดาษใบเสร็จ' : 'Receipt Paper Tone'}
-                </label>
-                <div className="grid grid-cols-3 gap-1.5 text-xs">
-                  {(
-                    [
-                      {
-                        id: 'pure_white',
-                        swatch: '#FFFFFF',
-                        th: 'ขาวล้วน',
-                        en: 'White',
-                      },
-                      {
-                        id: 'warm_cream',
-                        swatch: '#FAF5EB',
-                        th: 'ครีมอุ่น',
-                        en: 'Cream',
-                      },
-                      {
-                        id: 'soft_ivory',
-                        swatch: '#FDFBF7',
-                        th: 'ขาวนวล',
-                        en: 'Ivory',
-                      },
-                    ] as const
-                  ).map((tone) => (
-                    <button
-                      key={tone.id}
-                      type="button"
-                      onClick={() => setPaperTone(tone.id)}
-                      className={`rounded-2xl px-2.5 py-2 flex items-center justify-center gap-1.5 cursor-pointer transition ${
-                        paperTone === tone.id
-                          ? 'bg-white text-[#18181B] ring-2 ring-inset ring-[#18181B] font-medium shadow-2xs'
-                          : 'bg-[#F7F7F6] text-[#52525B] ring-1 ring-[#18181B]/10 hover:text-[#18181B]'
-                      }`}
-                    >
-                      <span
-                        style={{ backgroundColor: tone.swatch }}
-                        className="h-3.5 w-3.5 rounded-full ring-1 ring-black/20 shrink-0"
-                      />
-                      <span className="truncate">
-                        {lang === 'th' ? tone.th : tone.en}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <div className="shrink-0 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-[#18181B]/8 bg-white space-y-2">
-              <div className="flex items-center justify-between text-xs text-[#71717A] tabular-nums px-0.5">
-                <span>
-                  {lang === 'th' ? 'พร้อมพิมพ์' : 'Ready'}:{' '}
-                  <strong className="text-[#18181B]">
-                    {builtReceipt.allItems.length}
-                  </strong>{' '}
-                  {lang === 'th' ? 'บรรทัด' : 'lines'} ({totalPages}{' '}
-                  {lang === 'th' ? 'แผ่น' : 'pages'})
-                </span>
-                <span className="text-[#18181B] font-medium">
-                  {builtReceipt.primaryTotalText}
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            animation: 'receiptModalPop 220ms cubic-bezier(0.22, 1, 0.36, 1) both',
+          }}
+          className="w-full h-[100dvh] md:h-[90dvh] md:max-w-5xl rounded-none md:rounded-[32px] bg-[#F3F3F1] md:ring-1 md:ring-[#18181B]/12 md:shadow-2xl flex flex-col overflow-hidden"
+        >
+          <div className="shrink-0 bg-white px-4 sm:px-6 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3 border-b border-[#18181B]/8 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h2 className="text-base sm:text-lg font-medium text-[#18181B] truncate">
+                  {lang === 'th' ? 'ปริ้นท์ใบเสร็จ (Print Receipt)' : 'Print Receipt'}
+                </h2>
+                <span className="rounded-full bg-[#F7F7F6] px-2.5 py-0.5 text-[11px] text-[#52525B] ring-1 ring-[#18181B]/8 tabular-nums whitespace-nowrap">
+                  {builtReceipt.transactionCount}{' '}
+                  {lang === 'th' ? 'รายการ' : 'items'}
                 </span>
               </div>
+              <p className="text-[11px] text-[#71717A] truncate mt-0.5">
+                {lang === 'th'
+                  ? 'เลือกเงื่อนไข สั่งปริ้นท์ แล้วลากบิลขึ้นเพื่อฉีกเป็นรูป PNG พื้นหลังใส'
+                  : 'Filter summary, print smoothly, then pull up to rip & save transparent PNG'}
+              </p>
+            </div>
 
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close"
+              className="h-9 w-9 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-xs text-[#18181B] flex items-center justify-center cursor-pointer shrink-0 transition"
+            >
+              ✕
+            </button>
+          </div>
+
+          {/* Mobile 2-Tab Switcher: Tactile Style */}
+          <div className="lg:hidden shrink-0 bg-white px-4 py-2.5 border-b border-[#18181B]/8">
+            <div className="grid grid-cols-2 gap-2.5 text-xs">
               <button
                 type="button"
-                onClick={triggerThermalPrint}
-                className="w-full rounded-2xl gf-tactile-dark py-3 text-xs sm:text-sm text-white flex items-center justify-center gap-2 cursor-pointer"
+                onClick={() => setMobilePanel('setup')}
+                className={`rounded-2xl py-2 px-3 cursor-pointer transition ${
+                  mobilePanel === 'setup'
+                    ? 'gf-tactile-dark text-white'
+                    : 'gf-tactile-light text-[#52525B]'
+                }`}
               >
-                <span>🧾</span>
-                <span>
-                  {printerPhase === 'idle'
-                    ? lang === 'th'
-                      ? 'สั่งปริ้นท์ใบเสร็จ (Print Receipt)'
-                      : 'Print Receipt'
-                    : lang === 'th'
-                      ? 'ปริ้นท์ใบเสร็จใหม่อีกครั้ง'
-                      : 'Reprint Receipt'}
-                </span>
+                {lang === 'th' ? '1. ตั้งค่าใบเสร็จ' : '1. Receipt Options'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobilePanel('printer')}
+                className={`rounded-2xl py-2 px-3 cursor-pointer transition ${
+                  mobilePanel === 'printer'
+                    ? 'gf-tactile-dark text-white'
+                    : 'gf-tactile-light text-[#52525B]'
+                }`}
+              >
+                {lang === 'th' ? '2. เครื่องปริ้นท์บิล' : '2. Receipt Printer'}
               </button>
             </div>
           </div>
 
-          <div
-            className={`${
-              mobilePanel === 'printer' ? 'flex' : 'hidden'
-            } lg:flex lg:col-span-7 flex-col min-h-0 bg-[#ECEAE4] relative overflow-hidden`}
-          >
-            <div className="shrink-0 px-4 sm:px-6 pt-3.5 pb-2 flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs text-[#52525B] min-w-0 flex-1">
-                {printerPhase === 'idle' && (
-                  <span>
-                    {lang === 'th'
-                      ? 'กดปุ่ม "สั่งปริ้นท์ใบเสร็จ" เพื่อให้กระดาษค่อยๆ ไหลออกมา'
-                      : 'Press "Print Receipt" to feed your receipt smoothly'}
-                  </span>
-                )}
-                {printerPhase === 'printing' && (
-                  <span className="inline-flex items-center gap-1.5 text-[#18181B] font-medium">
-                    <span className="h-2 w-2 rounded-full bg-[#16A34A] animate-pulse" />
-                    <span>
-                      {lang === 'th'
-                        ? 'กำลังปริ้นท์ใบเสร็จ...'
-                        : 'Printing receipt...'}
-                    </span>
-                  </span>
-                )}
-                {(printerPhase === 'ready_to_tear' ||
-                  printerPhase === 'tearing') && (
-                  <span className="inline-flex items-center gap-1.5 text-[#18181B] font-medium">
-                    <span>↑</span>
-                    <span>
-                      {printerPhase === 'tearing'
-                        ? lang === 'th'
-                          ? 'กำลังฉีกใบเสร็จออกจากเครื่อง...'
-                          : 'Tearing receipt along cutter...'
-                        : lang === 'th'
-                          ? 'กดค้างที่บิลแล้วลากขึ้น เพื่อค่อยๆ ฉีกเป็น PNG พื้นหลังใส'
-                          : 'Hold & pull UP to tear along perforation as transparent PNG'}
-                    </span>
-                  </span>
-                )}
-                {printerPhase === 'torn' && (
-                  <span className="text-[#15803D] font-medium truncate block">
-                    {exportNotice ||
-                      (lang === 'th'
-                        ? '✓ ฉีกใบเสร็จเรียบร้อยแล้ว'
-                        : '✓ Receipt torn off')}
-                  </span>
-                )}
-              </div>
-
-              {printerPhase === 'ready_to_tear' && (
-                <button
-                  type="button"
-                  onClick={() => animateAndFinishTearOff(0)}
-                  disabled={isExporting}
-                  className="rounded-full gf-tactile-dark px-3.5 py-1.5 text-[11px] text-white cursor-pointer whitespace-nowrap disabled:opacity-60"
-                >
-                  ✂ {lang === 'th' ? 'ฉีกและบันทึก PNG' : 'Tear & Save PNG'}
-                </button>
-              )}
-
-              {printerPhase === 'torn' && (
-                <button
-                  type="button"
-                  onClick={() => resetToIdleState.current()}
-                  className="rounded-full gf-tactile-dark px-4 py-1.5 text-[11px] text-white cursor-pointer whitespace-nowrap"
-                >
-                  ✓ {lang === 'th' ? 'เสร็จสิ้น (Done)' : 'Done'}
-                </button>
-              )}
-            </div>
-
-            <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain px-4 sm:px-6 pb-8 pt-1 flex flex-col items-center">
-              {printerPhase !== 'torn' ? (
-                <div className="w-full max-w-[390px] flex flex-col items-center">
-                  <div
-                    style={{
-                      background:
-                        'linear-gradient(180deg, #F6F6F5 0%, #DFDFDC 46%, #C8C8C4 100%)',
-                      boxShadow:
-                        '0 10px 24px -8px rgba(24,24,27,0.28), inset 0 1.5px 1px rgba(255,255,255,0.95), inset 0 -2px 4px rgba(24,24,27,0.12)',
-                    }}
-                    className="relative z-20 w-full h-14 rounded-[18px] ring-1 ring-black/15 flex items-center justify-center px-5"
-                  >
-                    <span
-                      className={`absolute right-3.5 top-2.5 h-1.5 w-1.5 rounded-full transition-colors ${
-                        printerPhase === 'printing'
-                          ? 'bg-[#16A34A] shadow-[0_0_6px_#16A34A]'
-                          : printerPhase === 'ready_to_tear' ||
-                              printerPhase === 'tearing'
-                            ? 'bg-[#18181B]'
-                            : 'bg-[#A1A1AA]'
-                      }`}
-                    />
-                    <div
-                      style={{
-                        boxShadow:
-                          'inset 0 3px 6px rgba(0,0,0,0.85), 0 1px 0 rgba(255,255,255,0.75)',
-                      }}
-                      className="w-full h-3.5 rounded-full bg-[#1C1C1E]"
-                    />
-                  </div>
-
-                  {(isPulling || printerPhase === 'tearing') && (
-                    <div className="z-30 -mt-2 mb-1 rounded-full bg-[#18181B] text-white px-3 py-1 text-[10px] tabular-nums shadow-md">
-                      {tearProgressPct >= 95
-                        ? lang === 'th'
-                          ? 'ฉีกขาดแล้ว! ✂'
-                          : 'Ripped! ✂'
-                        : lang === 'th'
-                          ? `กำลังฉีกตามรอยปะ ${tearProgressPct}%`
-                          : `Tearing ${tearProgressPct}%`}
-                    </div>
-                  )}
-
-                  <div className="relative z-10 w-full -mt-5 pt-2 pb-6 overflow-hidden flex flex-col items-center">
-                    {printerPhase === 'idle' ? (
-                      <div className="mt-10 rounded-3xl bg-white/80 ring-1 ring-[#18181B]/8 px-6 py-8 text-center space-y-3 max-w-[300px]">
-                        <SolaceLogo
-                          variant="monogram"
-                          size="md"
-                          className="opacity-70"
-                        />
-                        <p className="text-xs text-[#52525B] leading-relaxed">
-                          {lang === 'th'
-                            ? 'เลือกเงื่อนไขและสีกระดาษทางซ้าย แล้วกด "สั่งปริ้นท์ใบเสร็จ"'
-                            : 'Choose filters & paper tone, then press "Print Receipt".'}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={triggerThermalPrint}
-                          className="rounded-full gf-tactile-dark px-5 py-2 text-xs text-white cursor-pointer"
-                        >
-                          🧾 {lang === 'th' ? 'ปริ้นท์เลย' : 'Print Now'}
-                        </button>
-                      </div>
-                    ) : (
-                      <div
-                        key={printRunId}
-                        onPointerDown={handleReceiptTearPointerDown}
-                        onPointerMove={handleReceiptTearPointerMove}
-                        onPointerUp={handleReceiptTearPointerUp}
-                        onPointerCancel={handleReceiptTearPointerUp}
-                        style={{
-                          animation:
-                            printerPhase === 'printing'
-                              ? `receiptThermalFeedSmooth ${feedDurationMs}ms linear forwards`
-                              : 'none',
-                          transform:
-                            printerPhase === 'ready_to_tear' ||
-                            printerPhase === 'tearing'
-                              ? `translate3d(${-(liveTearProgress * 8).toFixed(1)}px, ${-(
-                                  liveTearProgress * 32
-                                ).toFixed(1)}px, 0) rotate(${-(
-                                  liveTearProgress * 4.8
-                                ).toFixed(2)}deg)`
-                              : undefined,
-                          transformOrigin: 'right top',
-                          transition:
-                            isPulling || printerPhase === 'tearing'
-                              ? 'none'
-                              : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
-                          touchAction:
-                            printerPhase === 'ready_to_tear' ? 'none' : 'pan-y',
+          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
+            <div
+              className={`${
+                mobilePanel === 'setup' ? 'flex' : 'hidden'
+              } lg:flex lg:col-span-5 flex-col min-h-0 bg-white lg:border-r border-[#18181B]/8`}
+            >
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4">
+                {/* Bill Type */}
+                <div className="space-y-1.5">
+                  <label className="text-xs text-[#71717A]">
+                    {lang === 'th' ? 'ประเภทธุรกรรม' : 'Bill Type'}
+                  </label>
+                  <div className="grid grid-cols-3 gap-1 rounded-2xl bg-[#F7F7F6] p-1 ring-1 ring-[#18181B]/8 text-xs">
+                    {(
+                      [
+                        { id: 'all', th: 'ทั้งหมด', en: 'All' },
+                        { id: 'expense', th: 'รายจ่าย', en: 'Expense' },
+                        { id: 'income', th: 'รายรับ', en: 'Income' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setBillType(opt.id);
+                          setSelectedCategoryIds([]);
                         }}
-                        className={`w-full ${
-                          printerPhase === 'ready_to_tear'
-                            ? 'cursor-grab active:cursor-grabbing'
-                            : ''
+                        className={`rounded-xl py-2 transition cursor-pointer ${
+                          billType === opt.id
+                            ? 'bg-[#18181B] text-white shadow-2xs'
+                            : 'text-[#52525B] hover:text-[#18181B]'
                         }`}
                       >
-                        {liveTearProgress > 0.01 && (
-                          <ProgressiveTearSeam
-                            paperFill={paperBg}
-                            progress={liveTearProgress}
-                          />
-                        )}
-
-                        <ReceiptPaperSheet
-                          receipt={builtReceipt}
-                          mode={totalPages > 1 ? 'single_page' : 'continuous'}
-                          pageIndex={0}
-                          showTopSerrated={false}
-                          showBottomSerrated={true}
-                        />
-                      </div>
-                    )}
+                        {lang === 'th' ? opt.th : opt.en}
+                      </button>
+                    ))}
                   </div>
                 </div>
-              ) : (
-                <div
-                  style={{
-                    animation: `receiptTornPop 420ms ${SWIPE_EASING} both`,
-                  }}
-                  className="w-full max-w-[380px] flex flex-col items-center space-y-4 pt-2"
-                >
-                  <div
-                    ref={deckCardRef}
-                    onPointerDown={handleDeckPointerDown}
-                    onPointerMove={handleDeckPointerMove}
-                    onPointerLeave={handleDeckPointerLeave}
-                    onPointerUp={handleDeckPointerUp}
-                    onPointerCancel={handleDeckPointerUp}
-                    style={{
-                      touchAction: 'pan-y',
-                    }}
-                    className={`relative w-full flex justify-center ${
-                      totalPages > 1 ? 'cursor-grab active:cursor-grabbing' : ''
-                    }`}
-                  >
-                    {deckTransition ? (
-                      <>
-                        <div
-                          style={{
-                            transform: deckTransition.running
-                              ? 'translate3d(0px, 0px, 0) scale(1) rotateZ(0deg)'
-                              : `translate3d(${
-                                  deckTransition.direction * 26
-                                }px, 10px, 0) scale(0.955) rotateZ(${
-                                  deckTransition.direction * 1.4
-                                }deg)`,
-                            opacity: deckTransition.running ? 1 : 0.72,
-                            transition: deckTransition.running
-                              ? `transform ${SWIPE_TRANSITION_MS}ms ${SWIPE_EASING}, opacity ${SWIPE_TRANSITION_MS}ms ease`
-                              : 'none',
-                            backfaceVisibility: 'hidden',
-                            willChange: 'transform, opacity',
-                          }}
-                          className="relative z-10 w-full"
-                        >
-                          <ReceiptPaperSheet
-                            receipt={builtReceipt}
-                            mode="single_page"
-                            pageIndex={deckTransition.toIdx}
-                            showTopSerrated={true}
-                          />
-                        </div>
 
-                        <div
-                          aria-hidden="true"
-                          style={{
-                            transform: deckTransition.running
-                              ? `translate3d(${
-                                  -deckTransition.direction * 340
-                                }px, -8px, 0) scale(0.94) rotateZ(${
-                                  -deckTransition.direction * 6.5
-                                }deg)`
-                              : `translate3d(${deckTransition.startX.toFixed(
-                                  1
-                                )}px, 0px, 0) scale(1) rotateZ(${(
-                                  deckTransition.startX * 0.032
-                                ).toFixed(2)}deg)`,
-                            opacity: deckTransition.running ? 0 : 1,
-                            transition: deckTransition.running
-                              ? `transform ${SWIPE_TRANSITION_MS}ms ${SWIPE_EASING}, opacity ${Math.round(
-                                  SWIPE_TRANSITION_MS * 0.85
-                                )}ms ease`
-                              : 'none',
-                            backfaceVisibility: 'hidden',
-                            willChange: 'transform, opacity',
-                          }}
-                          className="pointer-events-none absolute inset-x-0 top-0 z-20 max-h-full overflow-hidden"
+                {/* Receipt Format */}
+                <div className="space-y-1.5">
+                  <label className="text-xs text-[#71717A]">
+                    {lang === 'th' ? 'รูปแบบรายละเอียดบนบิล' : 'Receipt Format'}
+                  </label>
+                  <div className="grid grid-cols-2 gap-1 rounded-2xl bg-[#F7F7F6] p-1 ring-1 ring-[#18181B]/8 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setDisplayMode('itemized')}
+                      className={`rounded-xl py-2 px-2 transition cursor-pointer ${
+                        displayMode === 'itemized'
+                          ? 'bg-[#18181B] text-white shadow-2xs'
+                          : 'text-[#52525B] hover:text-[#18181B]'
+                      }`}
+                    >
+                      {lang === 'th' ? 'แสดงทุกรายการ' : 'Itemized List'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDisplayMode('category_summary')}
+                      className={`rounded-xl py-2 px-2 transition cursor-pointer ${
+                        displayMode === 'category_summary'
+                          ? 'bg-[#18181B] text-white shadow-2xs'
+                          : 'text-[#52525B] hover:text-[#18181B]'
+                      }`}
+                    >
+                      {lang === 'th' ? 'สรุปยอดตามหมวดหมู่' : 'Category Totals'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Date Scope */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs text-[#71717A]">
+                      {lang === 'th' ? 'ช่วงวันที่' : 'Date Scope'}
+                    </label>
+                    <div className="inline-flex gap-1 rounded-xl bg-[#F7F7F6] p-0.5 ring-1 ring-[#18181B]/8 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setDateMode('month')}
+                        className={`rounded-lg px-2.5 py-1 transition cursor-pointer ${
+                          dateMode === 'month'
+                            ? 'bg-[#18181B] text-white shadow-2xs'
+                            : 'text-[#71717A] hover:text-[#18181B]'
+                        }`}
+                      >
+                        {lang === 'th' ? 'ทั้งเดือน' : 'Monthly'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDateMode('range')}
+                        className={`rounded-lg px-2.5 py-1 transition cursor-pointer ${
+                          dateMode === 'range'
+                            ? 'bg-[#18181B] text-white shadow-2xs'
+                            : 'text-[#71717A] hover:text-[#18181B]'
+                        }`}
+                      >
+                        {lang === 'th' ? 'ระบุช่วงวัน' : 'Date Range'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {dateMode === 'month' ? (
+                    <MinimalDatePicker
+                      mode="month"
+                      value={yearMonth}
+                      onChange={(ym) => {
+                        if (ym) setYearMonth(ym);
+                      }}
+                      lang={lang}
+                      buttonClassName="bg-[#F7F7F6]"
+                    />
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <span className="text-[10px] text-[#71717A]">
+                          {lang === 'th' ? 'จากวันที่' : 'Start Date'}
+                        </span>
+                        <MinimalDatePicker
+                          mode="date"
+                          value={startDate}
+                          onChange={(d) => setStartDate(d)}
+                          allowClear
+                          lang={lang}
+                          buttonClassName="bg-[#F7F7F6]"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <span className="text-[10px] text-[#71717A]">
+                          {lang === 'th' ? 'ถึงวันที่' : 'End Date'}
+                        </span>
+                        <MinimalDatePicker
+                          mode="date"
+                          value={endDate}
+                          onChange={(d) => setEndDate(d)}
+                          allowClear
+                          align="right"
+                          lang={lang}
+                          buttonClassName="bg-[#F7F7F6]"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs text-[#71717A]">
+                      {lang === 'th' ? 'บัญชี / บัตร' : 'Accounts'}
+                    </label>
+                    {selectedAccountIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedAccountIds([])}
+                        className="text-[11px] text-[#71717A] hover:text-[#18181B] cursor-pointer"
+                      >
+                        {lang === 'th' ? 'เลือกทั้งหมด' : 'Select All'}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap gap-2 py-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedAccountIds([])}
+                      className={`rounded-full px-3 py-1.5 text-xs transition cursor-pointer ${
+                        selectedAccountIds.length === 0
+                          ? 'bg-white text-[#18181B] ring-2 ring-inset ring-[#18181B] font-medium shadow-2xs'
+                          : 'bg-[#F7F7F6] text-[#52525B] ring-1 ring-[#18181B]/10 hover:text-[#18181B]'
+                      }`}
+                    >
+                      {lang === 'th' ? 'ทุกบัญชี' : 'All Accounts'}
+                    </button>
+
+                    {profileAccounts.map((acc) => {
+                      const checked = selectedAccountIds.includes(acc.id);
+                      return (
+                        <button
+                          key={acc.id}
+                          type="button"
+                          onClick={() => toggleAccount(acc.id)}
+                          className={`rounded-full px-3 py-1.5 text-xs transition cursor-pointer max-w-[180px] truncate ${
+                            checked
+                              ? 'bg-white text-[#18181B] ring-2 ring-inset ring-[#18181B] font-medium shadow-2xs'
+                              : 'bg-[#F7F7F6] text-[#52525B] ring-1 ring-[#18181B]/10 hover:text-[#18181B]'
+                          }`}
                         >
+                          {acc.name}
+                          {checked ? ' ✓' : ''}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs text-[#71717A]">
+                      {lang === 'th'
+                        ? 'หมวดหมู่ (เลื่อนขึ้น-ลงเพื่อเลือก)'
+                        : 'Categories (Scroll vertically)'}
+                    </label>
+                    <span className="text-[11px] text-[#71717A] tabular-nums">
+                      {selectedCategoryIds.length === 0
+                        ? lang === 'th'
+                          ? 'ทุกหมวด'
+                          : 'All'
+                        : `${selectedCategoryIds.length} ${
+                            lang === 'th' ? 'หมวด' : 'selected'
+                          }`}
+                    </span>
+                  </div>
+
+                  <div className="max-h-36 overflow-y-auto overscroll-contain rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/8 divide-y divide-[#18181B]/6">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCategoryIds([])}
+                      className={`w-full px-3.5 py-2 text-xs flex items-center justify-between gap-2 transition cursor-pointer ${
+                        selectedCategoryIds.length === 0
+                          ? 'bg-white text-[#18181B] font-medium ring-1 ring-inset ring-[#18181B]'
+                          : 'text-[#18181B] hover:bg-[#EFEFEE]'
+                      }`}
+                    >
+                      <span className="truncate font-medium">
+                        {lang === 'th' ? 'ทุกหมวดหมู่' : 'All Categories'}
+                      </span>
+                      <span className="text-[11px] shrink-0">
+                        {selectedCategoryIds.length === 0 ? '✓' : ''}
+                      </span>
+                    </button>
+
+                    {filteredCategoryOptions.map((cat) => {
+                      const checked = selectedCategoryIds.includes(cat.id);
+                      const catLabel =
+                        (lang === 'en' && cat.nameEn ? cat.nameEn : cat.name) ||
+                        cat.id;
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => toggleCategory(cat.id)}
+                          className={`w-full px-3.5 py-2 text-xs flex items-center justify-between gap-2.5 transition cursor-pointer ${
+                            checked
+                              ? 'bg-white text-[#18181B] font-medium'
+                              : 'text-[#52525B] hover:bg-[#EFEFEE] hover:text-[#18181B]'
+                          }`}
+                        >
+                          <span className="truncate">{catLabel}</span>
+                          <span
+                            className={`h-4 w-4 rounded-full text-[10px] flex items-center justify-center shrink-0 ${
+                              checked
+                                ? 'bg-[#18181B] text-white'
+                                : 'ring-1 ring-[#18181B]/20 bg-white'
+                            }`}
+                          >
+                            {checked ? '✓' : ''}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs text-[#71717A]">
+                    {lang === 'th' ? 'สีกระดาษใบเสร็จ' : 'Receipt Paper Tone'}
+                  </label>
+                  <div className="grid grid-cols-3 gap-1.5 text-xs">
+                    {(
+                      [
+                        {
+                          id: 'pure_white',
+                          swatch: '#FFFFFF',
+                          th: 'ขาวล้วน',
+                          en: 'White',
+                        },
+                        {
+                          id: 'warm_cream',
+                          swatch: '#FAF5EB',
+                          th: 'ครีมอุ่น',
+                          en: 'Cream',
+                        },
+                        {
+                          id: 'soft_ivory',
+                          swatch: '#FDFBF7',
+                          th: 'ขาวนวล',
+                          en: 'Ivory',
+                        },
+                      ] as const
+                    ).map((tone) => (
+                      <button
+                        key={tone.id}
+                        type="button"
+                        onClick={() => setPaperTone(tone.id)}
+                        className={`rounded-2xl px-2.5 py-2 flex items-center justify-center gap-1.5 cursor-pointer transition ${
+                          paperTone === tone.id
+                            ? 'bg-white text-[#18181B] ring-2 ring-inset ring-[#18181B] font-medium shadow-2xs'
+                            : 'bg-[#F7F7F6] text-[#52525B] ring-1 ring-[#18181B]/10 hover:text-[#18181B]'
+                        }`}
+                      >
+                        <span
+                          style={{ backgroundColor: tone.swatch }}
+                          className="h-3.5 w-3.5 rounded-full ring-1 ring-black/20 shrink-0"
+                        />
+                        <span className="truncate">
+                          {lang === 'th' ? tone.th : tone.en}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="shrink-0 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-[#18181B]/8 bg-white space-y-2">
+                <div className="flex items-center justify-between text-xs text-[#71717A] tabular-nums px-0.5">
+                  <span>
+                    {lang === 'th' ? 'พร้อมพิมพ์' : 'Ready'}:{' '}
+                    <strong className="text-[#18181B]">
+                      {builtReceipt.allItems.length}
+                    </strong>{' '}
+                    {lang === 'th' ? 'บรรทัด' : 'lines'} ({totalPages}{' '}
+                    {lang === 'th' ? 'แผ่น' : 'pages'})
+                  </span>
+                  <span className="text-[#18181B] font-medium">
+                    {builtReceipt.primaryTotalText}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={triggerThermalPrint}
+                  className="w-full rounded-2xl gf-tactile-dark py-3 text-xs sm:text-sm text-white flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <span>🧾</span>
+                  <span>
+                    {printerPhase === 'idle'
+                      ? lang === 'th'
+                        ? 'สั่งปริ้นท์ใบเสร็จ (Print Receipt)'
+                        : 'Print Receipt'
+                      : lang === 'th'
+                        ? 'ปริ้นท์ใบเสร็จใหม่อีกครั้ง'
+                        : 'Reprint Receipt'}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <div
+              className={`${
+                mobilePanel === 'printer' ? 'flex' : 'hidden'
+              } lg:flex lg:col-span-7 flex-col min-h-0 bg-[#ECEAE4] relative overflow-hidden`}
+            >
+              {/* Printer Top Status Bar + Full View Button */}
+              <div className="shrink-0 px-4 sm:px-6 pt-3.5 pb-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs text-[#52525B] min-w-0 flex-1">
+                  {printerPhase === 'idle' && (
+                    <span>
+                      {lang === 'th'
+                        ? 'กดปุ่ม "สั่งปริ้นท์ใบเสร็จ" เพื่อให้กระดาษค่อยๆ ไหลออกมา'
+                        : 'Press "Print Receipt" to feed your receipt smoothly'}
+                    </span>
+                  )}
+                  {printerPhase === 'printing' && (
+                    <span className="inline-flex items-center gap-1.5 text-[#18181B] font-medium">
+                      <span className="h-2 w-2 rounded-full bg-[#16A34A] animate-pulse" />
+                      <span>
+                        {lang === 'th'
+                          ? 'กำลังปริ้นท์ใบเสร็จ...'
+                          : 'Printing receipt...'}
+                      </span>
+                    </span>
+                  )}
+                  {(printerPhase === 'ready_to_tear' ||
+                    printerPhase === 'tearing') && (
+                    <span className="inline-flex items-center gap-1.5 text-[#18181B] font-medium">
+                      <span>↑</span>
+                      <span>
+                        {printerPhase === 'tearing'
+                          ? lang === 'th'
+                            ? 'กำลังฉีกใบเสร็จออกจากเครื่อง...'
+                            : 'Tearing receipt along cutter...'
+                          : lang === 'th'
+                            ? 'กดค้างที่บิลแล้วลากขึ้น เพื่อค่อยๆ ฉีกเป็น PNG พื้นหลังใส'
+                            : 'Hold & pull UP to tear along perforation as transparent PNG'}
+                      </span>
+                    </span>
+                  )}
+                  {printerPhase === 'torn' && (
+                    <span className="text-[#15803D] font-medium truncate block">
+                      {exportNotice ||
+                        (lang === 'th'
+                          ? '✓ ฉีกใบเสร็จเรียบร้อยแล้ว'
+                          : '✓ Receipt torn off')}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {/* ปุ่ม Full View ดูใบเสร็จเต็มหน้าจอ */}
+                  <button
+                    type="button"
+                    onClick={handleOpenFullView}
+                    className="rounded-full gf-tactile-light px-3 py-1.5 text-[11px] text-[#18181B] cursor-pointer whitespace-nowrap"
+                  >
+                    ⛶ {lang === 'th' ? 'เต็มจอ' : 'Full View'}
+                  </button>
+
+                  {printerPhase === 'ready_to_tear' && (
+                    <button
+                      type="button"
+                      onClick={() => animateAndFinishTearOff(0)}
+                      disabled={isExporting}
+                      className="rounded-full gf-tactile-dark px-3.5 py-1.5 text-[11px] text-white cursor-pointer whitespace-nowrap disabled:opacity-60"
+                    >
+                      ✂ {lang === 'th' ? 'ฉีกและบันทึก PNG' : 'Tear & Save PNG'}
+                    </button>
+                  )}
+
+                  {printerPhase === 'torn' && (
+                    <button
+                      type="button"
+                      onClick={() => resetToIdleState.current()}
+                      className="rounded-full gf-tactile-dark px-4 py-1.5 text-[11px] text-white cursor-pointer whitespace-nowrap"
+                    >
+                      ✓ {lang === 'th' ? 'เสร็จสิ้น (Done)' : 'Done'}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain px-4 sm:px-6 pb-8 pt-1 flex flex-col items-center">
+                {printerPhase !== 'torn' ? (
+                  <div className="w-full max-w-[390px] flex flex-col items-center">
+                    <div
+                      style={{
+                        background:
+                          'linear-gradient(180deg, #F6F6F5 0%, #DFDFDC 46%, #C8C8C4 100%)',
+                        boxShadow:
+                          '0 10px 24px -8px rgba(24,24,27,0.28), inset 0 1.5px 1px rgba(255,255,255,0.95), inset 0 -2px 4px rgba(24,24,27,0.12)',
+                      }}
+                      className="relative z-20 w-full h-14 rounded-[18px] ring-1 ring-black/15 flex items-center justify-center px-5"
+                    >
+                      <span
+                        className={`absolute right-3.5 top-2.5 h-1.5 w-1.5 rounded-full transition-colors ${
+                          printerPhase === 'printing'
+                            ? 'bg-[#16A34A] shadow-[0_0_6px_#16A34A]'
+                            : printerPhase === 'ready_to_tear' ||
+                                printerPhase === 'tearing'
+                              ? 'bg-[#18181B]'
+                              : 'bg-[#A1A1AA]'
+                        }`}
+                      />
+                      <div
+                        style={{
+                          boxShadow:
+                            'inset 0 3px 6px rgba(0,0,0,0.85), 0 1px 0 rgba(255,255,255,0.75)',
+                        }}
+                        className="w-full h-3.5 rounded-full bg-[#1C1C1E]"
+                      />
+                    </div>
+
+                    {(isPulling || printerPhase === 'tearing') && (
+                      <div className="z-30 -mt-2 mb-1 rounded-full bg-[#18181B] text-white px-3 py-1 text-[10px] tabular-nums shadow-md">
+                        {tearProgressPct >= 95
+                          ? lang === 'th'
+                            ? 'ฉีกขาดแล้ว! ✂'
+                            : 'Ripped! ✂'
+                          : lang === 'th'
+                            ? `กำลังฉีกตามรอยปะ ${tearProgressPct}%`
+                            : `Tearing ${tearProgressPct}%`}
+                      </div>
+                    )}
+
+                    <div className="relative z-10 w-full -mt-5 pt-2 pb-6 overflow-hidden flex flex-col items-center">
+                      {printerPhase === 'idle' ? (
+                        <div className="mt-10 rounded-3xl bg-white/80 ring-1 ring-[#18181B]/8 px-6 py-8 text-center space-y-3 max-w-[300px]">
+                          <SolaceLogo
+                            variant="monogram"
+                            size="md"
+                            className="opacity-70"
+                          />
+                          <p className="text-xs text-[#52525B] leading-relaxed">
+                            {lang === 'th'
+                              ? 'เลือกเงื่อนไขและสีกระดาษทางซ้าย แล้วกด "สั่งปริ้นท์ใบเสร็จ"'
+                              : 'Choose filters & paper tone, then press "Print Receipt".'}
+                          </p>
+                          <div className="flex flex-wrap items-center justify-center gap-2">
+                            <button
+                              type="button"
+                              onClick={triggerThermalPrint}
+                              className="rounded-full gf-tactile-dark px-5 py-2 text-xs text-white cursor-pointer"
+                            >
+                              🧾 {lang === 'th' ? 'ปริ้นท์เลย' : 'Print Now'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleOpenFullView}
+                              className="rounded-full gf-tactile-light px-4 py-2 text-xs text-[#18181B] cursor-pointer"
+                            >
+                              ⛶ {lang === 'th' ? 'ดูเต็มจอ' : 'Full View'}
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div
+                          key={printRunId}
+                          onPointerDown={handleReceiptTearPointerDown}
+                          onPointerMove={handleReceiptTearPointerMove}
+                          onPointerUp={handleReceiptTearPointerUp}
+                          onPointerCancel={handleReceiptTearPointerUp}
+                          style={{
+                            animation:
+                              printerPhase === 'printing'
+                                ? `receiptThermalFeedSmooth ${feedDurationMs}ms linear forwards`
+                                : 'none',
+                            transform:
+                              printerPhase === 'ready_to_tear' ||
+                              printerPhase === 'tearing'
+                                ? `translate3d(${-(liveTearProgress * 8).toFixed(1)}px, ${-(
+                                    liveTearProgress * 32
+                                  ).toFixed(1)}px, 0) rotate(${-(
+                                    liveTearProgress * 4.8
+                                  ).toFixed(2)}deg)`
+                                : undefined,
+                            transformOrigin: 'right top',
+                            transition:
+                              isPulling || printerPhase === 'tearing'
+                                ? 'none'
+                                : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
+                            touchAction:
+                              printerPhase === 'ready_to_tear' ? 'none' : 'pan-y',
+                          }}
+                          className={`w-full ${
+                            printerPhase === 'ready_to_tear'
+                              ? 'cursor-grab active:cursor-grabbing'
+                              : ''
+                          }`}
+                        >
+                          {liveTearProgress > 0.01 && (
+                            <ProgressiveTearSeam
+                              paperFill={paperBg}
+                              progress={liveTearProgress}
+                            />
+                          )}
+
                           <ReceiptPaperSheet
                             receipt={builtReceipt}
-                            mode="single_page"
-                            pageIndex={deckTransition.fromIdx}
-                            showTopSerrated={true}
+                            mode={totalPages > 1 ? 'single_page' : 'continuous'}
+                            pageIndex={0}
+                            showTopSerrated={false}
+                            showBottomSerrated={true}
                           />
                         </div>
-                      </>
-                    ) : (
-                      <>
-                        {totalPages > 1 && dragPreviewPageIdx !== null && (
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      animation: `receiptTornPop 420ms ${SWIPE_EASING} both`,
+                    }}
+                    className="w-full max-w-[380px] flex flex-col items-center space-y-4 pt-2"
+                  >
+                    <div
+                      ref={deckCardRef}
+                      onPointerDown={handleDeckPointerDown}
+                      onPointerMove={handleDeckPointerMove}
+                      onPointerLeave={handleDeckPointerLeave}
+                      onPointerUp={handleDeckPointerUp}
+                      onPointerCancel={handleDeckPointerUp}
+                      style={{
+                        touchAction: 'pan-y',
+                      }}
+                      className={`relative w-full flex justify-center ${
+                        totalPages > 1 ? 'cursor-grab active:cursor-grabbing' : ''
+                      }`}
+                    >
+                      {deckTransition ? (
+                        <>
                           <div
-                            aria-hidden="true"
                             style={{
-                              transform: `translate3d(${(
-                                10 *
-                                (1 - dragProgressNorm)
-                              ).toFixed(1)}px, ${(
-                                8 *
-                                (1 - dragProgressNorm)
-                              ).toFixed(1)}px, 0) scale(${(
-                                0.96 +
-                                0.04 * dragProgressNorm
-                              ).toFixed(3)}) rotateZ(${(
-                                1.8 *
-                                (1 - dragProgressNorm)
-                              ).toFixed(2)}deg)`,
-                              opacity: Number(
-                                (0.58 + 0.4 * dragProgressNorm).toFixed(2)
-                              ),
-                              transition: isDeckDragging
-                                ? 'none'
-                                : `transform 460ms ${SWIPE_EASING}, opacity 420ms ease`,
+                              transform: deckTransition.running
+                                ? 'translate3d(0px, 0px, 0) scale(1) rotateZ(0deg)'
+                                : `translate3d(${
+                                    deckTransition.direction * 26
+                                  }px, 10px, 0) scale(0.955) rotateZ(${
+                                    deckTransition.direction * 1.4
+                                  }deg)`,
+                              opacity: deckTransition.running ? 1 : 0.72,
+                              transition: deckTransition.running
+                                ? `transform ${SWIPE_TRANSITION_MS}ms ${SWIPE_EASING}, opacity ${SWIPE_TRANSITION_MS}ms ease`
+                                : 'none',
                               backfaceVisibility: 'hidden',
                               willChange: 'transform, opacity',
                             }}
-                            className="pointer-events-none absolute inset-x-0 top-0 bottom-0 overflow-hidden z-0"
+                            className="relative z-10 w-full"
                           >
                             <ReceiptPaperSheet
                               receipt={builtReceipt}
                               mode="single_page"
-                              pageIndex={dragPreviewPageIdx}
+                              pageIndex={deckTransition.toIdx}
                               showTopSerrated={true}
                             />
                           </div>
-                        )}
 
-                        <div
-                          style={{
-                            transform: idleFrontTransform,
-                            transition: isDeckDragging
-                              ? 'none'
-                              : `transform 460ms ${SWIPE_EASING}`,
-                            backfaceVisibility: 'hidden',
-                            willChange: 'transform',
-                          }}
-                          className="relative z-10 w-full"
-                        >
-                          <ReceiptPaperSheet
-                            receipt={builtReceipt}
-                            mode={totalPages > 1 ? 'single_page' : 'continuous'}
-                            pageIndex={activeTornPageIdx}
-                            showTopSerrated={true}
-                          />
-                        </div>
-                      </>
-                    )}
-                  </div>
+                          <div
+                            aria-hidden="true"
+                            style={{
+                              transform: deckTransition.running
+                                ? `translate3d(${
+                                    -deckTransition.direction * 340
+                                  }px, -8px, 0) scale(0.94) rotateZ(${
+                                    -deckTransition.direction * 6.5
+                                  }deg)`
+                                : `translate3d(${deckTransition.startX.toFixed(
+                                    1
+                                  )}px, 0px, 0) scale(1) rotateZ(${(
+                                    deckTransition.startX * 0.032
+                                  ).toFixed(2)}deg)`,
+                              opacity: deckTransition.running ? 0 : 1,
+                              transition: deckTransition.running
+                                ? `transform ${SWIPE_TRANSITION_MS}ms ${SWIPE_EASING}, opacity ${Math.round(
+                                    SWIPE_TRANSITION_MS * 0.85
+                                  )}ms ease`
+                                : 'none',
+                              backfaceVisibility: 'hidden',
+                              willChange: 'transform, opacity',
+                            }}
+                            className="pointer-events-none absolute inset-x-0 top-0 z-20 max-h-full overflow-hidden"
+                          >
+                            <ReceiptPaperSheet
+                              receipt={builtReceipt}
+                              mode="single_page"
+                              pageIndex={deckTransition.fromIdx}
+                              showTopSerrated={true}
+                            />
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          {totalPages > 1 && dragPreviewPageIdx !== null && (
+                            <div
+                              aria-hidden="true"
+                              style={{
+                                transform: `translate3d(${(
+                                  10 *
+                                  (1 - dragProgressNorm)
+                                ).toFixed(1)}px, ${(
+                                  8 *
+                                  (1 - dragProgressNorm)
+                                ).toFixed(1)}px, 0) scale(${(
+                                  0.96 +
+                                  0.04 * dragProgressNorm
+                                ).toFixed(3)}) rotateZ(${(
+                                  1.8 *
+                                  (1 - dragProgressNorm)
+                                ).toFixed(2)}deg)`,
+                                opacity: Number(
+                                  (0.58 + 0.4 * dragProgressNorm).toFixed(2)
+                                ),
+                                transition: isDeckDragging
+                                  ? 'none'
+                                  : `transform 460ms ${SWIPE_EASING}, opacity 420ms ease`,
+                                backfaceVisibility: 'hidden',
+                                willChange: 'transform, opacity',
+                              }}
+                              className="pointer-events-none absolute inset-x-0 top-0 bottom-0 overflow-hidden z-0"
+                            >
+                              <ReceiptPaperSheet
+                                receipt={builtReceipt}
+                                mode="single_page"
+                                pageIndex={dragPreviewPageIdx}
+                                showTopSerrated={true}
+                              />
+                            </div>
+                          )}
 
-                  {totalPages > 1 && (
-                    <div className="relative z-20 flex items-center justify-center gap-3 pt-1">
-                      <button
-                        type="button"
-                        disabled={
-                          activeTornPageIdx <= 0 || deckTransition !== null
-                        }
-                        onClick={() =>
-                          triggerDeckPageSwitch(activeTornPageIdx - 1, -1, 0)
-                        }
-                        aria-label="Swipe Back (Previous receipt page)"
-                        title={
-                          lang === 'th'
-                            ? 'ย้อนกลับ (ปัดขวา)'
-                            : 'Swipe Back (Right)'
-                        }
-                        className="h-9 w-9 rounded-full bg-white hover:bg-[#F7F7F6] text-[#18181B] ring-1 ring-[#18181B]/10 flex items-center justify-center text-sm cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
-                      >
-                        ←
-                      </button>
-
-                      <span className="rounded-full bg-white px-3.5 py-1.5 text-xs text-[#18181B] ring-1 ring-[#18181B]/10 tabular-nums">
-                        {lang === 'th' ? 'แผ่นที่' : 'Page'}{' '}
-                        {displayedPageNumber} / {totalPages}
-                      </span>
-
-                      <button
-                        type="button"
-                        disabled={
-                          activeTornPageIdx >= totalPages - 1 ||
-                          deckTransition !== null
-                        }
-                        onClick={() =>
-                          triggerDeckPageSwitch(activeTornPageIdx + 1, 1, 0)
-                        }
-                        aria-label="Swipe Next (Next receipt page)"
-                        title={
-                          lang === 'th'
-                            ? 'หน้าถัดไป (ปัดซ้าย)'
-                            : 'Swipe Next (Left)'
-                        }
-                        className="h-9 w-9 rounded-full bg-white hover:bg-[#F7F7F6] text-[#18181B] ring-1 ring-[#18181B]/10 flex items-center justify-center text-sm cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
-                      >
-                        →
-                      </button>
+                          <div
+                            style={{
+                              transform: idleFrontTransform,
+                              transition: isDeckDragging
+                                ? 'none'
+                                : `transform 460ms ${SWIPE_EASING}`,
+                              backfaceVisibility: 'hidden',
+                              willChange: 'transform',
+                            }}
+                            className="relative z-10 w-full"
+                          >
+                            <ReceiptPaperSheet
+                              receipt={builtReceipt}
+                              mode={totalPages > 1 ? 'single_page' : 'continuous'}
+                              pageIndex={activeTornPageIdx}
+                              showTopSerrated={true}
+                            />
+                          </div>
+                        </>
+                      )}
                     </div>
-                  )}
-
-                  <div className="relative z-20 flex flex-wrap items-center justify-center gap-2 pt-1 pb-2">
-                    <button
-                      type="button"
-                      disabled={isExporting}
-                      onClick={() =>
-                        void handleSavePng(
-                          totalPages > 1
-                            ? (deckTransition?.toIdx ?? activeTornPageIdx)
-                            : 'all'
-                        )
-                      }
-                      className="rounded-full gf-tactile-dark px-4 py-2 text-xs text-white cursor-pointer disabled:opacity-60"
-                    >
-                      ⬇{' '}
-                      {totalPages > 1
-                        ? lang === 'th'
-                          ? `บันทึกแผ่นที่ ${displayedPageNumber} (PNG ใส)`
-                          : `Save Page ${displayedPageNumber} (PNG)`
-                        : lang === 'th'
-                          ? 'บันทึก PNG พื้นหลังใสอีกครั้ง'
-                          : 'Save Transparent PNG'}
-                    </button>
 
                     {totalPages > 1 && (
+                      <div className="relative z-20 flex items-center justify-center gap-3 pt-1">
+                        <button
+                          type="button"
+                          disabled={
+                            activeTornPageIdx <= 0 || deckTransition !== null
+                          }
+                          onClick={() =>
+                            triggerDeckPageSwitch(activeTornPageIdx - 1, -1, 0)
+                          }
+                          aria-label="Swipe Back (Previous receipt page)"
+                          title={
+                            lang === 'th'
+                              ? 'ย้อนกลับ (ปัดขวา)'
+                              : 'Swipe Back (Right)'
+                          }
+                          className="h-9 w-9 rounded-full bg-white hover:bg-[#F7F7F6] text-[#18181B] ring-1 ring-[#18181B]/10 flex items-center justify-center text-sm cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                        >
+                          ←
+                        </button>
+
+                        <span className="rounded-full bg-white px-3.5 py-1.5 text-xs text-[#18181B] ring-1 ring-[#18181B]/10 tabular-nums">
+                          {lang === 'th' ? 'แผ่นที่' : 'Page'}{' '}
+                          {displayedPageNumber} / {totalPages}
+                        </span>
+
+                        <button
+                          type="button"
+                          disabled={
+                            activeTornPageIdx >= totalPages - 1 ||
+                            deckTransition !== null
+                          }
+                          onClick={() =>
+                            triggerDeckPageSwitch(activeTornPageIdx + 1, 1, 0)
+                          }
+                          aria-label="Swipe Next (Next receipt page)"
+                          title={
+                            lang === 'th'
+                              ? 'หน้าถัดไป (ปัดซ้าย)'
+                              : 'Swipe Next (Left)'
+                          }
+                          className="h-9 w-9 rounded-full bg-white hover:bg-[#F7F7F6] text-[#18181B] ring-1 ring-[#18181B]/10 flex items-center justify-center text-sm cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                        >
+                          →
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="relative z-20 flex flex-wrap items-center justify-center gap-2 pt-1 pb-2">
                       <button
                         type="button"
                         disabled={isExporting}
-                        onClick={() => void handleSaveAllPagesPng()}
-                        className="rounded-full gf-tactile-light px-4 py-2 text-xs text-[#18181B] cursor-pointer disabled:opacity-60"
+                        onClick={() =>
+                          void handleSavePng(
+                            totalPages > 1
+                              ? (deckTransition?.toIdx ?? activeTornPageIdx)
+                              : 'all'
+                          )
+                        }
+                        className="rounded-full gf-tactile-dark px-4 py-2 text-xs text-white cursor-pointer disabled:opacity-60"
                       >
                         ⬇{' '}
-                        {lang === 'th'
-                          ? `ดาวน์โหลด All PNG (${totalPages} ใบ)`
-                          : `Download All PNGs (${totalPages})`}
+                        {totalPages > 1
+                          ? lang === 'th'
+                            ? `บันทึกแผ่นที่ ${displayedPageNumber} (PNG ใส)`
+                            : `Save Page ${displayedPageNumber} (PNG)`
+                          : lang === 'th'
+                            ? 'บันทึก PNG พื้นหลังใสอีกครั้ง'
+                            : 'Save Transparent PNG'}
                       </button>
-                    )}
+
+                      {totalPages > 1 && (
+                        <button
+                          type="button"
+                          disabled={isExporting}
+                          onClick={() => void handleSaveAllPagesPng()}
+                          className="rounded-full gf-tactile-light px-4 py-2 text-xs text-[#18181B] cursor-pointer disabled:opacity-60"
+                        >
+                          ⬇{' '}
+                          {lang === 'th'
+                            ? `ดาวน์โหลด All PNG (${totalPages} ใบ)`
+                            : `Download All PNGs (${totalPages})`}
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
+              </div>
             </div>
           </div>
         </div>
       </div>
+
+      {/* ==================== RECEIPT FULL VIEW OVERLAY ==================== */}
+      {fullViewOpen && (
+        <div
+          onClick={() => setFullViewOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Receipt Full View"
+          className="fixed inset-0 z-[195] bg-[#18181B]/80 backdrop-blur-sm flex flex-col overflow-hidden"
+        >
+          {/* Full View Top Bar */}
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="shrink-0 bg-white px-4 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 border-b border-[#18181B]/10 flex flex-wrap items-center justify-between gap-2.5"
+          >
+            <div className="min-w-0">
+              <h3 className="text-sm sm:text-base font-medium text-[#18181B] truncate">
+                {lang === 'th' ? 'ดูใบเสร็จเต็มหน้าจอ' : 'Receipt Full View'} ·{' '}
+                {builtReceipt.receiptNo}
+              </h3>
+              <p className="text-[11px] text-[#71717A] truncate">
+                {builtReceipt.dateRangeLabel} · {builtReceipt.transactionCount}{' '}
+                {lang === 'th' ? 'รายการ' : 'items'}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {/* สลับโหมด บิลยาวเต็มม้วน / ทีละแผ่น (เมื่อมีหลายหน้า) */}
+              {totalPages > 1 && (
+                <div className="inline-flex rounded-full bg-[#F7F7F6] p-0.5 ring-1 ring-[#18181B]/10 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setFullViewRollMode('continuous')}
+                    className={`rounded-full px-2.5 py-1 transition cursor-pointer ${
+                      fullViewRollMode === 'continuous'
+                        ? 'bg-[#18181B] text-white'
+                        : 'text-[#71717A] hover:text-[#18181B]'
+                    }`}
+                  >
+                    {lang === 'th' ? 'เต็มม้วน' : 'Full Roll'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFullViewRollMode('single_page')}
+                    className={`rounded-full px-2.5 py-1 transition cursor-pointer ${
+                      fullViewRollMode === 'single_page'
+                        ? 'bg-[#18181B] text-white'
+                        : 'text-[#71717A] hover:text-[#18181B]'
+                    }`}
+                  >
+                    {lang === 'th' ? 'ทีละแผ่น' : 'By Page'}
+                  </button>
+                </div>
+              )}
+
+              {/* Zoom Controls */}
+              <div className="inline-flex items-center rounded-full bg-[#F7F7F6] p-0.5 ring-1 ring-[#18181B]/10 tabular-nums">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFullViewZoom((z) =>
+                      Math.max(0.75, Number((z - 0.15).toFixed(2)))
+                    )
+                  }
+                  aria-label="Zoom out"
+                  className="h-7 w-7 rounded-full hover:bg-white text-xs text-[#18181B] flex items-center justify-center cursor-pointer"
+                >
+                  −
+                </button>
+                <span className="px-2 text-[11px] text-[#18181B] whitespace-nowrap">
+                  {Math.round(fullViewZoom * 100)}%
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFullViewZoom((z) =>
+                      Math.min(1.6, Number((z + 0.15).toFixed(2)))
+                    )
+                  }
+                  aria-label="Zoom in"
+                  className="h-7 w-7 rounded-full hover:bg-white text-xs text-[#18181B] flex items-center justify-center cursor-pointer"
+                >
+                  +
+                </button>
+              </div>
+
+              <button
+                type="button"
+                disabled={isExporting}
+                onClick={() =>
+                  void handleSavePng(
+                    fullViewRollMode === 'continuous'
+                      ? 'all'
+                      : activeTornPageIdx
+                  )
+                }
+                className="rounded-full gf-tactile-dark px-3.5 py-1.5 text-xs text-white cursor-pointer whitespace-nowrap disabled:opacity-60"
+              >
+                ⬇ PNG
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setFullViewOpen(false)}
+                aria-label="Close full view"
+                className="h-8 w-8 rounded-full bg-[#18181B] text-white text-xs flex items-center justify-center cursor-pointer shrink-0"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+
+          {/* Full View Scrollable Receipt Stage */}
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex-1 min-h-0 overflow-auto overscroll-contain px-4 py-6 sm:py-8 flex flex-col items-center"
+          >
+            <div
+              style={{
+                transform: `scale(${fullViewZoom})`,
+                transformOrigin: 'top center',
+                transition: 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)',
+              }}
+              className="w-full max-w-[360px]"
+            >
+              <ReceiptPaperSheet
+                receipt={builtReceipt}
+                mode={
+                  totalPages > 1 && fullViewRollMode === 'single_page'
+                    ? 'single_page'
+                    : 'continuous'
+                }
+                pageIndex={activeTornPageIdx}
+                showTopSerrated={true}
+                showBottomSerrated={true}
+              />
+            </div>
+
+            {totalPages > 1 && fullViewRollMode === 'single_page' && (
+              <div className="mt-6 flex items-center justify-center gap-3">
+                <button
+                  type="button"
+                  disabled={activeTornPageIdx <= 0}
+                  onClick={() =>
+                    setActiveTornPageIdx((i) => Math.max(0, i - 1))
+                  }
+                  className="h-9 w-9 rounded-full bg-white text-[#18181B] flex items-center justify-center text-sm cursor-pointer disabled:opacity-35"
+                >
+                  ←
+                </button>
+                <span className="rounded-full bg-white px-4 py-1.5 text-xs text-[#18181B] tabular-nums">
+                  {lang === 'th' ? 'แผ่นที่' : 'Page'} {activeTornPageIdx + 1} /{' '}
+                  {totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={activeTornPageIdx >= totalPages - 1}
+                  onClick={() =>
+                    setActiveTornPageIdx((i) => Math.min(totalPages - 1, i + 1))
+                  }
+                  className="h-9 w-9 rounded-full bg-white text-[#18181B] flex items-center justify-center text-sm cursor-pointer disabled:opacity-35"
+                >
+                  →
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       <style>{`
         @keyframes receiptModalPop {
@@ -1930,7 +2142,7 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
           }
         }
       `}</style>
-    </div>,
+    </>,
     document.body
   );
 };
