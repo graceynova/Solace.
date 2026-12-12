@@ -856,7 +856,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                 )}
               </div>
 
-              {/* ตารางปฏิทิน 7 คอลัมน์: วันและวันที่ขนาดเดิม เพิ่มเฉพาะขนาดตัวเลขค่าเงินขึ้น 1-2pt */}
+              {/* ตารางปฏิทิน 7 คอลัมน์: ขนาดตัวเลขค่าเงินเท่ากับเลขวันที่ในช่อง (10.5px บนมือถือ / 12px บน sm+) */}
               <div className="border-t border-l border-[#E4E4E7] rounded-sm overflow-hidden tabular-nums">
                 <div className="grid grid-cols-7">
                   {weekdayHeaders.map((wd) => (
@@ -963,7 +963,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                           )}
                         </div>
 
-                        {/* เพิ่มเฉพาะขนาดตัวเลขค่าเงินขึ้น 1-2pt (11px บนมือถือ) */}
+                        {/* ตัวเลขค่าเงินขนาดเท่ากับเลขวันที่ในช่อง (text-[10.5px] sm:text-xs) */}
                         <div
                           className={`w-full space-y-0.5 pt-1 ${
                             isFuture && !includeFutureBills ? 'opacity-55' : ''
@@ -972,7 +972,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                           {summary && summary.income > 0 && (
                             <div
                               style={{ color: incomeTextColor }}
-                              className="text-[11px] sm:text-xs xl:text-[13px] font-medium leading-tight tracking-tighter sm:tracking-normal whitespace-nowrap overflow-hidden"
+                              className="text-[10.5px] sm:text-xs font-medium leading-tight tracking-tighter sm:tracking-normal whitespace-nowrap overflow-hidden"
                             >
                               <span className="sm:hidden">
                                 +
@@ -1004,7 +1004,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                           {summary && summary.expense > 0 && (
                             <div
                               style={{ color: expenseTextColor }}
-                              className="text-[11px] sm:text-xs xl:text-[13px] font-medium leading-tight tracking-tighter sm:tracking-normal whitespace-nowrap overflow-hidden"
+                              className="text-[10.5px] sm:text-xs font-medium leading-tight tracking-tighter sm:tracking-normal whitespace-nowrap overflow-hidden"
                             >
                               <span className="sm:hidden">
                                 -
