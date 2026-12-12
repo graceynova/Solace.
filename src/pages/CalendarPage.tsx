@@ -856,13 +856,13 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                 )}
               </div>
 
-              {/* ตารางปฏิทิน 7 คอลัมน์: ขนาดตัวเลขค่าเงินเท่ากับเลขวันที่ในช่อง (10.5px บนมือถือ / 12px บน sm+) */}
+              {/* ตารางปฏิทิน 7 คอลัมน์: 10px ชื่อวัน / 10.75px เลขวันที่และค่าเงินบนมือถือ */}
               <div className="border-t border-l border-[#E4E4E7] rounded-sm overflow-hidden tabular-nums">
                 <div className="grid grid-cols-7">
                   {weekdayHeaders.map((wd) => (
                     <div
                       key={wd}
-                      className="border-r border-b border-[#E4E4E7] px-1 py-1.5 text-[9.5px] sm:text-[11px] font-medium tracking-wider text-[#52525B] text-center bg-white"
+                      className="border-r border-b border-[#E4E4E7] px-1 py-1.5 text-[10px] sm:text-[11px] font-medium tracking-wider text-[#52525B] text-center bg-white"
                     >
                       {wd}
                     </div>
@@ -935,7 +935,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                         <div className="flex items-start justify-between gap-0.5 w-full">
                           <span
                             style={{ color: dayNumberColor }}
-                            className="text-[10.5px] sm:text-xs font-medium leading-none tracking-tight"
+                            className="text-[10.75px] sm:text-xs font-medium leading-none tracking-tight"
                           >
                             {dayNumStr}
                           </span>
@@ -963,7 +963,6 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                           )}
                         </div>
 
-                        {/* ตัวเลขค่าเงินขนาดเท่ากับเลขวันที่ในช่อง (text-[10.5px] sm:text-xs) */}
                         <div
                           className={`w-full space-y-0.5 pt-1 ${
                             isFuture && !includeFutureBills ? 'opacity-55' : ''
@@ -972,7 +971,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                           {summary && summary.income > 0 && (
                             <div
                               style={{ color: incomeTextColor }}
-                              className="text-[10.5px] sm:text-xs font-medium leading-tight tracking-tighter sm:tracking-normal whitespace-nowrap overflow-hidden"
+                              className="text-[10.75px] sm:text-xs font-medium leading-tight tracking-tighter sm:tracking-normal whitespace-nowrap overflow-hidden"
                             >
                               <span className="sm:hidden">
                                 +
@@ -1004,7 +1003,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                           {summary && summary.expense > 0 && (
                             <div
                               style={{ color: expenseTextColor }}
-                              className="text-[10.5px] sm:text-xs font-medium leading-tight tracking-tighter sm:tracking-normal whitespace-nowrap overflow-hidden"
+                              className="text-[10.75px] sm:text-xs font-medium leading-tight tracking-tighter sm:tracking-normal whitespace-nowrap overflow-hidden"
                             >
                               <span className="sm:hidden">
                                 -
