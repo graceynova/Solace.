@@ -44,8 +44,162 @@ const LEGACY_STORAGE_KEY = 'grace_finance_state_v1';
 const LEGACY_SUBCAT_STORAGE_KEY = 'grace_finance_subcategories_v1';
 const GUEST_LANG_KEY = 'grace_finance_guest_lang_v1';
 
+// Storage keys สำหรับรูป Profile Photo, Cutout PNG ข้างอีเมล, Big Floating Avatar และคำอธิบายโปรไฟล์
+const AVATARS_KEY = 'grace_finance_profile_avatars_v1';
+const CUTOUTS_KEY = 'grace_finance_cutout_avatars_v1';
+const BIG_AVATARS_KEY = 'grace_finance_big_floating_avatars_v1';
+const DESCRIPTIONS_KEY = 'grace_finance_profile_descriptions_v1';
+
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function readStringMap(key: string): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, string>;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return {};
+}
+
+function writeStringMap(key: string, map: Record<string, string>): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(map));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+/**
+ * ผสานรูป Profile / Cutout PNG / Big Floating Avatar จาก localStorage เข้ากับโปรไฟล์ (ก่อนส่งขึ้น Cloud)
+ */
+function mergeLocalMediaIntoState(base: FinanceState): FinanceState {
+  const localAvatars = readStringMap(AVATARS_KEY);
+  const localCutouts = readStringMap(CUTOUTS_KEY);
+  const localBigAvatars = readStringMap(BIG_AVATARS_KEY);
+  const localDescs = readStringMap(DESCRIPTIONS_KEY);
+
+  let changed = false;
+  const mergedProfiles = base.profiles.map((prof) => {
+    const nextAvatar =
+      prof.avatarUrl !== undefined ? prof.avatarUrl : localAvatars[prof.id];
+    const nextCutout =
+      prof.cutoutAvatarUrl !== undefined
+        ? prof.cutoutAvatarUrl
+        : localCutouts[prof.id];
+    const nextBig =
+      prof.bigFloatingAvatarUrl !== undefined
+        ? prof.bigFloatingAvatarUrl
+        : localBigAvatars[prof.id];
+    const nextSubtitle =
+      prof.subtitle !== undefined ? prof.subtitle : localDescs[prof.id];
+
+    if (
+      nextAvatar !== prof.avatarUrl ||
+      nextCutout !== prof.cutoutAvatarUrl ||
+      nextBig !== prof.bigFloatingAvatarUrl ||
+      nextSubtitle !== prof.subtitle
+    ) {
+      changed = true;
+      return {
+        ...prof,
+        avatarUrl: nextAvatar,
+        cutoutAvatarUrl: nextCutout,
+        bigFloatingAvatarUrl: nextBig,
+        subtitle: nextSubtitle,
+      };
+    }
+    return prof;
+  });
+
+  return changed ? { ...base, profiles: mergedProfiles } : base;
+}
+
+/**
+ * กระจายรูป Profile / Cutout PNG / Big Floating Avatar ที่ดึงมาจาก Cloud ลง localStorage และแจ้ง UI ทุกจุดให้รีเฟรชทันที
+ */
+function syncRemoteMediaToLocalStorage(profiles: FinanceProfile[]): void {
+  const nextAvatars = { ...readStringMap(AVATARS_KEY) };
+  const nextCutouts = { ...readStringMap(CUTOUTS_KEY) };
+  const nextBigAvatars = { ...readStringMap(BIG_AVATARS_KEY) };
+  const nextDescs = { ...readStringMap(DESCRIPTIONS_KEY) };
+
+  let avatarChanged = false;
+  let cutoutChanged = false;
+  let bigChanged = false;
+  let descChanged = false;
+
+  for (const prof of profiles) {
+    if (prof.avatarUrl !== undefined) {
+      if (prof.avatarUrl) {
+        if (nextAvatars[prof.id] !== prof.avatarUrl) {
+          nextAvatars[prof.id] = prof.avatarUrl;
+          avatarChanged = true;
+        }
+      } else if (prof.id in nextAvatars) {
+        delete nextAvatars[prof.id];
+        avatarChanged = true;
+      }
+    }
+
+    if (prof.cutoutAvatarUrl !== undefined) {
+      if (prof.cutoutAvatarUrl) {
+        if (nextCutouts[prof.id] !== prof.cutoutAvatarUrl) {
+          nextCutouts[prof.id] = prof.cutoutAvatarUrl;
+          cutoutChanged = true;
+        }
+      } else if (prof.id in nextCutouts) {
+        delete nextCutouts[prof.id];
+        cutoutChanged = true;
+      }
+    }
+
+    if (prof.bigFloatingAvatarUrl !== undefined) {
+      if (prof.bigFloatingAvatarUrl) {
+        if (nextBigAvatars[prof.id] !== prof.bigFloatingAvatarUrl) {
+          nextBigAvatars[prof.id] = prof.bigFloatingAvatarUrl;
+          bigChanged = true;
+        }
+      } else if (prof.id in nextBigAvatars) {
+        delete nextBigAvatars[prof.id];
+        bigChanged = true;
+      }
+    }
+
+    if (prof.subtitle !== undefined) {
+      if (prof.subtitle) {
+        if (nextDescs[prof.id] !== prof.subtitle) {
+          nextDescs[prof.id] = prof.subtitle;
+          descChanged = true;
+        }
+      } else if (prof.id in nextDescs) {
+        delete nextDescs[prof.id];
+        descChanged = true;
+      }
+    }
+  }
+
+  if (avatarChanged) {
+    writeStringMap(AVATARS_KEY, nextAvatars);
+    window.dispatchEvent(new Event('gf-profile-avatars-updated'));
+  }
+  if (cutoutChanged) {
+    writeStringMap(CUTOUTS_KEY, nextCutouts);
+    window.dispatchEvent(new Event('gf-cutout-avatars-updated'));
+  }
+  if (bigChanged) {
+    writeStringMap(BIG_AVATARS_KEY, nextBigAvatars);
+    window.dispatchEvent(new Event('gf-big-avatars-updated'));
+  }
+  if (descChanged) {
+    writeStringMap(DESCRIPTIONS_KEY, nextDescs);
+  }
+}
 
 type CloudTableConfig = {
   table: 'grace_finance_states' | 'user_finance_states';
@@ -110,7 +264,9 @@ async function fetchCloudStateRow(
 
     allMissing = false;
     const row = data as Record<string, unknown> | null;
-    const payload = row ? (row[cfg.column] as FinanceState | undefined) : undefined;
+    const payload = row
+      ? (row[cfg.column] as FinanceState | undefined)
+      : undefined;
     const updatedAt =
       row && typeof row.updated_at === 'string' ? row.updated_at : undefined;
     return {
@@ -145,10 +301,12 @@ async function upsertCloudStateRow(
   let lastError = '';
   let allMissing = true;
 
+  const enrichedPayload = mergeLocalMediaIntoState(statePayload);
+
   for (const cfg of candidates) {
     const record: Record<string, unknown> = {
       user_id: userId,
-      [cfg.column]: statePayload,
+      [cfg.column]: enrichedPayload,
       updated_at: updatedAtIso,
     };
 
@@ -305,10 +463,12 @@ function loadUserStateFromLocal(userId: string): FinanceState {
         Array.isArray(parsed.profiles) &&
         parsed.profiles.length > 0
       ) {
-        return hydrateWithSubCategories({
-          ...createSeedFinanceState(),
-          ...parsed,
-        });
+        return mergeLocalMediaIntoState(
+          hydrateWithSubCategories({
+            ...createSeedFinanceState(),
+            ...parsed,
+          })
+        );
       }
     }
 
@@ -320,16 +480,20 @@ function loadUserStateFromLocal(userId: string): FinanceState {
         Array.isArray(parsedLegacy.profiles) &&
         parsedLegacy.profiles.length > 0
       ) {
-        return hydrateWithSubCategories({
-          ...createSeedFinanceState(),
-          ...parsedLegacy,
-        });
+        return mergeLocalMediaIntoState(
+          hydrateWithSubCategories({
+            ...createSeedFinanceState(),
+            ...parsedLegacy,
+          })
+        );
       }
     }
   } catch {
     // ignore storage errors
   }
-  return hydrateWithSubCategories(createSeedFinanceState());
+  return mergeLocalMediaIntoState(
+    hydrateWithSubCategories(createSeedFinanceState())
+  );
 }
 
 function roundMoney2(value: number): number {
@@ -806,6 +970,10 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
         ...createSeedFinanceState(),
         ...remotePayload,
       });
+
+      // นำรูป Profile Photo, Cutout PNG และ Big Floating Avatar จาก Cloud ลง localStorage และแจ้ง UI ทันที
+      syncRemoteMediaToLocalStorage(hydrated.profiles);
+
       isApplyingCloudRef.current = true;
       stateRef.current = hydrated;
       setState(hydrated);
@@ -828,7 +996,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
     []
   );
 
-  // 1. สลับข้อมูลและซิงก์แบบเทียบเวลา 2 ทาง (รองรับทั้ง grace_finance_states และ user_finance_states)
+  // 1. สลับข้อมูลและซิงก์แบบเทียบเวลา 2 ทาง (รวมรูป Profile / Cutout PNG / Big Avatar)
   useEffect(() => {
     if (!authUserId) {
       hydratedCloudUserRef.current = null;
@@ -1167,10 +1335,11 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
         }
 
         const nowIso = new Date().toISOString();
+        const mergedBeforePush = mergeLocalMediaIntoState(stateRef.current);
         const upsertRes = await upsertCloudStateRow(
           client,
           verifiedUserId,
-          stateRef.current,
+          mergedBeforePush,
           nowIso,
           activeCloudTableRef.current
         );
@@ -3051,7 +3220,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
   }, []);
 
   const exportStateJson = useCallback(() => {
-    return JSON.stringify(state, null, 2);
+    return JSON.stringify(mergeLocalMediaIntoState(state), null, 2);
   }, [state]);
 
   const importStateJson = useCallback(
@@ -3068,12 +3237,12 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
             error: 'โครงสร้างไฟล์ JSON ไม่ถูกต้องหรือไม่พบโปรไฟล์',
           };
         }
-        setState(
-          hydrateWithSubCategories({
-            ...createSeedFinanceState(),
-            ...parsed,
-          })
-        );
+        const hydrated = hydrateWithSubCategories({
+          ...createSeedFinanceState(),
+          ...parsed,
+        });
+        syncRemoteMediaToLocalStorage(hydrated.profiles);
+        setState(hydrated);
         return { ok: true };
       } catch {
         return {

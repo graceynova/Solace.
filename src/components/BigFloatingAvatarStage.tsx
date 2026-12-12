@@ -27,6 +27,7 @@ export function saveBigFloatingAvatars(avatars: Record<string, string>): void {
       BIG_FLOATING_AVATARS_STORAGE_KEY,
       JSON.stringify(avatars)
     );
+    window.dispatchEvent(new Event('gf-big-avatars-updated'));
   } catch {
     // ignore storage quota errors
   }
@@ -62,6 +63,21 @@ export const BigFloatingAvatarStage: React.FC<BigFloatingAvatarStageProps> = ({
   useEffect(() => {
     setActionMenuOpen(false);
   }, [profileId]);
+
+  useEffect(() => {
+    const syncBigAvatarsFromStorage = () => {
+      setBigAvatars(loadBigFloatingAvatars());
+    };
+    window.addEventListener('storage', syncBigAvatarsFromStorage);
+    window.addEventListener('gf-big-avatars-updated', syncBigAvatarsFromStorage);
+    return () => {
+      window.removeEventListener('storage', syncBigAvatarsFromStorage);
+      window.removeEventListener(
+        'gf-big-avatars-updated',
+        syncBigAvatarsFromStorage
+      );
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -223,10 +239,10 @@ export const BigFloatingAvatarStage: React.FC<BigFloatingAvatarStageProps> = ({
             }
             className="relative flex items-center justify-center bg-transparent focus:outline-none cursor-pointer select-none touch-manipulation"
           >
-            {/* ชั้นนอก: คุมจังหวะการลอย 3.8s เท่ากับ Profile Avatar */}
+            {/* ชั้นนอก: คุมจังหวะการลอย 4.2s */}
             <div
               style={{
-                animation: 'bigAvatarFloatSmooth 3.8s ease-in-out infinite',
+                animation: 'bigAvatarFloatSlow 4.2s ease-in-out infinite',
                 animationPlayState: isPoked ? 'paused' : 'running',
                 willChange: 'transform',
               }}
@@ -297,7 +313,7 @@ export const BigFloatingAvatarStage: React.FC<BigFloatingAvatarStageProps> = ({
       )}
 
       <style>{`
-        @keyframes bigAvatarFloatSmooth {
+        @keyframes bigAvatarFloatSlow {
           0%, 100% {
             transform: translate3d(0, 4px, 0);
           }

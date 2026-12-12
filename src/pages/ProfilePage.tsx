@@ -162,6 +162,43 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   const [statusMsg, setStatusMsg] = useState('');
   const [statusKind, setStatusKind] = useState<'ok' | 'err'>('ok');
 
+  // ซิงก์ state รูปและคำอธิบายเมื่อ state.profiles เปลี่ยน (เช่น ดึงมาจาก Supabase)
+  useEffect(() => {
+    const localAv = loadProfileAvatars();
+    const localCu = loadCutoutAvatars();
+    const localDe = loadProfileDescriptions();
+
+    const mergedAv: Record<string, string> = { ...localAv };
+    const mergedCu: Record<string, string> = { ...localCu };
+    const mergedDe: Record<string, string> = { ...localDe };
+
+    for (const prof of state.profiles) {
+      if (prof.avatarUrl) mergedAv[prof.id] = prof.avatarUrl;
+      if (prof.cutoutAvatarUrl) mergedCu[prof.id] = prof.cutoutAvatarUrl;
+      if (prof.subtitle) mergedDe[prof.id] = prof.subtitle;
+    }
+
+    setAvatars(mergedAv);
+    setCutoutAvatars(mergedCu);
+    setDescriptions(mergedDe);
+  }, [state.profiles]);
+
+  useEffect(() => {
+    const handleMediaEvent = () => {
+      setAvatars(loadProfileAvatars());
+      setCutoutAvatars(loadCutoutAvatars());
+      setDescriptions(loadProfileDescriptions());
+    };
+    window.addEventListener('storage', handleMediaEvent);
+    window.addEventListener('gf-profile-avatars-updated', handleMediaEvent);
+    window.addEventListener('gf-cutout-avatars-updated', handleMediaEvent);
+    return () => {
+      window.removeEventListener('storage', handleMediaEvent);
+      window.removeEventListener('gf-profile-avatars-updated', handleMediaEvent);
+      window.removeEventListener('gf-cutout-avatars-updated', handleMediaEvent);
+    };
+  }, []);
+
   useEffect(() => {
     setEditName(activeProfile.name);
     setEditSubtitle(
@@ -186,7 +223,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     setStatusMsg('');
   };
 
-  // อัปโหลดรูป Profile ปกติ
+  // อัปโหลดรูป Profile ปกติ + บันทึกลง profile เพื่อซิงก์ข้ามอุปกรณ์
   const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -221,6 +258,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
       };
       setAvatars(nextAvatars);
       saveProfileAvatars(nextAvatars);
+      updateProfile(activeProfile.id, { avatarUrl: reader.result });
       onAvatarsChanged?.(nextAvatars);
       setStatusKind('ok');
       setStatusMsg(
@@ -237,14 +275,15 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     delete nextAvatars[activeProfile.id];
     setAvatars(nextAvatars);
     saveProfileAvatars(nextAvatars);
+    updateProfile(activeProfile.id, { avatarUrl: '' });
     onAvatarsChanged?.(nextAvatars);
     setStatusKind('ok');
     setStatusMsg(
-      lang === 'th' ? 'ลบรูปโปรไฟล์เรียบร้อยแล้วครับ' : 'Profile photo removed.'
+      lang === 'th' ? 'ลบรูปโปรไฟล์แล้วครับ' : 'Profile photo removed.'
     );
   };
 
-  // อัปโหลด Avatar PNG ไดคัท สำหรับวางข้างอีเมล
+  // อัปโหลด Avatar PNG ไดคัท สำหรับวางข้างอีเมล + บันทึกลง profile เพื่อซิงก์ข้ามอุปกรณ์
   const handleCutoutAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -281,6 +320,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
       };
       setCutoutAvatars(nextCutouts);
       saveCutoutAvatars(nextCutouts);
+      updateProfile(activeProfile.id, { cutoutAvatarUrl: reader.result });
       setStatusKind('ok');
       setStatusMsg(
         lang === 'th'
@@ -296,6 +336,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     delete nextCutouts[activeProfile.id];
     setCutoutAvatars(nextCutouts);
     saveCutoutAvatars(nextCutouts);
+    updateProfile(activeProfile.id, { cutoutAvatarUrl: '' });
     setStatusKind('ok');
     setStatusMsg(
       lang === 'th'
@@ -382,14 +423,14 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
       if (result.action === 'pulled') {
         setStatusMsg(
           lang === 'th'
-            ? '✓ ดึงข้อมูลล่าสุดจากอุปกรณ์อื่นมาอัปเดตเรียบร้อยแล้วครับ'
-            : '✓ Pulled latest data from cloud.'
+            ? '✓ ดึงข้อมูลและรูปโปรไฟล์ล่าสุดจากอุปกรณ์อื่นมาอัปเดตเรียบร้อยแล้วครับ'
+            : '✓ Pulled latest data & profile photos from cloud.'
         );
       } else {
         setStatusMsg(
           lang === 'th'
-            ? '✓ ส่งข้อมูลล่าสุดขึ้นคลาวด์เรียบร้อยแล้วครับ (อุปกรณ์อื่นจะอัปเดตตรงกัน)'
-            : '✓ Synced latest data to cloud.'
+            ? '✓ ส่งข้อมูลและรูปโปรไฟล์ล่าสุดขึ้นคลาวด์เรียบร้อยแล้วครับ'
+            : '✓ Synced latest data & profile photos to cloud.'
         );
       }
     } else {
@@ -432,7 +473,6 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {/* ปุ่ม Sync Now เชื่อมข้อมูลระหว่างอุปกรณ์ที่ใช้อีเมลเดียวกัน */}
             {isAuthenticated && (
               <button
                 type="button"
@@ -456,7 +496,6 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               </button>
             )}
 
-            {/* ปุ่ม Log in / Sign up -> เปลี่ยนเป็น Log out อัตโนมัติเมื่อล็อกอินแล้ว */}
             {(onOpenAuthModal || isAuthenticated) && (
               <button
                 type="button"
@@ -497,11 +536,10 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
         </SmoothReveal>
       )}
 
-      {/* ซ้าย (7 คอลัมน์): การ์ดข้อมูลโปรไฟล์ | ขวา (5 คอลัมน์): น้อง Big Floating Avatar (บนมือถือจะเรียงอยู่ด้านล่าง) */}
+      {/* ซ้าย (7 คอลัมน์): การ์ดข้อมูลโปรไฟล์ | ขวา (5 คอลัมน์): น้อง Big Floating Avatar */}
       <SmoothReveal delayMs={getStaggerDelay(2)}>
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
           <div className="lg:col-span-7 flex flex-col gap-5">
-            {/* All Profiles / Switch Profile */}
             <section className="rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-lg text-[#18181B]">
@@ -518,8 +556,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 {state.profiles.map((prof) => {
                   const isCurrent = prof.id === activeProfile.id;
-                  const pAvatar = avatars[prof.id];
-                  const pDesc = descriptions[prof.id] || prof.subtitle;
+                  const pAvatar = avatars[prof.id] || prof.avatarUrl || '';
+                  const pDesc = descriptions[prof.id] ?? prof.subtitle;
                   const pInitial = (prof.name || 'G')
                     .trim()
                     .charAt(0)
@@ -620,7 +658,6 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               </div>
             </section>
 
-            {/* Profile Details & Profiles */}
             <section className="rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 flex-1 flex flex-col justify-between space-y-5">
               <div className="flex items-start justify-between gap-3">
                 <div>

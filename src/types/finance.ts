@@ -39,6 +39,9 @@ export interface FinanceProfile {
   baseCurrency: string; // e.g. 'THB', 'USD', 'EUR', 'GBP'
   language: LanguageCode;
   carryOverEnabled: boolean;
+  avatarUrl?: string; // รูปโปรไฟล์วงกลม (ซิงก์ข้ามอุปกรณ์)
+  cutoutAvatarUrl?: string; // รูป Cutout PNG ข้างอีเมล (ซิงก์ข้ามอุปกรณ์)
+  bigFloatingAvatarUrl?: string; // รูป Big Floating Avatar ตัวใหญ่ (ซิงก์ข้ามอุปกรณ์)
 }
 
 export interface FinanceAccount {
@@ -57,12 +60,12 @@ export interface FinanceAccount {
   textColor?: string; // สีตัวหนังสือบนบัตร (ค่าว่าง = อัตโนมัติ)
   last4?: string; // เลขท้าย 4 ตัวของบัตร/บัญชี
   expiry?: string; // วันหมดอายุบัตร (MM/YY)
+  bankLogoUrl?: string; // โลโก้ธนาคาร/กระเป๋าเงิน (preset key เช่น 'bank:kbank' หรือ data URL / image URL)
   currency: string;
   balance: number; // ยอดคงเหลือปัจจุบัน (หรือยอดใช้ไปสำหรับ credit_card)
   creditLimit?: number;
   iconType: 'preset' | 'custom';
-  iconValue: string; // ลายบัตร (Card Artwork URL หรือ preset key)
-  bankLogoUrl?: string; // โลโก้ธนาคาร/กระเป๋าเงิน (ซ่อนบนหน้าบัตร แสดงเฉพาะหน้า Transfer)
+  iconValue: string; // preset key or data URL / image URL
   archived?: boolean;
 }
 
