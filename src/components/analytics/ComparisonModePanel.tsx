@@ -1,73 +1,48 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { FinanceTransaction, LanguageCode } from '../../types/finance';
 import {
-  FinanceCategory,
-  FinanceTransaction,
-  LanguageCode,
-} from '../../types/finance';
-import { shiftYearMonth } from '../../utils/analyticsCalc';
+  AnalyticsCategoryLike,
+  DateRangeWindow,
+  formatMonthYearLabel,
+  getCategoryDisplayName,
+  shiftYearMonth,
+} from '../../utils/analyticsCalc';
 import { formatMoney } from '../../utils/financeCalc';
-import { DropdownSelect } from '../DropdownSelect';
 import { ChartFullViewModal, ChartInspectItem } from '../charts/ChartFullViewModal';
+import { DropdownSelect } from '../DropdownSelect';
 
-export interface ComparisonModePanelProps {
+interface ComparisonModePanelProps {
   lang: LanguageCode;
   currency: string;
   selectedYearMonth: string;
-  windowInfo?: unknown;
+  windowInfo: DateRangeWindow;
   dimensionFilteredTx: FinanceTransaction[];
-  currentWindowTx?: FinanceTransaction[];
-  categories: FinanceCategory[];
+  currentWindowTx: FinanceTransaction[];
+  categories: AnalyticsCategoryLike[];
   onClose: () => void;
 }
 
-type RadarAxisDimension = 'categories' | 'months';
-type RadarFlowKind = 'expense' | 'income';
-
-interface RadarSeriesConfig {
-  id: string;
-  targetKey: string;
-  color: string;
-}
-
-const SERIES_DEFAULT_PALETTE = [
+const DEFAULT_SERIES_COLORS = [
   '#18181B',
-  '#F97316',
+  '#F27824',
   '#2563EB',
   '#16A34A',
   '#EC4899',
   '#8B5CF6',
 ];
 
-function getCategoryName(
-  cat: FinanceCategory | undefined,
-  fallbackId: string,
-  lang: LanguageCode
-): string {
-  if (!cat) return fallbackId;
-  if (lang === 'en' && cat.nameEn && cat.nameEn.trim()) {
-    return cat.nameEn.trim();
-  }
-  return cat.name || fallbackId;
-}
-
-function formatMonthShort(ym: string, lang: LanguageCode): string {
-  const [yStr, mStr] = ym.split('-');
-  const yr = Number(yStr);
-  const mo = Number(mStr);
-  if (!yr || !mo) return ym;
-  const d = new Date(yr, mo - 1, 1);
-  return d.toLocaleDateString(lang === 'th' ? 'th-TH' : 'en-US', {
-    month: 'short',
-    year: 'numeric',
-  });
-}
-
-function buildRecentMonthList(anchorYM: string, count: number): string[] {
-  const list: string[] = [];
-  for (let i = 0; i < count; i += 1) {
-    list.push(shiftYearMonth(anchorYM, -i));
-  }
-  return list;
+function polarPoint(
+  cx: number,
+  cy: number,
+  radius: number,
+  index: number,
+  total: number
+): { x: number; y: number } {
+  const angle = (Math.PI * 2 * index) / Math.max(1, total) - Math.PI / 2;
+  return {
+    x: cx + radius * Math.cos(angle),
+    y: cy + radius * Math.sin(angle),
+  };
 }
 
 export const ComparisonModePanel: React.FC<ComparisonModePanelProps> = ({
@@ -80,483 +55,411 @@ export const ComparisonModePanel: React.FC<ComparisonModePanelProps> = ({
 }) => {
   const locale = lang === 'th' ? 'th-TH' : 'en-US';
 
-  const [flowKind, setFlowKind] = useState<RadarFlowKind>('expense');
-  const [axisDimension, setAxisDimension] =
-    useState<RadarAxisDimension>('categories');
-  const [customizeOpen, setCustomizeOpen] = useState<boolean>(true);
-  const [colorsOpen, setColorsOpen] = useState<boolean>(false);
-  const [fullViewOpen, setFullViewOpen] = useState<boolean>(false);
-  const [selectedAxisIndex, setSelectedAxisIndex] = useState<number | null>(
-    null
+  const [focusType, setFocusType] = useState<'expense' | 'income'>('expense');
+  const [cornerMode, setCornerMode] = useState<'categories' | 'months'>(
+    'categories'
   );
+  const [showConfigPanel, setShowConfigPanel] = useState<boolean>(true);
+  const [showColorPanel, setShowColorPanel] = useState<boolean>(false);
+  const [fullViewOpen, setFullViewOpen] = useState<boolean>(false);
+  const [selectedCornerId, setSelectedCornerId] = useState<string | null>(null);
 
-  const availableMonths = useMemo(() => {
-    const set = new Set<string>(buildRecentMonthList(selectedYearMonth, 12));
-    for (const tx of dimensionFilteredTx) {
-      if (tx.date && tx.date.length >= 7) {
-        set.add(tx.date.slice(0, 7));
-      }
+  const monthChoices = useMemo(() => {
+    const list: Array<{ value: string; label: string }> = [];
+    for (let i = 0; i < 18; i += 1) {
+      const ym = shiftYearMonth(selectedYearMonth, -i);
+      list.push({
+        value: ym,
+        label: formatMonthYearLabel(ym, lang),
+      });
     }
-    return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [selectedYearMonth, dimensionFilteredTx]);
+    return list;
+  }, [selectedYearMonth, lang]);
 
   const eligibleCategories = useMemo(() => {
-    const filtered = categories
-      .filter(
-        (c) =>
-          c.inUse !== false &&
-          (!c.type || c.type === flowKind || c.type === 'both')
-      )
-      .sort((a, b) => (a.sortOrder ?? 9999) - (b.sortOrder ?? 9999));
+    const filtered = categories.filter(
+      (c) => !c.type || c.type === focusType || c.type === 'both'
+    );
     return filtered.length > 0 ? filtered : categories;
-  }, [categories, flowKind]);
+  }, [categories, focusType]);
 
-  const [selectedCategoryAxes, setSelectedCategoryAxes] = useState<string[]>(
-    []
-  );
-  const [selectedMonthAxes, setSelectedMonthAxes] = useState<string[]>(() =>
-    buildRecentMonthList(selectedYearMonth, 6).reverse()
+  // 1. Category Corners (default up to 8)
+  const [selectedCatCornerIds, setSelectedCatCornerIds] = useState<string[]>(
+    () => eligibleCategories.slice(0, 8).map((c) => c.id)
   );
 
-  const [seriesList, setSeriesList] = useState<RadarSeriesConfig[]>([]);
+  // Month Corners count (when cornerMode === 'months')
+  const [monthCornerCount, setMonthCornerCount] = useState<4 | 6 | 8 | 12>(6);
 
-  useEffect(() => {
-    const defaultCats = eligibleCategories.slice(0, 8).map((c) => c.id);
-    setSelectedCategoryAxes((prev) => {
+  // 2. Series to Compare (Months when cornerMode==='categories', Categories when cornerMode==='months')
+  const [monthSeries, setMonthSeries] = useState<
+    Array<{ id: string; ym: string; color: string }>
+  >(() => [
+    { id: 'ms-0', ym: selectedYearMonth, color: DEFAULT_SERIES_COLORS[0] },
+    {
+      id: 'ms-1',
+      ym: shiftYearMonth(selectedYearMonth, -1),
+      color: DEFAULT_SERIES_COLORS[1],
+    },
+    {
+      id: 'ms-2',
+      ym: shiftYearMonth(selectedYearMonth, -2),
+      color: DEFAULT_SERIES_COLORS[2],
+    },
+    {
+      id: 'ms-3',
+      ym: shiftYearMonth(selectedYearMonth, -3),
+      color: DEFAULT_SERIES_COLORS[3],
+    },
+  ]);
+
+  const [catSeries, setCatSeries] = useState<
+    Array<{ id: string; catId: string; color: string }>
+  >(() =>
+    eligibleCategories.slice(0, 3).map((c, idx) => ({
+      id: `cs-${idx}`,
+      catId: c.id,
+      color: DEFAULT_SERIES_COLORS[idx % DEFAULT_SERIES_COLORS.length],
+    }))
+  );
+
+  const effectiveCatCornerIds = useMemo(() => {
+    const valid = selectedCatCornerIds.filter((id) =>
+      eligibleCategories.some((c) => c.id === id)
+    );
+    if (valid.length >= 3) return valid.slice(0, 12);
+    return eligibleCategories.slice(0, Math.min(8, eligibleCategories.length)).map((c) => c.id);
+  }, [selectedCatCornerIds, eligibleCategories]);
+
+  const handleToggleCatCorner = (catId: string) => {
+    setSelectedCatCornerIds((prev) => {
       const validPrev = prev.filter((id) =>
         eligibleCategories.some((c) => c.id === id)
       );
-      return validPrev.length >= 3 ? validPrev : defaultCats;
-    });
-  }, [eligibleCategories]);
-
-  useEffect(() => {
-    if (axisDimension === 'categories') {
-      const initialMonths = buildRecentMonthList(selectedYearMonth, 4);
-      setSeriesList(
-        initialMonths.map((ym, idx) => ({
-          id: `ser-m-${ym}`,
-          targetKey: ym,
-          color: SERIES_DEFAULT_PALETTE[idx % SERIES_DEFAULT_PALETTE.length],
-        }))
-      );
-    } else {
-      const initialCats = eligibleCategories.slice(0, 3).map((c) => c.id);
-      setSeriesList(
-        initialCats.map((catId, idx) => ({
-          id: `ser-c-${catId}`,
-          targetKey: catId,
-          color: SERIES_DEFAULT_PALETTE[idx % SERIES_DEFAULT_PALETTE.length],
-        }))
-      );
-    }
-    setSelectedAxisIndex(null);
-  }, [axisDimension, selectedYearMonth, eligibleCategories]);
-
-  const radarData = useMemo(() => {
-    const txs = dimensionFilteredTx.filter((tx) => tx.type === flowKind);
-
-    const axes: Array<{ key: string; label: string }> =
-      axisDimension === 'categories'
-        ? selectedCategoryAxes
-            .map((catId) => {
-              const cat = eligibleCategories.find((c) => c.id === catId);
-              if (!cat) return null;
-              return {
-                key: cat.id,
-                label: getCategoryName(cat, cat.id, lang),
-              };
-            })
-            .filter((x): x is { key: string; label: string } => x !== null)
-        : selectedMonthAxes.map((ym) => ({
-            key: ym,
-            label: formatMonthShort(ym, lang),
-          }));
-
-    const resolvedSeries = seriesList.map((ser) => {
-      const label =
-        axisDimension === 'categories'
-          ? formatMonthShort(ser.targetKey, lang)
-          : getCategoryName(
-              eligibleCategories.find((c) => c.id === ser.targetKey),
-              ser.targetKey,
-              lang
-            );
-
-      const values = axes.map((ax) => {
-        if (axisDimension === 'categories') {
-          return txs
-            .filter(
-              (tx) =>
-                tx.date.startsWith(`${ser.targetKey}-`) &&
-                tx.categoryId === ax.key
-            )
-            .reduce((sum, t) => sum + t.baseAmount, 0);
-        }
-        return txs
-          .filter(
-            (tx) =>
-              tx.date.startsWith(`${ax.key}-`) &&
-              tx.categoryId === ser.targetKey
-          )
-          .reduce((sum, t) => sum + t.baseAmount, 0);
-      });
-
-      const total = values.reduce((s, v) => s + v, 0);
-      return {
-        ...ser,
-        label,
-        values,
-        total,
-      };
-    });
-
-    let maxVal = 0;
-    for (const s of resolvedSeries) {
-      for (const v of s.values) {
-        if (v > maxVal) maxVal = v;
+      if (validPrev.includes(catId)) {
+        if (validPrev.length <= 3) return validPrev;
+        return validPrev.filter((id) => id !== catId);
       }
-    }
-
-    return {
-      axes,
-      series: resolvedSeries,
-      maxVal: maxVal > 0 ? maxVal : 1,
-    };
-  }, [
-    dimensionFilteredTx,
-    flowKind,
-    axisDimension,
-    selectedCategoryAxes,
-    selectedMonthAxes,
-    eligibleCategories,
-    seriesList,
-    lang,
-  ]);
-
-  const radarGeometry = useMemo(() => {
-    const size = 340;
-    const cx = size / 2;
-    const cy = size / 2;
-    const maxRadius = 112;
-    const levels = [0.25, 0.5, 0.75, 1];
-    const axisCount = radarData.axes.length;
-
-    if (axisCount < 3) {
-      return {
-        size,
-        cx,
-        cy,
-        maxRadius,
-        levels,
-        axisPoints: [],
-        polygons: [],
-      };
-    }
-
-    const angleStep = (Math.PI * 2) / axisCount;
-
-    const axisPoints = radarData.axes.map((ax, idx) => {
-      const angle = -Math.PI / 2 + idx * angleStep;
-      const cos = Math.cos(angle);
-      const sin = Math.sin(angle);
-      return {
-        ...ax,
-        idx,
-        angle,
-        outerX: cx + cos * maxRadius,
-        outerY: cy + sin * maxRadius,
-        labelX: cx + cos * (maxRadius + 24),
-        labelY: cy + sin * (maxRadius + 24),
-        textAnchor:
-          Math.abs(cos) < 0.2
-            ? ('middle' as const)
-            : cos > 0
-              ? ('start' as const)
-              : ('end' as const),
-      };
+      if (validPrev.length >= 12) return validPrev;
+      return [...validPrev, catId];
     });
+  };
 
-    const polygons = radarData.series.map((ser) => {
-      const pts = ser.values.map((val, idx) => {
-        const angle = -Math.PI / 2 + idx * angleStep;
-        const ratio = Math.min(1, Math.max(0, val / radarData.maxVal));
-        const r = ratio * maxRadius;
+  const handleQuickAxisCount = (count: number) => {
+    setSelectedCatCornerIds(
+      eligibleCategories.slice(0, Math.min(count, 12)).map((c) => c.id)
+    );
+  };
+
+  const handleAddMonthSeries = () => {
+    if (monthSeries.length >= 6) return;
+    const usedYms = new Set(monthSeries.map((s) => s.ym));
+    const nextYm =
+      monthChoices.find((m) => !usedYms.has(m.value))?.value ||
+      shiftYearMonth(selectedYearMonth, -monthSeries.length);
+    setMonthSeries((prev) => [
+      ...prev,
+      {
+        id: `ms-${Date.now()}`,
+        ym: nextYm,
+        color: DEFAULT_SERIES_COLORS[prev.length % DEFAULT_SERIES_COLORS.length],
+      },
+    ]);
+  };
+
+  const handleAddCatSeries = () => {
+    if (catSeries.length >= 6 || eligibleCategories.length === 0) return;
+    const usedIds = new Set(catSeries.map((s) => s.catId));
+    const nextCat =
+      eligibleCategories.find((c) => !usedIds.has(c.id)) ||
+      eligibleCategories[0];
+    setCatSeries((prev) => [
+      ...prev,
+      {
+        id: `cs-${Date.now()}`,
+        catId: nextCat.id,
+        color: DEFAULT_SERIES_COLORS[prev.length % DEFAULT_SERIES_COLORS.length],
+      },
+    ]);
+  };
+
+  // คำนวณแกนมุมและชุดข้อมูลเรดาร์
+  const radarData = useMemo(() => {
+    const filteredByType = dimensionFilteredTx.filter(
+      (tx) => tx.type === focusType
+    );
+
+    if (cornerMode === 'categories') {
+      const axes = effectiveCatCornerIds.map((catId) => {
+        const catObj = eligibleCategories.find((c) => c.id === catId);
         return {
-          x: cx + Math.cos(angle) * r,
-          y: cy + Math.sin(angle) * r,
-          val,
+          id: catId,
+          label: getCategoryDisplayName(catObj, catId, lang),
         };
       });
 
-      const pointsAttr = pts
-        .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
-        .join(' ');
+      const series = monthSeries.map((ms) => {
+        const totalsByCat = new Map<string, number>();
+        let sumAll = 0;
+        for (const tx of filteredByType) {
+          if (!tx.date.startsWith(`${ms.ym}-`)) continue;
+          totalsByCat.set(
+            tx.categoryId,
+            (totalsByCat.get(tx.categoryId) || 0) + tx.baseAmount
+          );
+          sumAll += tx.baseAmount;
+        }
+        const values = axes.map((ax) => totalsByCat.get(ax.id) || 0);
+        return {
+          id: ms.id,
+          label: formatMonthYearLabel(ms.ym, lang),
+          color: ms.color,
+          total: sumAll,
+          values,
+        };
+      });
 
+      const maxVal = Math.max(
+        100,
+        ...series.flatMap((s) => s.values)
+      );
+
+      return { axes, series, maxVal };
+    }
+
+    // cornerMode === 'months'
+    const axes = Array.from({ length: monthCornerCount }, (_, idx) => {
+      const ym = shiftYearMonth(selectedYearMonth, -(monthCornerCount - 1 - idx));
       return {
-        ...ser,
-        pts,
-        pointsAttr,
+        id: ym,
+        label: formatMonthYearLabel(ym, lang),
       };
     });
 
-    return {
-      size,
-      cx,
-      cy,
-      maxRadius,
-      levels,
-      axisPoints,
-      polygons,
-    };
-  }, [radarData]);
+    const resolvedCatSeries =
+      catSeries.length > 0
+        ? catSeries
+        : eligibleCategories.slice(0, 2).map((c, idx) => ({
+            id: `cs-fallback-${idx}`,
+            catId: c.id,
+            color: DEFAULT_SERIES_COLORS[idx % DEFAULT_SERIES_COLORS.length],
+          }));
 
-  const toggleCategoryAxis = (catId: string) => {
-    setSelectedCategoryAxes((prev) => {
-      if (prev.includes(catId)) {
-        if (prev.length <= 3) return prev;
-        return prev.filter((id) => id !== catId);
+    const series = resolvedCatSeries.map((cs) => {
+      const catObj = eligibleCategories.find((c) => c.id === cs.catId);
+      const totalsByMonth = new Map<string, number>();
+      let sumAll = 0;
+      for (const tx of filteredByType) {
+        if (tx.categoryId !== cs.catId) continue;
+        const ym = tx.date.slice(0, 7);
+        totalsByMonth.set(ym, (totalsByMonth.get(ym) || 0) + tx.baseAmount);
+        sumAll += tx.baseAmount;
       }
-      if (prev.length >= 12) return prev;
-      return [...prev, catId];
+      const values = axes.map((ax) => totalsByMonth.get(ax.id) || 0);
+      return {
+        id: cs.id,
+        label: getCategoryDisplayName(catObj, cs.catId, lang),
+        color: cs.color,
+        total: sumAll,
+        values,
+      };
     });
-  };
 
-  const applyQuickCategoryCount = (count: number) => {
-    const picked = eligibleCategories.slice(0, count).map((c) => c.id);
-    if (picked.length >= 3) {
-      setSelectedCategoryAxes(picked);
-    }
-  };
+    const maxVal = Math.max(100, ...series.flatMap((s) => s.values));
 
-  const toggleMonthAxis = (ym: string) => {
-    setSelectedMonthAxes((prev) => {
-      if (prev.includes(ym)) {
-        if (prev.length <= 3) return prev;
-        return prev.filter((m) => m !== ym);
-      }
-      if (prev.length >= 12) return prev;
-      return [...prev, ym].sort((a, b) => a.localeCompare(b));
-    });
-  };
+    return { axes, series, maxVal };
+  }, [
+    dimensionFilteredTx,
+    focusType,
+    cornerMode,
+    effectiveCatCornerIds,
+    eligibleCategories,
+    monthSeries,
+    monthCornerCount,
+    selectedYearMonth,
+    catSeries,
+    lang,
+  ]);
 
-  const handleAddSeries = () => {
-    if (seriesList.length >= 6) return;
-    const usedKeys = new Set(seriesList.map((s) => s.targetKey));
-    const nextColor =
-      SERIES_DEFAULT_PALETTE[seriesList.length % SERIES_DEFAULT_PALETTE.length];
-
-    if (axisDimension === 'categories') {
-      const nextMonth =
-        availableMonths.find((m) => !usedKeys.has(m)) ||
-        shiftYearMonth(selectedYearMonth, -seriesList.length);
-      setSeriesList((prev) => [
-        ...prev,
-        {
-          id: `ser-m-${Date.now()}`,
-          targetKey: nextMonth,
-          color: nextColor,
-        },
-      ]);
-    } else {
-      const nextCat =
-        eligibleCategories.find((c) => !usedKeys.has(c.id))?.id ||
-        eligibleCategories[0]?.id;
-      if (!nextCat) return;
-      setSeriesList((prev) => [
-        ...prev,
-        {
-          id: `ser-c-${Date.now()}`,
-          targetKey: nextCat,
-          color: nextColor,
-        },
-      ]);
-    }
-  };
-
-  const handleRemoveSeries = (seriesId: string) => {
-    if (seriesList.length <= 1) return;
-    setSeriesList((prev) => prev.filter((s) => s.id !== seriesId));
-  };
-
-  const handleChangeSeriesTarget = (seriesId: string, nextKey: string) => {
-    setSeriesList((prev) =>
-      prev.map((s) => (s.id === seriesId ? { ...s, targetKey: nextKey } : s))
-    );
-  };
-
-  const handleChangeSeriesColor = (seriesId: string, nextHex: string) => {
-    setSeriesList((prev) =>
-      prev.map((s) => (s.id === seriesId ? { ...s, color: nextHex } : s))
-    );
-  };
-
-  const fullViewInspectItems = useMemo<ChartInspectItem[]>(() => {
+  const inspectItems = useMemo<ChartInspectItem[]>(() => {
     return radarData.axes.map((ax, idx) => {
-      const summaryParts = radarData.series.map(
+      const parts = radarData.series.map(
         (s) => `${s.label}: ${formatMoney(s.values[idx] || 0, currency, locale)}`
       );
-      const topVal = Math.max(
-        0,
-        ...radarData.series.map((s) => s.values[idx] || 0)
-      );
+      const topVal = Math.max(0, ...radarData.series.map((s) => s.values[idx] || 0));
       return {
-        id: String(idx),
+        id: ax.id,
         label: ax.label,
         valueText: formatMoney(topVal, currency, locale),
-        subText: summaryParts.join(' · '),
+        subText: parts.join(' · '),
         color: radarData.series[0]?.color || '#18181B',
       };
     });
   }, [radarData, currency, locale]);
 
-  const inspectedAxisDetail =
-    selectedAxisIndex !== null && radarData.axes[selectedAxisIndex]
-      ? {
-          axis: radarData.axes[selectedAxisIndex],
-          rows: radarData.series.map((s) => ({
-            id: s.id,
-            label: s.label,
-            color: s.color,
-            value: s.values[selectedAxisIndex] || 0,
-          })),
-        }
-      : null;
-
-  const renderRadarSvg = (maxHeightClass = 'max-h-[340px]') => {
-    if (radarGeometry.axisPoints.length < 3) {
-      return (
-        <div className="rounded-2xl bg-[#F7F7F6] py-12 px-4 text-center text-xs text-[#71717A]">
-          {lang === 'th'
-            ? 'กรุณาเลือกมุมอย่างน้อย 3 มุมเพื่อแสดงกราฟ Radar'
-            : 'Please select at least 3 axes to render the radar chart.'}
-        </div>
-      );
-    }
-
-    const { size, cx, cy, maxRadius, levels, axisPoints, polygons } =
-      radarGeometry;
-    const angleStep = (Math.PI * 2) / axisPoints.length;
+  const renderRadarSvg = (inFullView = false) => {
+    const size = 400;
+    const cx = size / 2;
+    const cy = size / 2;
+    const maxR = 134;
+    const axisCount = Math.max(3, radarData.axes.length);
+    const ringLevels = [0.25, 0.5, 0.75, 1];
 
     return (
       <div className="w-full flex flex-col items-center justify-center">
         <svg
-          viewBox={`-36 -16 ${size + 72} ${size + 32}`}
-          className={`w-full ${maxHeightClass} select-none overflow-visible tabular-nums`}
+          viewBox={`0 0 ${size} ${size}`}
+          className={`w-full overflow-visible ${
+            inFullView ? 'max-w-[460px] h-[380px] sm:h-[420px]' : 'max-w-[420px] h-[300px] sm:h-[340px]'
+          }`}
         >
-          {/* Concentric Web Polygons */}
-          {levels.map((lvl) => {
-            const pts = axisPoints
+          {/* Concentric Polygon Rings */}
+          {ringLevels.map((lv) => {
+            const pts = radarData.axes
               .map((_, i) => {
-                const a = -Math.PI / 2 + i * angleStep;
-                const r = maxRadius * lvl;
-                return `${(cx + Math.cos(a) * r).toFixed(1)},${(
-                  cy +
-                  Math.sin(a) * r
-                ).toFixed(1)}`;
+                const p = polarPoint(cx, cy, maxR * lv, i, axisCount);
+                return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
               })
               .join(' ');
             return (
               <polygon
-                key={lvl}
+                key={lv}
                 points={pts}
-                fill={lvl === 1 ? 'rgba(24,24,27,0.03)' : 'none'}
+                fill={lv === 1 ? '#FAFAFA' : 'none'}
                 stroke="#18181B"
-                strokeOpacity={lvl === 1 ? 0.16 : 0.08}
+                strokeOpacity="0.1"
                 strokeWidth="1"
               />
             );
           })}
 
-          {/* Axis Spokes & Tappable Labels */}
-          {axisPoints.map((ax) => {
-            const isSelected = selectedAxisIndex === ax.idx;
+          {/* Spokes & Labels */}
+          {radarData.axes.map((ax, i) => {
+            const edge = polarPoint(cx, cy, maxR, i, axisCount);
+            const lbl = polarPoint(cx, cy, maxR + 24, i, axisCount);
+            const isSel = selectedCornerId === ax.id;
+            const anchor =
+              lbl.x < cx - 12 ? 'end' : lbl.x > cx + 12 ? 'start' : 'middle';
+
             return (
               <g
-                key={ax.key}
+                key={ax.id}
                 onClick={() =>
-                  setSelectedAxisIndex((prev) =>
-                    prev === ax.idx ? null : ax.idx
-                  )
+                  setSelectedCornerId((prev) => (prev === ax.id ? null : ax.id))
                 }
                 className="cursor-pointer"
               >
                 <line
                   x1={cx}
                   y1={cy}
-                  x2={ax.outerX}
-                  y2={ax.outerY}
+                  x2={edge.x}
+                  y2={edge.y}
                   stroke="#18181B"
-                  strokeOpacity={isSelected ? 0.45 : 0.12}
-                  strokeWidth={isSelected ? '1.8' : '1'}
+                  strokeOpacity={isSel ? '0.45' : '0.1'}
+                  strokeWidth={isSel ? '1.5' : '1'}
                 />
                 <text
-                  x={ax.labelX}
-                  y={ax.labelY}
-                  textAnchor={ax.textAnchor}
+                  x={lbl.x}
+                  y={lbl.y}
+                  textAnchor={anchor}
                   dominantBaseline="central"
-                  className={`text-[11px] transition-colors ${
-                    isSelected ? 'fill-[#18181B] font-semibold' : 'fill-[#52525B]'
-                  }`}
+                  fill={isSel ? '#18181B' : '#52525B'}
+                  fontSize="11.5"
+                  fontWeight={isSel ? 600 : 400}
                 >
-                  {ax.label.length > 14
-                    ? `${ax.label.slice(0, 13)}…`
-                    : ax.label}
+                  {ax.label.length > 14 ? `${ax.label.slice(0, 13)}…` : ax.label}
                 </text>
               </g>
             );
           })}
 
-          {/* Series Polygons & Points */}
-          {polygons.map((poly) => (
-            <g key={poly.id}>
-              <polygon
-                points={poly.pointsAttr}
-                fill={poly.color}
-                fillOpacity="0.16"
-                stroke={poly.color}
-                strokeWidth="2.2"
-                strokeLinejoin="round"
-              />
-              {poly.pts.map((pt, pIdx) => {
-                const isAxisSel = selectedAxisIndex === pIdx;
-                return (
+          {/* Series Polygons */}
+          {radarData.series.map((ser) => {
+            const ptsArr = ser.values.map((val, i) => {
+              const r = (Math.max(0, val) / radarData.maxVal) * maxR;
+              return polarPoint(cx, cy, r, i, axisCount);
+            });
+            const pointsStr = ptsArr
+              .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+              .join(' ');
+
+            return (
+              <g key={ser.id}>
+                <polygon
+                  points={pointsStr}
+                  fill={ser.color}
+                  fillOpacity="0.12"
+                  stroke={ser.color}
+                  strokeWidth="2.2"
+                  strokeLinejoin="round"
+                />
+                {ptsArr.map((p, i) => (
                   <circle
-                    key={`${poly.id}-pt-${pIdx}`}
-                    cx={pt.x}
-                    cy={pt.y}
-                    r={isAxisSel ? 5.2 : 3.5}
-                    fill={isAxisSel ? poly.color : '#FFFFFF'}
-                    stroke={poly.color}
+                    key={i}
+                    cx={p.x}
+                    cy={p.y}
+                    r={selectedCornerId === radarData.axes[i]?.id ? 5 : 3.4}
+                    fill="#FFFFFF"
+                    stroke={ser.color}
                     strokeWidth="2"
                     onClick={() =>
-                      setSelectedAxisIndex((prev) =>
-                        prev === pIdx ? null : pIdx
+                      setSelectedCornerId((prev) =>
+                        prev === radarData.axes[i]?.id
+                          ? null
+                          : radarData.axes[i]?.id || null
                       )
                     }
-                    className="cursor-pointer transition-all"
+                    className="cursor-pointer"
                   />
-                );
-              })}
-            </g>
-          ))}
+                ))}
+              </g>
+            );
+          })}
         </svg>
+
+        {/* Corner Detail Pill when tapped */}
+        {selectedCornerId && (() => {
+          const axIdx = radarData.axes.findIndex((a) => a.id === selectedCornerId);
+          if (axIdx < 0) return null;
+          const ax = radarData.axes[axIdx];
+          return (
+            <div className="mt-2 w-full rounded-2xl bg-[#F7F7F6] px-4 py-2.5 ring-1 ring-[#18181B]/10 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
+              <span className="font-medium text-[#18181B]">{ax.label}</span>
+              <div className="flex flex-wrap items-center gap-3">
+                {radarData.series.map((s) => (
+                  <span key={s.id} className="inline-flex items-center gap-1.5">
+                    <span
+                      style={{ backgroundColor: s.color }}
+                      className="h-2 w-2 rounded-full"
+                    />
+                    <span className="text-[#52525B]">{s.label}:</span>
+                    <span className="text-[#18181B] font-medium">
+                      {formatMoney(s.values[axIdx] || 0, currency, locale)}
+                    </span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
       </div>
     );
   };
 
   return (
-    <section className="rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/10 space-y-5 overflow-hidden">
-      {/* Top Header + Horizontal Scrollable Actions */}
+    <section className="rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/10 space-y-4">
+      {/* Header + Toolbar (เพิ่ม py-1.5 px-1 เพื่อไม่ให้ขอบและเงาปุ่มโดนตัด) */}
       <div className="space-y-3">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h2 className="text-lg sm:text-xl text-[#18181B] tracking-tight leading-snug">
-              Multi-Axis Radar Comparison
-            </h2>
-            <p className="text-xs text-[#71717A] mt-0.5">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-lg sm:text-xl text-[#18181B]">
               {lang === 'th'
-                ? `แสดงสมดุล ${radarData.axes.length} มุม · เทียบ ${radarData.series.length} ชุดข้อมูลพร้อมกัน`
+                ? 'เปรียบเทียบเรดาร์หลายแกน (Multi-Axis Radar)'
+                : 'Multi-Axis Radar Comparison'}
+            </h2>
+            <p className="text-xs text-[#71717A] mt-0.5 tabular-nums">
+              {lang === 'th'
+                ? `สมดุล ${radarData.axes.length} แกน · ${radarData.series.length} ชุดข้อมูล`
                 : `Balance across ${radarData.axes.length} axes · ${radarData.series.length} series`}
             </p>
           </div>
@@ -564,56 +467,61 @@ export const ComparisonModePanel: React.FC<ComparisonModePanelProps> = ({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close comparison mode"
-            className="h-8 w-8 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-xs text-[#18181B] flex items-center justify-center cursor-pointer shrink-0"
+            aria-label="Close comparison"
+            className="h-8 w-8 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-xs text-[#18181B] ring-1 ring-[#18181B]/10 flex items-center justify-center cursor-pointer shrink-0 transition"
           >
             ✕
           </button>
         </div>
 
-        <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 overflow-x-auto pb-1 sm:pb-0 -mx-1 px-1 no-scrollbar">
+        {/* Action Buttons Bar: มีระยะขอบบน-ล่างครบไม่ตัดขอบปุ่ม */}
+        <div className="flex flex-wrap items-center gap-2.5 py-1.5 px-1 overflow-visible">
           <button
             type="button"
             onClick={() => setFullViewOpen(true)}
-            className="rounded-full gf-tactile-light px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap shrink-0"
+            className="rounded-full bg-white hover:bg-[#F7F7F6] text-[#18181B] ring-1 ring-[#18181B]/15 shadow-xs px-3.5 py-1.5 text-xs transition cursor-pointer whitespace-nowrap"
           >
-            ⛶ Full View
+            ⛶ {lang === 'th' ? 'เต็มจอ' : 'Full View'}
           </button>
 
           <button
             type="button"
-            onClick={() => setCustomizeOpen((prev) => !prev)}
-            className={`rounded-full px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap shrink-0 ${
-              customizeOpen ? 'gf-tactile-dark' : 'gf-tactile-light'
+            onClick={() => setShowConfigPanel((prev) => !prev)}
+            className={`rounded-full px-3.5 py-1.5 text-xs transition cursor-pointer whitespace-nowrap ${
+              showConfigPanel
+                ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium shadow-xs'
+                : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#52525B] ring-1 ring-[#18181B]/12'
             }`}
           >
-            ⚙ {lang === 'th' ? 'ตั้งค่ามุม & เดือน' : 'Axes & Series'}
+            ⚙ {lang === 'th' ? 'แกน & ชุดข้อมูล' : 'Axes & Series'}
           </button>
 
           <button
             type="button"
-            onClick={() => setColorsOpen((prev) => !prev)}
-            className={`rounded-full px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap shrink-0 ${
-              colorsOpen ? 'gf-tactile-dark' : 'gf-tactile-light'
+            onClick={() => setShowColorPanel((prev) => !prev)}
+            className={`rounded-full px-3.5 py-1.5 text-xs transition cursor-pointer whitespace-nowrap ${
+              showColorPanel
+                ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium shadow-xs'
+                : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#52525B] ring-1 ring-[#18181B]/12'
             }`}
           >
-            🎨 Colors
+            🎨 {lang === 'th' ? 'สีเส้นกราฟ' : 'Colors'}
           </button>
         </div>
       </div>
 
-      {/* Control Deck: จัดพอดีกรอบ 100% ไม่เลยขอบมือถือ + แถวเลือกมุม Slide แนวนอน */}
-      {customizeOpen && (
-        <div className="rounded-2xl bg-[#F7F7F6] p-3.5 sm:p-4 ring-1 ring-[#18181B]/8 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-            {/* Flow Type */}
-            <div className="grid grid-cols-2 sm:inline-flex rounded-xl bg-white p-1 ring-1 ring-[#18181B]/8 text-xs w-full sm:w-auto">
+      {/* Config Panel: Axes & Series */}
+      {showConfigPanel && (
+        <div className="rounded-2xl bg-[#F7F7F6] p-4 ring-1 ring-[#18181B]/8 space-y-4">
+          {/* Top Switchers: Expense/Income + Corner Mode */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="inline-flex rounded-full bg-white p-1 ring-1 ring-[#18181B]/10 text-xs">
               <button
                 type="button"
-                onClick={() => setFlowKind('expense')}
-                className={`rounded-lg px-3 py-1.5 transition cursor-pointer text-center whitespace-nowrap ${
-                  flowKind === 'expense'
-                    ? 'bg-[#18181B] text-white'
+                onClick={() => setFocusType('expense')}
+                className={`rounded-full px-3.5 py-1 transition cursor-pointer ${
+                  focusType === 'expense'
+                    ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium'
                     : 'text-[#71717A] hover:text-[#18181B]'
                 }`}
               >
@@ -621,10 +529,10 @@ export const ComparisonModePanel: React.FC<ComparisonModePanelProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setFlowKind('income')}
-                className={`rounded-lg px-3 py-1.5 transition cursor-pointer text-center whitespace-nowrap ${
-                  flowKind === 'income'
-                    ? 'bg-[#18181B] text-white'
+                onClick={() => setFocusType('income')}
+                className={`rounded-full px-3.5 py-1 transition cursor-pointer ${
+                  focusType === 'income'
+                    ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium'
                     : 'text-[#71717A] hover:text-[#18181B]'
                 }`}
               >
@@ -632,356 +540,334 @@ export const ComparisonModePanel: React.FC<ComparisonModePanelProps> = ({
               </button>
             </div>
 
-            {/* Axis Mode Switcher: พอดีกรอบ 2 ช่องบนมือถือไม่เลยขอบ */}
-            <div className="grid grid-cols-2 sm:inline-flex rounded-xl bg-white p-1 ring-1 ring-[#18181B]/8 text-[11px] sm:text-xs w-full sm:w-auto">
+            <div className="inline-flex rounded-full bg-white p-1 ring-1 ring-[#18181B]/10 text-xs">
               <button
                 type="button"
-                onClick={() => setAxisDimension('categories')}
-                className={`rounded-lg px-2 sm:px-3 py-1.5 transition cursor-pointer text-center truncate ${
-                  axisDimension === 'categories'
-                    ? 'bg-[#18181B] text-white'
+                onClick={() => setCornerMode('categories')}
+                className={`rounded-full px-3.5 py-1 transition cursor-pointer ${
+                  cornerMode === 'categories'
+                    ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium'
                     : 'text-[#71717A] hover:text-[#18181B]'
                 }`}
               >
-                {lang === 'th' ? 'มุม = หมวดหมู่' : 'Corners: Categories'}
+                {lang === 'th' ? 'มุม: หมวดหมู่' : 'Corners: Categories'}
               </button>
               <button
                 type="button"
-                onClick={() => setAxisDimension('months')}
-                className={`rounded-lg px-2 sm:px-3 py-1.5 transition cursor-pointer text-center truncate ${
-                  axisDimension === 'months'
-                    ? 'bg-[#18181B] text-white'
+                onClick={() => setCornerMode('months')}
+                className={`rounded-full px-3.5 py-1 transition cursor-pointer ${
+                  cornerMode === 'months'
+                    ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium'
                     : 'text-[#71717A] hover:text-[#18181B]'
                 }`}
               >
-                {lang === 'th' ? 'มุม = เดือนต่างๆ' : 'Corners: Months'}
+                {lang === 'th' ? 'มุม: รายเดือน' : 'Corners: Months'}
               </button>
             </div>
           </div>
 
-          {/* Step 1: Select Corners (Horizontal Scroll Strip) */}
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs text-[#18181B]">
-                {axisDimension === 'categories'
-                  ? lang === 'th'
-                    ? `1. เลือกหมวดหมู่เป็นมุม (${selectedCategoryAxes.length} มุม · 3–12)`
-                    : `1. Category Corners (${selectedCategoryAxes.length} · 3–12)`
-                  : lang === 'th'
-                    ? `1. เลือกเดือนเป็นมุม (${selectedMonthAxes.length} มุม · 3–12)`
-                    : `1. Month Corners (${selectedMonthAxes.length} · 3–12)`}
-              </span>
+          {/* 1. Corners Selection (Capsule Selected = White bg + Black outline ไม่ใช่พื้นดำ) */}
+          {cornerMode === 'categories' ? (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-[#52525B] font-medium tabular-nums">
+                  {lang === 'th'
+                    ? `1. เลือกหมวดหมู่เป็นมุม (${effectiveCatCornerIds.length} · 3–12)`
+                    : `1. Category Corners (${effectiveCatCornerIds.length} · 3–12)`}
+                </span>
 
-              {axisDimension === 'categories' && (
-                <div className="inline-flex items-center gap-1 text-[11px] shrink-0">
-                  {[5, 6, 8].map((cnt) => (
+                <div className="inline-flex items-center gap-1.5">
+                  {([5, 6, 8] as const).map((cnt) => (
                     <button
                       key={cnt}
                       type="button"
-                      onClick={() => applyQuickCategoryCount(cnt)}
-                      className="rounded-lg bg-white hover:bg-[#EFEFEE] px-2 py-0.5 text-[#18181B] ring-1 ring-[#18181B]/10 cursor-pointer tabular-nums whitespace-nowrap"
+                      onClick={() => handleQuickAxisCount(cnt)}
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] transition cursor-pointer ${
+                        effectiveCatCornerIds.length === cnt
+                          ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium'
+                          : 'bg-white/70 text-[#71717A] ring-1 ring-[#18181B]/10 hover:text-[#18181B]'
+                      }`}
                     >
-                      {cnt} {lang === 'th' ? 'มุม' : 'axes'}
+                      {cnt} {lang === 'th' ? 'แกน' : 'axes'}
                     </button>
                   ))}
                 </div>
-              )}
-            </div>
+              </div>
 
-            {axisDimension === 'categories' ? (
-              <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-1.5 -mx-0.5 px-0.5 no-scrollbar">
+              <div className="flex items-center gap-2 overflow-x-auto py-1.5 px-0.5">
                 {eligibleCategories.map((cat) => {
-                  const isChecked = selectedCategoryAxes.includes(cat.id);
-                  const label = getCategoryName(cat, cat.id, lang);
+                  const isSelected = effectiveCatCornerIds.includes(cat.id);
+                  const label = getCategoryDisplayName(cat, cat.id, lang);
                   return (
                     <button
                       key={cat.id}
                       type="button"
-                      onClick={() => toggleCategoryAxis(cat.id)}
-                      className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs transition cursor-pointer whitespace-nowrap shrink-0 ${
-                        isChecked
-                          ? 'bg-[#18181B] text-white'
-                          : 'bg-white text-[#52525B] ring-1 ring-[#18181B]/10 hover:text-[#18181B]'
+                      onClick={() => handleToggleCatCorner(cat.id)}
+                      className={`rounded-full px-3.5 py-1.5 text-xs transition cursor-pointer shrink-0 whitespace-nowrap ${
+                        isSelected
+                          ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium shadow-2xs'
+                          : 'bg-white/70 text-[#71717A] ring-1 ring-[#18181B]/10 hover:text-[#18181B]'
                       }`}
                     >
-                      <span>{label}</span>
-                      {isChecked && <span className="text-[10px]">✓</span>}
+                      {label}
+                      {isSelected ? ' ✓' : ''}
                     </button>
                   );
                 })}
               </div>
-            ) : (
-              <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-1.5 -mx-0.5 px-0.5 no-scrollbar">
-                {availableMonths.slice(0, 12).map((ym) => {
-                  const isChecked = selectedMonthAxes.includes(ym);
-                  return (
-                    <button
-                      key={ym}
-                      type="button"
-                      onClick={() => toggleMonthAxis(ym)}
-                      className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs transition cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
-                        isChecked
-                          ? 'bg-[#18181B] text-white'
-                          : 'bg-white text-[#52525B] ring-1 ring-[#18181B]/10 hover:text-[#18181B]'
-                      }`}
-                    >
-                      <span>{formatMonthShort(ym, lang)}</span>
-                      {isChecked && <span className="text-[10px]">✓</span>}
-                    </button>
-                  );
-                })}
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-[#52525B] font-medium">
+                {lang === 'th' ? '1. จำนวนเดือนรอบแกน' : '1. Month Corners'}
+              </span>
+              <div className="flex items-center gap-1.5">
+                {([4, 6, 8, 12] as const).map((cnt) => (
+                  <button
+                    key={cnt}
+                    type="button"
+                    onClick={() => setMonthCornerCount(cnt)}
+                    className={`rounded-full px-3 py-1 transition cursor-pointer ${
+                      monthCornerCount === cnt
+                        ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium'
+                        : 'bg-white/70 text-[#71717A] ring-1 ring-[#18181B]/10 hover:text-[#18181B]'
+                    }`}
+                  >
+                    {cnt}M
+                  </button>
+                ))}
               </div>
-            )}
-          </div>
+            </div>
+          )}
 
-          {/* Step 2: Select Overlay Series + Circular Color Picker */}
-          <div className="space-y-2 pt-2 border-t border-[#18181B]/8">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs text-[#18181B] min-w-0 truncate">
-                {axisDimension === 'categories'
+          {/* 2. Series Selection */}
+          <div className="space-y-2.5 pt-2 border-t border-[#18181B]/8">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="text-[#52525B] font-medium tabular-nums">
+                {cornerMode === 'categories'
                   ? lang === 'th'
-                    ? `2. เลือกเดือนเทียบ (${seriesList.length}/6)`
-                    : `2. Months to Compare (${seriesList.length}/6)`
+                    ? `2. เดือนที่นำมาเปรียบเทียบ (${monthSeries.length}/6)`
+                    : `2. Months to Compare (${monthSeries.length}/6)`
                   : lang === 'th'
-                    ? `2. เลือกหมวดเทียบ (${seriesList.length}/6)`
-                    : `2. Categories to Compare (${seriesList.length}/6)`}
+                    ? `2. หมวดหมู่ที่นำมาเปรียบเทียบ (${catSeries.length}/6)`
+                    : `2. Categories to Compare (${catSeries.length}/6)`}
               </span>
 
-              {seriesList.length < 6 && (
-                <button
-                  type="button"
-                  onClick={handleAddSeries}
-                  className="rounded-xl gf-tactile-dark px-3 py-1 text-[11px] text-white cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  +{' '}
-                  {axisDimension === 'categories'
-                    ? lang === 'th'
-                      ? 'เพิ่มเดือนเทียบ'
-                      : 'Add Month'
-                    : lang === 'th'
-                      ? 'เพิ่มหมวดเทียบ'
-                      : 'Add Category'}
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={
+                  cornerMode === 'categories'
+                    ? handleAddMonthSeries
+                    : handleAddCatSeries
+                }
+                disabled={
+                  (cornerMode === 'categories'
+                    ? monthSeries.length
+                    : catSeries.length) >= 6
+                }
+                className="rounded-full bg-white hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/20 px-3 py-1 text-xs font-medium cursor-pointer disabled:opacity-40"
+              >
+                +{' '}
+                {cornerMode === 'categories'
+                  ? lang === 'th'
+                    ? 'เพิ่มเดือน'
+                    : 'Add Month'
+                  : lang === 'th'
+                    ? 'เพิ่มหมวด'
+                    : 'Add Category'}
+              </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-              {seriesList.map((ser) => (
-                <div
-                  key={ser.id}
-                  className="rounded-2xl bg-white p-2 ring-1 ring-[#18181B]/10 flex items-center gap-2"
-                >
-                  <label className="relative h-7 w-7 rounded-full overflow-hidden ring-1 ring-[#18181B]/20 cursor-pointer shrink-0 shadow-2xs">
-                    <input
-                      type="color"
-                      value={ser.color}
-                      onChange={(e) =>
-                        handleChangeSeriesColor(ser.id, e.target.value)
-                      }
-                      aria-label="Pick series color"
-                      className="absolute inset-0 opacity-0 cursor-pointer"
-                    />
-                    <span
-                      style={{ backgroundColor: ser.color }}
-                      className="block h-full w-full rounded-full"
-                    />
-                  </label>
-
-                  <div className="flex-1 min-w-0">
-                    <DropdownSelect
-                      value={ser.targetKey}
-                      onChange={(val) =>
-                        handleChangeSeriesTarget(ser.id, val)
-                      }
-                      ariaLabel="Series target"
-                      options={
-                        axisDimension === 'categories'
-                          ? availableMonths.map((ym) => ({
-                              value: ym,
-                              label: formatMonthShort(ym, lang),
-                            }))
-                          : eligibleCategories.map((cat) => ({
-                              value: cat.id,
-                              label: getCategoryName(cat, cat.id, lang),
-                            }))
-                      }
-                    />
-                  </div>
-
-                  {seriesList.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveSeries(ser.id)}
-                      aria-label="Remove series"
-                      className="h-7 w-7 rounded-lg hover:bg-rose-50 text-xs text-[#71717A] hover:text-[#E11D48] flex items-center justify-center cursor-pointer shrink-0"
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {cornerMode === 'categories'
+                ? monthSeries.map((ms) => (
+                    <div
+                      key={ms.id}
+                      className="rounded-2xl bg-white p-2 ring-1 ring-[#18181B]/8 flex items-center gap-2"
                     >
-                      ✕
-                    </button>
-                  )}
-                </div>
-              ))}
+                      <input
+                        type="color"
+                        value={ms.color}
+                        onChange={(e) =>
+                          setMonthSeries((prev) =>
+                            prev.map((item) =>
+                              item.id === ms.id
+                                ? { ...item, color: e.target.value }
+                                : item
+                            )
+                          )
+                        }
+                        aria-label="Series color"
+                        className="h-6 w-6 rounded-full border-0 bg-transparent cursor-pointer shrink-0 p-0"
+                      />
+
+                      <div className="flex-1 min-w-0">
+                        <DropdownSelect
+                          value={ms.ym}
+                          onChange={(val) =>
+                            setMonthSeries((prev) =>
+                              prev.map((item) =>
+                                item.id === ms.id ? { ...item, ym: val } : item
+                              )
+                            )
+                          }
+                          ariaLabel="Select month"
+                          options={monthChoices}
+                        />
+                      </div>
+
+                      {monthSeries.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMonthSeries((prev) =>
+                              prev.filter((item) => item.id !== ms.id)
+                            )
+                          }
+                          aria-label="Remove month"
+                          className="h-6 w-6 rounded-full hover:bg-[#F7F7F6] text-[11px] text-[#71717A] hover:text-[#E11D48] flex items-center justify-center cursor-pointer shrink-0"
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </div>
+                  ))
+                : catSeries.map((cs) => (
+                    <div
+                      key={cs.id}
+                      className="rounded-2xl bg-white p-2 ring-1 ring-[#18181B]/8 flex items-center gap-2"
+                    >
+                      <input
+                        type="color"
+                        value={cs.color}
+                        onChange={(e) =>
+                          setCatSeries((prev) =>
+                            prev.map((item) =>
+                              item.id === cs.id
+                                ? { ...item, color: e.target.value }
+                                : item
+                            )
+                          )
+                        }
+                        aria-label="Series color"
+                        className="h-6 w-6 rounded-full border-0 bg-transparent cursor-pointer shrink-0 p-0"
+                      />
+
+                      <div className="flex-1 min-w-0">
+                        <DropdownSelect
+                          value={cs.catId}
+                          onChange={(val) =>
+                            setCatSeries((prev) =>
+                              prev.map((item) =>
+                                item.id === cs.id
+                                  ? { ...item, catId: val }
+                                  : item
+                              )
+                            )
+                          }
+                          ariaLabel="Select category"
+                          options={eligibleCategories.map((c) => ({
+                            value: c.id,
+                            label: getCategoryDisplayName(c, c.id, lang),
+                          }))}
+                        />
+                      </div>
+
+                      {catSeries.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCatSeries((prev) =>
+                              prev.filter((item) => item.id !== cs.id)
+                            )
+                          }
+                          aria-label="Remove category"
+                          className="h-6 w-6 rounded-full hover:bg-[#F7F7F6] text-[11px] text-[#71717A] hover:text-[#E11D48] flex items-center justify-center cursor-pointer shrink-0"
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </div>
+                  ))}
             </div>
           </div>
         </div>
       )}
 
-      {/* Quick Color Bar (Circular Preview) */}
-      {colorsOpen && !customizeOpen && (
-        <div className="rounded-2xl bg-[#F7F7F6] p-3 ring-1 ring-[#18181B]/8 flex flex-wrap items-center gap-2.5 text-xs">
-          {radarData.series.map((ser) => (
+      {/* Quick Color Panel */}
+      {showColorPanel && (
+        <div className="rounded-2xl bg-[#F7F7F6] p-3.5 ring-1 ring-[#18181B]/8 flex flex-wrap items-center gap-2.5 text-xs">
+          {radarData.series.map((s) => (
             <label
-              key={ser.id}
-              className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1.5 ring-1 ring-[#18181B]/10 cursor-pointer"
+              key={s.id}
+              className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1 ring-1 ring-[#18181B]/10 cursor-pointer"
             >
-              <span className="relative h-4 w-4 rounded-full overflow-hidden ring-1 ring-[#18181B]/20 shrink-0 shadow-2xs">
-                <input
-                  type="color"
-                  value={ser.color}
-                  onChange={(e) =>
-                    handleChangeSeriesColor(ser.id, e.target.value)
+              <input
+                type="color"
+                value={s.color}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (cornerMode === 'categories') {
+                    setMonthSeries((prev) =>
+                      prev.map((item) =>
+                        item.id === s.id ? { ...item, color: val } : item
+                      )
+                    );
+                  } else {
+                    setCatSeries((prev) =>
+                      prev.map((item) =>
+                        item.id === s.id ? { ...item, color: val } : item
+                      )
+                    );
                   }
-                  className="absolute inset-0 opacity-0 cursor-pointer"
-                />
-                <span
-                  style={{ backgroundColor: ser.color }}
-                  className="block h-full w-full rounded-full"
-                />
-              </span>
-              <span className="text-[#18181B]">{ser.label}</span>
+                }}
+                className="h-4 w-4 border-0 bg-transparent cursor-pointer p-0"
+              />
+              <span className="text-[#18181B]">{s.label}</span>
             </label>
           ))}
         </div>
       )}
 
-      {/* Active Legend Pills (Horizontal Scroll on Mobile) */}
-      <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 overflow-x-auto pb-1 sm:pb-0 no-scrollbar text-xs tabular-nums">
-        {radarData.series.map((ser) => (
-          <div
-            key={ser.id}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#F7F7F6] px-3 py-1 ring-1 ring-[#18181B]/8 shrink-0 whitespace-nowrap"
+      {/* Series Totals Legend */}
+      <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
+        {radarData.series.map((s) => (
+          <span
+            key={s.id}
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#F7F7F6] px-3 py-1 ring-1 ring-[#18181B]/8 text-[#18181B]"
           >
             <span
-              style={{ backgroundColor: ser.color }}
+              style={{ backgroundColor: s.color }}
               className="h-2.5 w-2.5 rounded-full shrink-0"
             />
-            <span className="text-[#18181B]">{ser.label}</span>
+            <span>{s.label}</span>
             <span className="text-[#71717A]">
-              ({formatMoney(ser.total, currency, locale)})
+              ({formatMoney(s.total, currency, locale)})
             </span>
-          </div>
+          </span>
         ))}
       </div>
 
-      {/* Main Radar SVG Stage */}
-      {renderRadarSvg('max-h-[340px]')}
+      {/* Main Radar Chart */}
+      {renderRadarSvg(false)}
 
-      {/* Selected Corner Detail Banner */}
-      {inspectedAxisDetail && (
-        <div className="rounded-2xl bg-[#F7F7F6] p-3.5 ring-1 ring-[#18181B]/10 space-y-2 tabular-nums">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-[#18181B]">
-              {lang === 'th' ? 'รายละเอียดมุม:' : 'Corner Detail:'}{' '}
-              <strong>{inspectedAxisDetail.axis.label}</strong>
-            </span>
-            <button
-              type="button"
-              onClick={() => setSelectedAxisIndex(null)}
-              className="text-xs text-[#71717A] hover:text-[#18181B] cursor-pointer"
-            >
-              ✕
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-            {inspectedAxisDetail.rows.map((r) => (
-              <div
-                key={r.id}
-                className="rounded-xl bg-white px-3 py-2 ring-1 ring-[#18181B]/6 flex items-center justify-between gap-2 text-xs"
-              >
-                <span className="inline-flex items-center gap-2 min-w-0">
-                  <span
-                    style={{ backgroundColor: r.color }}
-                    className="h-2.5 w-2.5 rounded-full shrink-0"
-                  />
-                  <span className="truncate text-[#18181B]">{r.label}</span>
-                </span>
-                <span className="text-[#18181B] shrink-0">
-                  {formatMoney(r.value, currency, locale)}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Breakdown Comparison Rows */}
-      <div className="space-y-2 pt-1">
-        {radarData.axes.map((ax, idx) => {
-          const isSelected = selectedAxisIndex === idx;
-          return (
-            <button
-              key={ax.key}
-              type="button"
-              onClick={() =>
-                setSelectedAxisIndex((prev) => (prev === idx ? null : idx))
-              }
-              className={`w-full rounded-2xl px-4 py-3 text-left transition cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-2 tabular-nums ${
-                isSelected
-                  ? 'bg-[#18181B] text-white'
-                  : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B]'
-              }`}
-            >
-              <span className="text-xs sm:text-sm truncate">{ax.label}</span>
-
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-                {radarData.series.map((ser, sIdx) => (
-                  <React.Fragment key={ser.id}>
-                    {sIdx > 0 && (
-                      <span
-                        className={
-                          isSelected ? 'text-white/50' : 'text-[#A1A1AA]'
-                        }
-                      >
-                        vs
-                      </span>
-                    )}
-                    <span
-                      style={{
-                        color: isSelected ? '#FFFFFF' : ser.color,
-                      }}
-                      className="whitespace-nowrap"
-                    >
-                      {formatMoney(ser.values[idx] || 0, currency, locale)}
-                    </span>
-                  </React.Fragment>
-                ))}
-              </div>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Full View Modal (ไร้กรอบ Card ซ้อนบนมือถือ + ซูม 2 นิ้ว + ลากเลื่อน) */}
+      {/* Full View Modal */}
       <ChartFullViewModal
         open={fullViewOpen}
-        title="Multi-Axis Radar Comparison (Full View)"
-        subtitle={
+        title={
           lang === 'th'
-            ? `${radarData.axes.length} มุม · เทียบ ${radarData.series.length} ชุดข้อมูล`
-            : `${radarData.axes.length} corners · ${radarData.series.length} series`
+            ? 'เปรียบเทียบเรดาร์หลายแกน'
+            : 'Multi-Axis Radar Comparison'
         }
+        subtitle={`${radarData.axes.length} axes · ${radarData.series.length} series`}
         lang={lang}
-        inspectItems={fullViewInspectItems}
-        selectedInspectId={
-          selectedAxisIndex !== null ? String(selectedAxisIndex) : null
-        }
-        onSelectInspectId={(id) =>
-          setSelectedAxisIndex(id !== null ? Number(id) : null)
-        }
+        inspectItems={inspectItems}
+        selectedInspectId={selectedCornerId}
+        onSelectInspectId={setSelectedCornerId}
         onClose={() => setFullViewOpen(false)}
       >
-        <div className="p-0 sm:rounded-3xl sm:bg-white sm:p-6 sm:ring-1 sm:ring-[#18181B]/8">
-          {renderRadarSvg('h-[56dvh] sm:h-[52dvh]')}
+        <div className="rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8">
+          {renderRadarSvg(true)}
         </div>
       </ChartFullViewModal>
     </section>

@@ -229,7 +229,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
     tagMap,
   ]);
 
-  // จัดกลุ่มรายการตามวันที่เพื่อความสะอาดตาเหมือนหน้า Calendar & Overview
+  // จัดกลุ่มรายการตามวันที่
   const groupedByDate = useMemo(() => {
     const groups: Array<{
       date: string;
@@ -448,7 +448,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
         </div>
       </SmoothReveal>
 
-      {/* Clean Unified Transactions List (จัดกลุ่มตามวันที่ ไม่ซ้อนการ์ดรก) */}
+      {/* Clean Unified Transactions List */}
       <SmoothReveal delayMs={getStaggerDelay(2)}>
         <div className="rounded-3xl bg-white p-4 sm:p-6 ring-1 ring-[#18181B]/8">
           {groupedByDate.length === 0 ? (
@@ -459,7 +459,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
             <div className="space-y-5">
               {groupedByDate.map((group) => (
                 <div key={group.date} className="space-y-1">
-                  {/* Date Group Header */}
+                  {/* Date Group Header: ตัวเลขสรุปสีดำ + เครื่องหมาย +/- สีเขียว/แดง */}
                   <div className="flex items-center justify-between gap-2 px-2 pb-1.5 border-b border-[#18181B]/8 text-[11px] text-[#71717A] tabular-nums">
                     <span className="font-medium text-[#52525B]">
                       {formatGroupDateHeading(group.date, lang)}
@@ -467,19 +467,21 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
 
                     <div className="flex items-center gap-2.5 shrink-0">
                       {group.income > 0 && (
-                        <span className="text-[#16A34A]">
-                          +{formatMoney(group.income, currency, locale)}
+                        <span className="text-[#18181B]">
+                          <span className="text-[#16A34A] font-medium">+</span>
+                          {formatMoney(group.income, currency, locale)}
                         </span>
                       )}
                       {group.expense > 0 && (
-                        <span className="text-[#E11D48]">
-                          -{formatMoney(group.expense, currency, locale)}
+                        <span className="text-[#18181B]">
+                          <span className="text-[#E11D48] font-medium">-</span>
+                          {formatMoney(group.expense, currency, locale)}
                         </span>
                       )}
                     </div>
                   </div>
 
-                  {/* Clean Divided Rows (แตะแถวเพื่อเปิดหน้า Bill Details สำหรับดูข้อมูล/แก้ไข/ลบ) */}
+                  {/* Clean Divided Rows */}
                   <div className="divide-y divide-[#18181B]/6 tabular-nums">
                     {group.items.map((tx) => {
                       const catInfo = categoryMap.get(tx.categoryId);
@@ -536,7 +538,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                               }
                               color={
                                 tx.type === 'transfer'
-                                  ? '#18181B'
+                                  ? '#1D4ED8'
                                   : catInfo?.color
                               }
                               label={catName}
@@ -560,7 +562,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                                   ? 'text-[#16A34A]'
                                   : tx.type === 'expense'
                                     ? 'text-[#E11D48]'
-                                    : 'text-[#18181B]'
+                                    : 'text-[#1D4ED8]'
                               }`}
                             >
                               {tx.type === 'income'
@@ -592,7 +594,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
         </div>
       </SmoothReveal>
 
-      {/* Bill Details Screen (เปิดเมื่อแตะที่แถวรายการ) */}
+      {/* Bill Details Screen */}
       <TransactionRowActionModal
         tx={selectedDetailTx}
         lang={lang}

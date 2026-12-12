@@ -123,7 +123,7 @@ export const SettingsPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 pb-28 lg:pb-8">
+    <div className="space-y-6 pb-24 lg:pb-8">
       {/* Header */}
       <SmoothReveal delayMs={getStaggerDelay(0)} immediate>
         <div className="rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8">
@@ -133,10 +133,10 @@ export const SettingsPage: React.FC = () => {
           <h1 className="text-2xl sm:text-3xl tracking-tight text-[#18181B] mt-0.5">
             {t(lang, 'settings')}
           </h1>
-          <p className="text-xs sm:text-sm text-[#71717A] mt-1 leading-relaxed text-balance">
+          <p className="text-sm text-[#71717A] mt-0.5">
             {lang === 'th'
               ? 'ตั้งค่าภาษา สกุลเงินหลัก การยกยอดคงเหลือ การแสดงผลตัวเลข หมวดหมู่ และสำรองข้อมูล'
-              : 'Configure language, base currency, preferences, categories, tags, FX rates & backup'}
+              : 'Configure language, base currency, preferences, categories, tags, FX rates, and backup'}
           </p>
         </div>
       </SmoothReveal>
@@ -158,16 +158,16 @@ export const SettingsPage: React.FC = () => {
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
           {/* Left Card: Language, Base Currency & Carry Over */}
           <section className="xl:col-span-6 rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 flex flex-col justify-between space-y-4">
-            <h2 className="text-base sm:text-lg text-[#18181B] leading-snug text-balance">
+            <h2 className="text-lg text-[#18181B]">
               {lang === 'th'
                 ? 'ภาษา สกุลเงินหลัก และการยกยอดคงเหลือ'
-                : 'Language, Base\u00A0Currency & Carry\u00A0Over'}
+                : 'Language, Base Currency & Carry Over'}
             </h2>
 
             <div className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="rounded-2xl bg-[#F7F7F6] p-4 space-y-2">
-                  <label className="block text-xs text-[#71717A]">
+                <div className="rounded-2xl bg-[#F7F7F6] p-4 flex flex-col justify-between gap-2">
+                  <label className="block text-xs text-[#71717A] truncate">
                     {lang === 'th' ? 'ภาษาของแอป' : 'App Language'}
                   </label>
                   <DropdownSelect
@@ -181,8 +181,8 @@ export const SettingsPage: React.FC = () => {
                   />
                 </div>
 
-                <div className="rounded-2xl bg-[#F7F7F6] p-4 space-y-2">
-                  <label className="block text-xs text-[#71717A]">
+                <div className="rounded-2xl bg-[#F7F7F6] p-4 flex flex-col justify-between gap-2">
+                  <label className="block text-xs text-[#71717A] truncate">
                     {lang === 'th'
                       ? 'สกุลเงินหลัก (Base Currency)'
                       : 'Base Currency'}
@@ -200,9 +200,9 @@ export const SettingsPage: React.FC = () => {
               </div>
 
               <div className="rounded-2xl bg-[#F7F7F6] p-4 flex items-center justify-between gap-3">
-                <div className="min-w-0">
+                <div>
                   <p className="text-sm text-[#18181B]">{t(lang, 'carryOver')}</p>
-                  <p className="text-xs text-[#71717A] mt-0.5 leading-snug">
+                  <p className="text-xs text-[#71717A] mt-0.5">
                     {lang === 'th'
                       ? 'ยกยอดสุทธิเดือนก่อนมาคำนวณเดือนถัดไป'
                       : 'Carry previous net balance forward'}
@@ -226,22 +226,20 @@ export const SettingsPage: React.FC = () => {
             </div>
           </section>
 
-          {/* Right Card: Preference Settings */}
+          {/* Right Card: Preference Settings (จัดระดับหัวข้อและกล่อง Dropdown ตรงแนวเดียวกันทั้ง 3 ช่อง) */}
           <section className="xl:col-span-6 rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 flex flex-col justify-between space-y-4">
-            <h2 className="text-base sm:text-lg text-[#18181B] leading-snug text-balance">
+            <h2 className="text-lg text-[#18181B]">
               {lang === 'th'
-                ? 'การตั้งค่าการแสดงผล (Preference\u00A0Settings)'
+                ? 'การตั้งค่าการแสดงผล (Preference Settings)'
                 : 'Preference Settings'}
             </h2>
 
             <div className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-stretch">
                 {/* 1. Thousands separator */}
-                <div className="rounded-2xl bg-[#F7F7F6] p-3.5 space-y-2">
-                  <label className="block text-xs text-[#71717A]">
-                    {lang === 'th'
-                      ? 'ตัวคั่นหลักพัน'
-                      : 'Thousands separator'}
+                <div className="rounded-2xl bg-[#F7F7F6] p-3.5 flex flex-col justify-between gap-2 min-w-0">
+                  <label className="block text-xs text-[#71717A] truncate">
+                    {lang === 'th' ? 'ตัวคั่นหลักพัน' : 'Thousands sep.'}
                   </label>
                   <DropdownSelect
                     value={prefs.thousandsSeparator}
@@ -253,17 +251,17 @@ export const SettingsPage: React.FC = () => {
                     }
                     ariaLabel="Thousands separator"
                     options={[
-                      { value: 'comma', label: '1,000.00 (Comma)' },
-                      { value: 'dot', label: '1.000,00 (Dot)' },
-                      { value: 'space', label: '1 000.00 (Space)' },
-                      { value: 'none', label: '1000.00 (None)' },
+                      { value: 'comma', label: '1,000.00' },
+                      { value: 'dot', label: '1.000,00' },
+                      { value: 'space', label: '1 000.00' },
+                      { value: 'none', label: '1000.00' },
                     ]}
                   />
                 </div>
 
                 {/* 2. Decimal places */}
-                <div className="rounded-2xl bg-[#F7F7F6] p-3.5 space-y-2">
-                  <label className="block text-xs text-[#71717A]">
+                <div className="rounded-2xl bg-[#F7F7F6] p-3.5 flex flex-col justify-between gap-2 min-w-0">
+                  <label className="block text-xs text-[#71717A] truncate">
                     {lang === 'th' ? 'ตำแหน่งทศนิยม' : 'Decimal places'}
                   </label>
                   <DropdownSelect
@@ -278,26 +276,20 @@ export const SettingsPage: React.FC = () => {
                     options={[
                       {
                         value: '2',
-                        label:
-                          lang === 'th' ? '2 ตำแหน่ง (.00)' : '2 places (.00)',
+                        label: lang === 'th' ? '2 ตำแหน่ง (.00)' : '2 places (.00)',
                       },
                       {
                         value: '0',
-                        label:
-                          lang === 'th'
-                            ? 'ไม่มีทศนิยม (0)'
-                            : '0 places (Integer)',
+                        label: lang === 'th' ? 'ไม่มีทศนิยม (0)' : '0 places',
                       },
                     ]}
                   />
                 </div>
 
                 {/* 3. First Day of Week */}
-                <div className="rounded-2xl bg-[#F7F7F6] p-3.5 space-y-2">
-                  <label className="block text-xs text-[#71717A]">
-                    {lang === 'th'
-                      ? 'วันแรกของสัปดาห์'
-                      : 'First Day of Week'}
+                <div className="rounded-2xl bg-[#F7F7F6] p-3.5 flex flex-col justify-between gap-2 min-w-0">
+                  <label className="block text-xs text-[#71717A] truncate">
+                    {lang === 'th' ? 'วันแรกของสัปดาห์' : 'First Day of Week'}
                   </label>
                   <DropdownSelect
                     value={String(prefs.firstDayOfWeek)}
@@ -311,11 +303,11 @@ export const SettingsPage: React.FC = () => {
                     options={[
                       {
                         value: '0',
-                        label: lang === 'th' ? 'วันอาทิตย์ (Sun)' : 'Sunday',
+                        label: lang === 'th' ? 'วันอาทิตย์' : 'Sunday',
                       },
                       {
                         value: '1',
-                        label: lang === 'th' ? 'วันจันทร์ (Mon)' : 'Monday',
+                        label: lang === 'th' ? 'วันจันทร์' : 'Monday',
                       },
                     ]}
                   />
@@ -324,13 +316,13 @@ export const SettingsPage: React.FC = () => {
 
               {/* 4. Include Future bills */}
               <div className="rounded-2xl bg-[#F7F7F6] p-4 flex items-center justify-between gap-3">
-                <div className="min-w-0">
+                <div>
                   <p className="text-sm text-[#18181B]">
                     {lang === 'th'
-                      ? 'รวมรายการล่วงหน้าในยอดสรุป'
+                      ? 'รวมรายการล่วงหน้าในยอดสรุป (Include Future bills)'
                       : 'Include Future bills'}
                   </p>
-                  <p className="text-xs text-[#71717A] mt-0.5 leading-snug">
+                  <p className="text-xs text-[#71717A] mt-0.5">
                     {lang === 'th'
                       ? 'นับรายการที่ลงวันที่ล่วงหน้าเข้าในยอดรายรับ-รายจ่ายและงบประมาณ'
                       : 'Include scheduled future-dated items in monthly totals and budgets'}
@@ -368,22 +360,22 @@ export const SettingsPage: React.FC = () => {
       <SmoothReveal delayMs={getStaggerDelay(4)} className="relative z-0">
         <section className="rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base sm:text-lg text-[#18181B] leading-snug text-balance">
+            <h2 className="text-lg text-[#18181B]">
               {lang === 'th'
-                ? 'สำรองข้อมูล / นำเข้าข้อมูล (JSON\u00A0&\u00A0Excel)'
-                : 'Backup & Restore (JSON\u00A0&\u00A0Excel)'}
+                ? 'สำรองข้อมูล / นำเข้าข้อมูล (JSON & Excel)'
+                : 'Backup & Restore (JSON & Excel)'}
             </h2>
 
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 onClick={handleExport}
-                className="rounded-xl gf-tactile-dark px-3.5 py-2 text-xs cursor-pointer whitespace-nowrap"
+                className="rounded-xl gf-tactile-dark px-3.5 py-2 text-xs cursor-pointer"
               >
                 {lang === 'th' ? 'ส่งออก JSON' : 'Export JSON'}
               </button>
 
-              <label className="inline-flex items-center rounded-xl gf-tactile-light px-3.5 py-2 text-xs cursor-pointer whitespace-nowrap">
+              <label className="inline-flex items-center rounded-xl gf-tactile-light px-3.5 py-2 text-xs cursor-pointer">
                 {lang === 'th' ? 'เลือกไฟล์ JSON' : 'Choose JSON File'}
                 <input
                   type="file"
@@ -396,7 +388,7 @@ export const SettingsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={resetDemoData}
-                className="rounded-xl bg-rose-50 hover:bg-rose-100 text-[#E11D48] px-3.5 py-2 text-xs cursor-pointer whitespace-nowrap"
+                className="rounded-xl bg-rose-50 hover:bg-rose-100 text-[#E11D48] px-3.5 py-2 text-xs cursor-pointer"
               >
                 {lang === 'th' ? 'รีเซ็ตข้อมูลเริ่มต้น' : 'Reset Demo Data'}
               </button>
@@ -419,7 +411,7 @@ export const SettingsPage: React.FC = () => {
             <button
               type="button"
               onClick={handleImportJson}
-              className="rounded-2xl gf-tactile-dark px-4 py-2 text-xs cursor-pointer whitespace-nowrap"
+              className="rounded-2xl gf-tactile-dark px-4 py-2 text-xs cursor-pointer"
             >
               {lang === 'th' ? 'นำเข้าจากข้อความ JSON' : 'Import JSON Text'}
             </button>

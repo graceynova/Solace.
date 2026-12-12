@@ -157,7 +157,7 @@ export const CommitmentsPage: React.FC = () => {
   ];
 
   return (
-    <div className="space-y-6 pb-28 lg:pb-10">
+    <div className="space-y-6 pb-24 lg:pb-10">
       {/* Header Card */}
       <SmoothReveal delayMs={getStaggerDelay(0)} immediate>
         <div className="rounded-3xl bg-white p-5 sm:px-6 sm:py-5 ring-1 ring-[#18181B]/8 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
@@ -175,30 +175,24 @@ export const CommitmentsPage: React.FC = () => {
             </p>
           </div>
 
-          {/* Equal-Width Balance vs Net Worth Cards (รองรับตัวเลขหลักล้านเห็นครบทุกหลัก) */}
-          <div className="grid grid-cols-2 w-full lg:w-auto lg:min-w-[360px] gap-2.5 tabular-nums shrink-0">
-            <div className="rounded-2xl bg-[#F7F7F6] px-3 sm:px-4 py-2.5 ring-1 ring-[#18181B]/8 min-w-0 flex flex-col justify-between">
-              <p className="text-[10px] uppercase tracking-wider text-[#71717A] truncate">
+          {/* Quick Balance vs Net Worth Snapshot Pill (ขยายขนาดตัวเลขให้ใหญ่และอ่านชัดขึ้น) */}
+          <div className="flex flex-wrap items-center gap-3 tabular-nums shrink-0">
+            <div className="rounded-2xl bg-[#F7F7F6] px-4 py-2.5 ring-1 ring-[#18181B]/8">
+              <p className="text-[10px] uppercase tracking-wider text-[#71717A]">
                 {lang === 'th' ? 'เงินสดพร้อมใช้' : 'Total Balance'}
               </p>
-              <p
-                style={{ fontSize: 'clamp(11.5px, 3.1vw, 15px)' }}
-                className="text-[#18181B] mt-1 whitespace-nowrap overflow-x-auto no-scrollbar"
-              >
+              <p className="text-lg sm:text-xl font-medium text-[#18181B] mt-0.5 leading-tight">
                 <DotMatrixMoney
                   value={formatMoney(liquidBalance.total, currency, locale)}
                 />
               </p>
             </div>
 
-            <div className="rounded-2xl bg-[#F7F7F6] px-3 sm:px-4 py-2.5 ring-1 ring-[#18181B]/8 min-w-0 flex flex-col justify-between">
-              <p className="text-[10px] uppercase tracking-wider text-[#71717A] truncate">
+            <div className="rounded-2xl bg-[#F7F7F6] px-4 py-2.5 ring-1 ring-[#18181B]/8">
+              <p className="text-[10px] uppercase tracking-wider text-[#71717A]">
                 {lang === 'th' ? 'มูลค่าสุทธิ (หักหนี้แล้ว)' : 'Total Net Worth'}
               </p>
-              <p
-                style={{ fontSize: 'clamp(11.5px, 3.1vw, 15px)' }}
-                className="text-[#18181B] mt-1 whitespace-nowrap overflow-x-auto no-scrollbar"
-              >
+              <p className="text-lg sm:text-xl font-medium text-[#18181B] mt-0.5 leading-tight">
                 <DotMatrixMoney
                   value={formatMoney(totalNetWorth, currency, locale)}
                 />
@@ -229,7 +223,7 @@ export const CommitmentsPage: React.FC = () => {
               <span className="text-xs text-[#52525B]">
                 {lang === 'th' ? 'ยอดหนี้คงเหลือรวม' : 'Remaining Debt'}
               </span>
-              <span className="rounded-full bg-rose-50 text-[#BE123C] px-2.5 py-0.5 text-[10px] whitespace-nowrap shrink-0">
+              <span className="rounded-full bg-rose-50 text-[#BE123C] px-2.5 py-0.5 text-[10px]">
                 {debtSummary.activeCount}{' '}
                 {lang === 'th' ? 'รายการ' : 'active'}
               </span>
@@ -279,7 +273,7 @@ export const CommitmentsPage: React.FC = () => {
               <span className="text-xs text-[#52525B]">
                 {lang === 'th' ? 'Subscriptions / เดือน' : 'Active Subs / mo'}
               </span>
-              <span className="rounded-full bg-emerald-50 text-[#15803D] px-2.5 py-0.5 text-[10px] whitespace-nowrap shrink-0">
+              <span className="rounded-full bg-emerald-50 text-[#15803D] px-2.5 py-0.5 text-[10px]">
                 {subSummary.activeCount} Active
               </span>
             </div>
@@ -328,7 +322,7 @@ export const CommitmentsPage: React.FC = () => {
               <span className="text-xs text-[#52525B]">
                 {lang === 'th' ? 'Sinking Fund สะสม' : 'Sinking Funds'}
               </span>
-              <span className="rounded-full bg-sky-50 text-[#0369A1] px-2.5 py-0.5 text-[10px] whitespace-nowrap shrink-0">
+              <span className="rounded-full bg-sky-50 text-[#0369A1] px-2.5 py-0.5 text-[10px]">
                 {fundSummary.activeCount}{' '}
                 {lang === 'th' ? 'กระปุก' : 'active'}
               </span>
@@ -370,7 +364,7 @@ export const CommitmentsPage: React.FC = () => {
               <span className="text-xs text-[#52525B]">
                 {lang === 'th' ? 'กันเงินประกัน / เดือน' : 'Insurance / mo'}
               </span>
-              <span className="rounded-full bg-amber-50 text-[#B45309] px-2.5 py-0.5 text-[10px] whitespace-nowrap shrink-0">
+              <span className="rounded-full bg-amber-50 text-[#B45309] px-2.5 py-0.5 text-[10px]">
                 {insSummary.activeCount}{' '}
                 {lang === 'th' ? 'กรมธรรม์' : 'policies'}
               </span>
@@ -410,9 +404,9 @@ export const CommitmentsPage: React.FC = () => {
         </SmoothReveal>
       </div>
 
-      {/* Horizontal Scrollable Tactile 4-Tab Bar + Monthly Commitment Strip */}
+      {/* Monthly Commitment Strip + Tactile 4-Tab Bar */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 pt-1">
-        <div className="flex flex-nowrap items-center gap-2.5 overflow-x-auto pb-1.5 -mx-1 px-1 no-scrollbar">
+        <div className="flex flex-wrap items-center gap-2.5">
           {tabs.map((tab) => {
             const isSelected = activeTab === tab.id;
             return (
@@ -420,7 +414,7 @@ export const CommitmentsPage: React.FC = () => {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`rounded-2xl px-4 py-2 text-xs inline-flex items-center gap-2 cursor-pointer shrink-0 whitespace-nowrap ${
+                className={`rounded-2xl px-4 py-2 text-xs inline-flex items-center gap-2 cursor-pointer ${
                   isSelected ? 'gf-tactile-dark' : 'gf-tactile-light'
                 }`}
               >
@@ -441,9 +435,9 @@ export const CommitmentsPage: React.FC = () => {
           })}
         </div>
 
-        <div className="text-xs text-[#71717A] tabular-nums shrink-0">
+        <div className="text-xs text-[#71717A] tabular-nums">
           {lang === 'th' ? 'ภาระ+กันเงินเฉลี่ยรวม/เดือน:' : 'Total monthly plan:'}{' '}
-          <span className="text-[#18181B] whitespace-nowrap">
+          <span className="text-[#18181B]">
             <DotMatrixMoney
               value={formatMoney(totalMonthlyPlannedOutflow, currency, locale)}
             />

@@ -41,8 +41,9 @@ export const SpendingVsLastMonthChart: React.FC<
 }) => {
   const [pickerOpen, setPickerOpen] = useState<boolean>(false);
   const [fullViewOpen, setFullViewOpen] = useState<boolean>(false);
-  const [selectedDay, setSelectedDay] = useState<number | null>(null);
-
+  const [selectedDayInspect, setSelectedDayInspect] = useState<string | null>(
+    null
+  );
   const [lineColors, setLineColors] = useState<{
     current: string;
     last: string;
@@ -96,12 +97,12 @@ export const SpendingVsLastMonthChart: React.FC<
       )
     );
 
-    const width = 620;
-    const height = 220;
-    const padLeft = 52;
+    const width = 560;
+    const height = 240;
+    const padLeft = 56;
     const padRight = 20;
     const padTop = 22;
-    const padBottom = 30;
+    const padBottom = 32;
     const plotW = width - padLeft - padRight;
     const plotH = height - padTop - padBottom;
     const maxDay = Math.max(28, safePoints[safePoints.length - 1]?.day || 30);
@@ -113,18 +114,18 @@ export const SpendingVsLastMonthChart: React.FC<
 
     const lastCoords = safePoints.map((p) => ({
       day: p.day,
+      val: p.lastMonthCum,
       x: getX(p.day),
       y: getY(p.lastMonthCum),
-      val: p.lastMonthCum,
     }));
 
     const currentCoords = safePoints
       .filter((p) => p.currentMonthCum !== null)
       .map((p) => ({
         day: p.day,
+        val: p.currentMonthCum as number,
         x: getX(p.day),
         y: getY(p.currentMonthCum as number),
-        val: p.currentMonthCum as number,
       }));
 
     const lastLinePath = lastCoords
@@ -156,20 +157,11 @@ export const SpendingVsLastMonthChart: React.FC<
     }));
 
     const xTicks = [1, 5, 10, 15, 20, 25, maxDay].filter(
-      (d, idx, arr) => d <= maxDay && arr.indexOf(d) === idx
+      (d, i, arr) => d <= maxDay && arr.indexOf(d) === i
     );
 
     const todayX =
       todayDay && todayDay >= 1 && todayDay <= maxDay ? getX(todayDay) : null;
-
-    const interactivePoints = safePoints.map((p) => ({
-      day: p.day,
-      x: getX(p.day),
-      curY: p.currentMonthCum !== null ? getY(p.currentMonthCum) : null,
-      lastY: getY(p.lastMonthCum),
-      currentMonthCum: p.currentMonthCum,
-      lastMonthCum: p.lastMonthCum,
-    }));
 
     return {
       width,
@@ -178,6 +170,8 @@ export const SpendingVsLastMonthChart: React.FC<
       padRight,
       padTop,
       plotH,
+      lastCoords,
+      currentCoords,
       lastLinePath,
       currentLinePath,
       currentAreaPath,
@@ -185,284 +179,176 @@ export const SpendingVsLastMonthChart: React.FC<
       xTicks,
       getX,
       todayX,
-      interactivePoints,
     };
   }, [points, todayDay]);
 
-  const activePoint = useMemo(() => {
-    if (selectedDay === null) return null;
-    return (
-      chartData.interactivePoints.find((p) => p.day === selectedDay) || null
-    );
-  }, [selectedDay, chartData.interactivePoints]);
-
   const inspectItems = useMemo<ChartInspectItem[]>(() => {
-    return points.map((p) => ({
-      id: String(p.day),
-      label: lang === 'th' ? `วันที่ ${p.day}` : `Day ${p.day}`,
-      valueText:
-        p.currentMonthCum !== null
-          ? formatValue(p.currentMonthCum)
-          : formatValue(p.lastMonthCum),
-      subText:
-        p.currentMonthCum !== null
-          ? `${currentMonthLabel}: ${formatValue(
-              p.currentMonthCum
-            )} · ${lastMonthLabel}: ${formatValue(p.lastMonthCum)}`
-          : `${lastMonthLabel}: ${formatValue(p.lastMonthCum)}`,
-      color: p.currentMonthCum !== null ? lineColors.current : lineColors.last,
-    }));
+    return chartData.currentCoords.map((pt) => {
+      const lastPt = chartData.lastCoords.find((l) => l.day === pt.day);
+      const lastVal = lastPt?.val ?? 0;
+      return {
+        id: String(pt.day),
+        label: lang === 'th' ? `วันที่ ${pt.day}` : `Day ${pt.day}`,
+        valueText: formatValue(pt.val),
+        subText: `${lastMonthLabel}: ${formatValue(lastVal)}`,
+        color: lineColors.current,
+      };
+    });
   }, [
-    points,
+    chartData.currentCoords,
+    chartData.lastCoords,
     lang,
     formatValue,
-    currentMonthLabel,
     lastMonthLabel,
     lineColors.current,
-    lineColors.last,
   ]);
 
-  const renderSvgChart = (inFullView: boolean) => (
-    <div className="space-y-2">
-      {/* แถบสรุปจุดที่แตะดูรายละเอียด (Inline Mode) */}
-      {!inFullView && activePoint && (
-        <div className="rounded-2xl bg-[#F7F7F6] px-3.5 py-2 ring-1 ring-[#18181B]/8 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
-          <span className="text-[#18181B] font-medium">
-            {lang === 'th' ? `วันที่ ${activePoint.day}` : `Day ${activePoint.day}`}
-          </span>
-          <div className="flex flex-wrap items-center gap-3">
-            {activePoint.currentMonthCum !== null && (
-              <span className="inline-flex items-center gap-1.5 text-[#18181B]">
-                <span
-                  style={{ backgroundColor: lineColors.current }}
-                  className="h-2 w-2 rounded-full shrink-0"
-                />
-                <span>
-                  {currentMonthLabel}: {formatValue(activePoint.currentMonthCum)}
-                </span>
-              </span>
-            )}
-            <span className="inline-flex items-center gap-1.5 text-[#52525B]">
-              <span
-                style={{ backgroundColor: lineColors.last }}
-                className="h-2 w-2 rounded-full shrink-0"
-              />
-              <span>
-                {lastMonthLabel}: {formatValue(activePoint.lastMonthCum)}
-              </span>
-            </span>
-          </div>
-        </div>
-      )}
+  const renderChartSvg = (inFullView = false) => (
+    <svg
+      viewBox={`0 0 ${chartData.width} ${chartData.height}`}
+      className={`w-full overflow-visible ${
+        inFullView ? 'h-[320px] sm:h-[380px]' : 'h-[235px] sm:h-[255px]'
+      }`}
+    >
+      <defs>
+        <linearGradient
+          id={inFullView ? 'spendingAreaFillFull' : 'spendingCustomAreaFill'}
+          x1="0"
+          y1="0"
+          x2="0"
+          y2="1"
+        >
+          <stop
+            offset="0%"
+            stopColor={lineColors.current}
+            stopOpacity="0.28"
+          />
+          <stop
+            offset="100%"
+            stopColor={lineColors.current}
+            stopOpacity="0.02"
+          />
+        </linearGradient>
+      </defs>
 
-      {/* บนมือถือขยายความกว้างออกด้านข้างให้เลื่อน Scroll ดูง่าย ส่วน Full View ขยายเต็มจอ */}
-      <div
-        className={
-          inFullView
-            ? 'w-full overflow-hidden'
-            : 'w-full overflow-x-auto pb-1.5 -mx-1 px-1'
-        }
-      >
-        <div className={inFullView ? 'w-full' : 'min-w-[600px] sm:min-w-0'}>
-          <svg
-            viewBox={`0 0 ${chartData.width} ${chartData.height}`}
-            className={`w-full ${
-              inFullView ? 'h-[52dvh] sm:h-[360px]' : 'h-60 sm:h-52'
-            } overflow-visible select-none`}
+      {chartData.yTicks.map((tick, idx) => (
+        <g key={idx}>
+          <line
+            x1={chartData.padLeft}
+            x2={chartData.width - chartData.padRight}
+            y1={tick.y}
+            y2={tick.y}
+            stroke="#18181B"
+            strokeOpacity="0.07"
+            strokeWidth="1"
+          />
+          <text
+            x={chartData.padLeft - 8}
+            y={tick.y + 4}
+            textAnchor="end"
+            fill="#52525B"
+            fontSize="12"
+            className="tabular-nums"
           >
-            <defs>
-              <linearGradient
-                id={
-                  inFullView
-                    ? 'spendingCustomAreaFillFull'
-                    : 'spendingCustomAreaFill'
-                }
-                x1="0"
-                y1="0"
-                x2="0"
-                y2="1"
-              >
-                <stop
-                  offset="0%"
-                  stopColor={lineColors.current}
-                  stopOpacity="0.28"
-                />
-                <stop
-                  offset="100%"
-                  stopColor={lineColors.current}
-                  stopOpacity="0.02"
-                />
-              </linearGradient>
-            </defs>
+            {formatCompactValue(tick.val)}
+          </text>
+        </g>
+      ))}
 
-            {chartData.yTicks.map((tick, idx) => (
-              <g key={idx}>
-                <line
-                  x1={chartData.padLeft}
-                  x2={chartData.width - chartData.padRight}
-                  y1={tick.y}
-                  y2={tick.y}
-                  stroke="#18181B"
-                  strokeOpacity="0.06"
-                  strokeWidth="1"
-                />
-                <text
-                  x={chartData.padLeft - 8}
-                  y={tick.y + 3.5}
-                  textAnchor="end"
-                  fill="#71717A"
-                  fontSize="11"
-                  className="tabular-nums"
-                >
-                  {formatCompactValue(tick.val)}
-                </text>
-              </g>
-            ))}
-
-            {chartData.currentAreaPath && (
-              <path
-                d={chartData.currentAreaPath}
-                fill={`url(#${
-                  inFullView
-                    ? 'spendingCustomAreaFillFull'
-                    : 'spendingCustomAreaFill'
-                })`}
-              />
-            )}
-
-            {chartData.lastLinePath && (
-              <path
-                d={chartData.lastLinePath}
-                fill="none"
-                stroke={lineColors.last}
-                strokeOpacity="0.72"
-                strokeWidth="2"
-                strokeDasharray="4 4"
-              />
-            )}
-
-            {chartData.currentLinePath && (
-              <path
-                d={chartData.currentLinePath}
-                fill="none"
-                stroke={lineColors.current}
-                strokeWidth="2.8"
-                strokeLinecap="round"
-              />
-            )}
-
-            {chartData.todayX !== null && (
-              <g>
-                <line
-                  x1={chartData.todayX}
-                  x2={chartData.todayX}
-                  y1={chartData.padTop}
-                  y2={chartData.padTop + chartData.plotH}
-                  stroke="#18181B"
-                  strokeOpacity="0.35"
-                  strokeWidth="1.25"
-                  strokeDasharray="2 2"
-                />
-                <text
-                  x={chartData.todayX + 4}
-                  y={chartData.padTop + 10}
-                  fill="#18181B"
-                  fontSize="11"
-                >
-                  {todayLabel}
-                </text>
-              </g>
-            )}
-
-            {/* เส้นแนวตั้งไฮไลต์วันที่แตะเลือก */}
-            {activePoint && (
-              <line
-                x1={activePoint.x}
-                x2={activePoint.x}
-                y1={chartData.padTop}
-                y2={chartData.padTop + chartData.plotH}
-                stroke={lineColors.current}
-                strokeOpacity="0.35"
-                strokeWidth="1.5"
-                strokeDasharray="3 3"
-              />
-            )}
-
-            {/* จุดสำหรับแตะดูรายละเอียดรายวัน */}
-            {chartData.interactivePoints.map((pt) => {
-              const isSel = selectedDay === pt.day;
-              const targetY = pt.curY !== null ? pt.curY : pt.lastY;
-              return (
-                <g key={pt.day}>
-                  <circle
-                    cx={pt.x}
-                    cy={targetY}
-                    r={12}
-                    fill="transparent"
-                    className="cursor-pointer"
-                    onClick={() =>
-                      setSelectedDay((prev) => (prev === pt.day ? null : pt.day))
-                    }
-                  />
-                  {isSel && (
-                    <>
-                      <circle
-                        cx={pt.x}
-                        cy={pt.lastY}
-                        r={4.2}
-                        fill="#FFFFFF"
-                        stroke={lineColors.last}
-                        strokeWidth="2"
-                        className="pointer-events-none"
-                      />
-                      {pt.curY !== null && (
-                        <circle
-                          cx={pt.x}
-                          cy={pt.curY}
-                          r={5.2}
-                          fill={lineColors.current}
-                          stroke="#FFFFFF"
-                          strokeWidth="2"
-                          className="pointer-events-none"
-                        />
-                      )}
-                    </>
-                  )}
-                </g>
-              );
-            })}
-
-            {chartData.xTicks.map((d) => (
-              <text
-                key={d}
-                x={chartData.getX(d)}
-                y={chartData.padTop + chartData.plotH + 18}
-                textAnchor="middle"
-                fill="#71717A"
-                fontSize="11"
-                className="tabular-nums"
-              >
-                {d}
-              </text>
-            ))}
-          </svg>
-        </div>
-      </div>
-
-      {!inFullView && (
-        <p className="sm:hidden text-[10px] text-[#71717A] text-right">
-          {lang === 'th'
-            ? '← เลื่อนซ้าย-ขวาเพื่อดูรายวัน · แตะจุดเพื่อดูยอด →'
-            : '← Scroll horizontally for daily view · Tap point to inspect →'}
-        </p>
+      {chartData.currentAreaPath && (
+        <path
+          d={chartData.currentAreaPath}
+          fill={`url(#${
+            inFullView ? 'spendingAreaFillFull' : 'spendingCustomAreaFill'
+          })`}
+        />
       )}
-    </div>
+
+      {chartData.lastLinePath && (
+        <path
+          d={chartData.lastLinePath}
+          fill="none"
+          stroke={lineColors.last}
+          strokeOpacity="0.72"
+          strokeWidth="2.1"
+          strokeDasharray="5 5"
+        />
+      )}
+
+      {chartData.currentLinePath && (
+        <path
+          d={chartData.currentLinePath}
+          fill="none"
+          stroke={lineColors.current}
+          strokeWidth="2.8"
+          strokeLinecap="round"
+        />
+      )}
+
+      {chartData.currentCoords.map((pt) => {
+        const isSel = selectedDayInspect === String(pt.day);
+        return (
+          <circle
+            key={pt.day}
+            cx={pt.x}
+            cy={pt.y}
+            r={isSel ? 5 : 3}
+            fill={isSel ? lineColors.current : '#FFFFFF'}
+            stroke={lineColors.current}
+            strokeWidth={isSel ? 2.5 : 1.8}
+            onClick={() =>
+              setSelectedDayInspect((prev) =>
+                prev === String(pt.day) ? null : String(pt.day)
+              )
+            }
+            className="cursor-pointer"
+          />
+        );
+      })}
+
+      {chartData.todayX !== null && (
+        <g>
+          <line
+            x1={chartData.todayX}
+            x2={chartData.todayX}
+            y1={chartData.padTop}
+            y2={chartData.padTop + chartData.plotH}
+            stroke="#18181B"
+            strokeOpacity="0.35"
+            strokeWidth="1.25"
+            strokeDasharray="3 3"
+          />
+          <text
+            x={chartData.todayX + 5}
+            y={chartData.padTop + 11}
+            fill="#18181B"
+            fontSize="11.5"
+          >
+            {todayLabel}
+          </text>
+        </g>
+      )}
+
+      {chartData.xTicks.map((d) => (
+        <text
+          key={d}
+          x={chartData.getX(d)}
+          y={chartData.padTop + chartData.plotH + 20}
+          textAnchor="middle"
+          fill="#52525B"
+          fontSize="12"
+          className="tabular-nums"
+        >
+          {d}
+        </text>
+      ))}
+    </svg>
   );
 
   return (
-    <div className="rounded-3xl gf-frosted-bevel p-5 sm:p-6 flex flex-col justify-between space-y-3">
+    <div className="rounded-3xl gf-frosted-bevel p-5 sm:p-6 flex flex-col justify-between space-y-3.5">
       <div className="flex flex-wrap items-start justify-between gap-2.5">
-        <div className="min-w-0">
+        <div>
           <h3 className="text-base font-bold text-[#18181B]">{title}</h3>
           <p className="text-xs text-[#71717A] mt-0.5">{subtitle}</p>
         </div>
@@ -486,19 +372,19 @@ export const SpendingVsLastMonthChart: React.FC<
           <button
             type="button"
             onClick={() => setFullViewOpen(true)}
-            className="rounded-xl bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10 px-2.5 py-1 text-xs transition cursor-pointer whitespace-nowrap"
+            className="rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10 px-2.5 py-1 text-xs transition cursor-pointer whitespace-nowrap"
           >
-            ⛶ Full View
+            ⛶ {lang === 'th' ? 'เต็มจอ' : 'Full View'}
           </button>
 
           <button
             type="button"
             onClick={() => setPickerOpen((prev) => !prev)}
             aria-label="Pick chart colors"
-            className={`rounded-xl px-2.5 py-1 text-xs transition cursor-pointer ring-1 whitespace-nowrap ${
+            className={`rounded-full px-2.5 py-1 text-xs transition cursor-pointer whitespace-nowrap ${
               pickerOpen
-                ? 'bg-[#18181B] text-white ring-[#18181B]'
-                : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-[#18181B]/10'
+                ? 'bg-white text-[#18181B] ring-2 ring-[#18181B]'
+                : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10'
             }`}
           >
             🎨 {lang === 'th' ? 'สีกราฟ' : 'Colors'}
@@ -506,39 +392,27 @@ export const SpendingVsLastMonthChart: React.FC<
         </div>
       </div>
 
-      {/* แถบเลือกปรับสีเส้น (Color Preview ทรงวงกลม) */}
+      {/* แถบเลือกปรับสีเส้นเดือนนี้และเดือนก่อน */}
       {pickerOpen && (
         <div className="rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/8 p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <label className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1.5 ring-1 ring-[#18181B]/10 cursor-pointer">
-              <span className="relative h-5 w-5 rounded-full overflow-hidden ring-1 ring-[#18181B]/20 shrink-0 shadow-2xs">
-                <input
-                  type="color"
-                  value={lineColors.current}
-                  onChange={(e) => handleUpdateColor('current', e.target.value)}
-                  className="absolute inset-0 opacity-0 cursor-pointer"
-                />
-                <span
-                  style={{ backgroundColor: lineColors.current }}
-                  className="block h-full w-full rounded-full"
-                />
-              </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex items-center gap-2 rounded-xl bg-white px-2.5 py-1.5 ring-1 ring-[#18181B]/8 cursor-pointer">
+              <input
+                type="color"
+                value={lineColors.current}
+                onChange={(e) => handleUpdateColor('current', e.target.value)}
+                className="h-5 w-5 rounded border-0 bg-transparent cursor-pointer p-0"
+              />
               <span className="text-[#18181B]">{currentMonthLabel}</span>
             </label>
 
-            <label className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1.5 ring-1 ring-[#18181B]/10 cursor-pointer">
-              <span className="relative h-5 w-5 rounded-full overflow-hidden ring-1 ring-[#18181B]/20 shrink-0 shadow-2xs">
-                <input
-                  type="color"
-                  value={lineColors.last}
-                  onChange={(e) => handleUpdateColor('last', e.target.value)}
-                  className="absolute inset-0 opacity-0 cursor-pointer"
-                />
-                <span
-                  style={{ backgroundColor: lineColors.last }}
-                  className="block h-full w-full rounded-full"
-                />
-              </span>
+            <label className="inline-flex items-center gap-2 rounded-xl bg-white px-2.5 py-1.5 ring-1 ring-[#18181B]/8 cursor-pointer">
+              <input
+                type="color"
+                value={lineColors.last}
+                onChange={(e) => handleUpdateColor('last', e.target.value)}
+                className="h-5 w-5 rounded border-0 bg-transparent cursor-pointer p-0"
+              />
               <span className="text-[#18181B]">{lastMonthLabel}</span>
             </label>
           </div>
@@ -553,23 +427,23 @@ export const SpendingVsLastMonthChart: React.FC<
         </div>
       )}
 
-      {renderSvgChart(false)}
+      {/* รองรับ Slide Horizontally บนจอแคบ/iPad แนวตั้ง เพื่อให้ตัวเลขและเส้นกราฟใหญ่ชัดเสมอ */}
+      <div className="w-full overflow-x-auto pb-1">
+        <div className="min-w-[460px] w-full">{renderChartSvg(false)}</div>
+      </div>
 
-      {/* Full View Modal (ไม่มี Card ซ้อนด้านในบนมือถือ) */}
       <ChartFullViewModal
         open={fullViewOpen}
-        title={`${title} (Full View)`}
+        title={title}
         subtitle={subtitle}
         lang={lang}
         inspectItems={inspectItems}
-        selectedInspectId={selectedDay !== null ? String(selectedDay) : null}
-        onSelectInspectId={(id) =>
-          setSelectedDay(id !== null ? Number(id) : null)
-        }
+        selectedInspectId={selectedDayInspect}
+        onSelectInspectId={setSelectedDayInspect}
         onClose={() => setFullViewOpen(false)}
       >
-        <div className="p-0 sm:rounded-3xl sm:bg-white sm:p-6 sm:ring-1 sm:ring-[#18181B]/8">
-          {renderSvgChart(true)}
+        <div className="rounded-3xl bg-white p-4 sm:p-6 ring-1 ring-[#18181B]/8">
+          {renderChartSvg(true)}
         </div>
       </ChartFullViewModal>
     </div>

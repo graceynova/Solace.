@@ -31,6 +31,15 @@ interface StoredAuthRecord extends AuthSession {
   userId: string;
 }
 
+function detectIsIpad(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (/iPad/i.test(ua)) return true;
+  // iPadOS 13+ รายงานตัวเป็น Macintosh แต่มี Touch points > 1
+  if (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1) return true;
+  return false;
+}
+
 function loadSavedAuthRecord(): StoredAuthRecord | null {
   try {
     const raw = window.localStorage.getItem(AUTH_SESSION_STORAGE_KEY);
@@ -74,6 +83,7 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
   const { activeProfile, isAuthenticated, setLanguage } = useFinance();
   const lang = activeProfile.language;
 
+  const [isIpad] = useState<boolean>(() => detectIsIpad());
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [authViewOpen, setAuthViewOpen] = useState<boolean>(false);
 
@@ -151,15 +161,17 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
           <SolaceLogo size="md" />
         </button>
 
-        {/* มุมขวาบนสำหรับ iPad (768px - 1279px): ปุ่มสลับภาษา ไทย / EN ขนาดเล็ก */}
-        <div className="flex xl:hidden items-center">
+        {/* มุมขวาบนสำหรับ iPad (ทั้งแนวตั้งและแนวนอน): ปุ่มสลับภาษา ไทย / EN */}
+        <div
+          className={`${isIpad ? 'flex' : 'flex xl:hidden'} items-center`}
+        >
           <div className="inline-flex items-center rounded-full bg-white p-0.5 ring-1 ring-[#18181B]/10 shadow-2xs">
             <button
               type="button"
               onClick={() => setLanguage('th')}
-              className={`rounded-full px-2.5 py-0.5 text-[11px] transition cursor-pointer ${
+              className={`rounded-full px-3 py-1 text-xs transition cursor-pointer ${
                 lang === 'th'
-                  ? 'bg-[#18181B] text-white'
+                  ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium'
                   : 'text-[#71717A] hover:text-[#18181B]'
               }`}
             >
@@ -168,9 +180,9 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
             <button
               type="button"
               onClick={() => setLanguage('en')}
-              className={`rounded-full px-2.5 py-0.5 text-[11px] transition cursor-pointer ${
+              className={`rounded-full px-3 py-1 text-xs transition cursor-pointer ${
                 lang === 'en'
-                  ? 'bg-[#18181B] text-white'
+                  ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium'
                   : 'text-[#71717A] hover:text-[#18181B]'
               }`}
             >
@@ -179,53 +191,55 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
           </div>
         </div>
 
-        {/* มุมขวาบนสำหรับ Desktop (≥ 1280px): Cutout Avatar PNG + อีเมล */}
-        <div className="hidden xl:flex items-center gap-1">
-          {activeCutoutAvatar && (
+        {/* มุมขวาบนสำหรับ Desktop (≥ 1280px และไม่ใช่ iPad): Cutout Avatar PNG + อีเมล */}
+        {!isIpad && (
+          <div className="hidden xl:flex items-center gap-1">
+            {activeCutoutAvatar && (
+              <button
+                type="button"
+                onClick={() => setAuthViewOpen((prev) => !prev)}
+                aria-label={topAccountLabel}
+                className="h-14 w-14 flex items-center justify-center shrink-0 bg-transparent hover:scale-105 transition cursor-pointer"
+              >
+                <img
+                  src={activeCutoutAvatar}
+                  alt={topAccountLabel}
+                  style={{
+                    animation: 'avatarFloatSmooth 3.8s ease-in-out infinite',
+                    willChange: 'transform',
+                  }}
+                  className="h-14 w-14 object-contain bg-transparent pointer-events-none drop-shadow-[0_8px_14px_rgba(24,24,27,0.2)]"
+                />
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setAuthViewOpen((prev) => !prev)}
-              aria-label={topAccountLabel}
-              className="h-14 w-14 flex items-center justify-center shrink-0 bg-transparent hover:scale-105 transition cursor-pointer"
+              className="group inline-flex items-center gap-2.5 rounded-full bg-[#F5F6FA] hover:bg-white px-4 py-2 text-xs text-[#18181B] ring-1 ring-[#18181B]/10 shadow-2xs transition cursor-pointer"
             >
-              <img
-                src={activeCutoutAvatar}
-                alt={topAccountLabel}
-                style={{
-                  animation: 'avatarFloatSmooth 3.8s ease-in-out infinite',
-                  willChange: 'transform',
-                }}
-                className="h-14 w-14 object-contain bg-transparent pointer-events-none drop-shadow-[0_8px_14px_rgba(24,24,27,0.2)]"
-              />
+              <span className="truncate max-w-52 text-[#18181B]">
+                {topAccountLabel}
+              </span>
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                className={`h-3.5 w-3.5 text-[#18181B]/75 transition-transform duration-200 shrink-0 ${
+                  authViewOpen ? 'rotate-180' : ''
+                }`}
+                aria-hidden="true"
+              >
+                <path
+                  d="M5.5 7.75 10 12.25l4.5-4.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
             </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setAuthViewOpen((prev) => !prev)}
-            className="group inline-flex items-center gap-2.5 rounded-full bg-[#F5F6FA] hover:bg-white px-4 py-2 text-xs text-[#18181B] ring-1 ring-[#18181B]/10 shadow-2xs transition cursor-pointer"
-          >
-            <span className="truncate max-w-52 text-[#18181B]">
-              {topAccountLabel}
-            </span>
-            <svg
-              viewBox="0 0 20 20"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.75"
-              className={`h-3.5 w-3.5 text-[#18181B]/75 transition-transform duration-200 shrink-0 ${
-                authViewOpen ? 'rotate-180' : ''
-              }`}
-              aria-hidden="true"
-            >
-              <path
-                d="M5.5 7.75 10 12.25l4.5-4.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </button>
-        </div>
+          </div>
+        )}
       </header>
 
       {/* ==================== Body Row: Soft Surface Sidebar (ซ้าย) + Main Content (ขวา) ==================== */}
@@ -334,7 +348,7 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
               )}
             </PageTransition>
 
-            {/* Compact Mobile Footer (กระชับพื้นที่ด้านล่างสุด) */}
+            {/* Compact Mobile Footer */}
             <footer className="md:hidden pt-0 pb-1 text-center text-[11px] leading-none text-[#71717A] tabular-nums select-none">
               <span>silkysolace. · © 2026</span>
             </footer>
@@ -350,7 +364,7 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
         cutoutAvatarUrl={activeCutoutAvatar}
       />
 
-      {/* Add / Edit Transaction Screen (Fullscreen on Mobile, Modal on iPad & Desktop) */}
+      {/* Add / Edit Transaction Screen */}
       <TransactionModal
         open={modalOpen}
         editingTx={editingTx}
@@ -374,7 +388,7 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
           }
         }
 
-        /* ลดพื้นที่ว่างด้านล่างเกินความจำเป็นของทุกหน้า (ทับคลาส pb-24 / pb-28 / pb-20 เดิม) */
+        /* ลดพื้นที่ว่างด้านล่างเกินความจำเป็นของทุกหน้า */
         .gf-compact-footer-main > div > div[class*="pb-24"],
         .gf-compact-footer-main > div > div[class*="pb-28"],
         .gf-compact-footer-main > div > div[class*="pb-20"] {
