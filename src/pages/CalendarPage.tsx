@@ -659,7 +659,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                 boxShadow:
                   '0 18px 40px -18px rgba(24, 24, 27, 0.14), 0 4px 0 0 #EBEBEB, 0 8px 0 -1px #DFDFE2',
               }}
-              className="relative z-10 rounded-[26px] sm:rounded-[30px] ring-1 ring-[#18181B]/10 px-2 sm:px-5 pt-9 sm:pt-10 pb-4 sm:pb-5 space-y-3"
+              className="relative z-10 rounded-[26px] sm:rounded-[30px] ring-1 ring-[#18181B]/10 px-2.5 sm:px-5 pt-9 sm:pt-10 pb-4 sm:pb-5 space-y-3"
             >
               {/* หัวปฏิทิน */}
               <div className="flex flex-col gap-2.5">
@@ -856,13 +856,13 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                 )}
               </div>
 
-              {/* ตารางปฏิทิน 7 คอลัมน์: ขยายช่องปฏิทิน ชื่อวัน เลขวันที่ และค่าเงินขึ้นครึ่งไซส์บนมือถือ */}
+              {/* ตารางปฏิทิน 7 คอลัมน์: ขนาดตัวเลขค่าเงินเท่ากับเลขวันที่ในช่อง (10.5px บนมือถือ / 12px บน sm+) */}
               <div className="border-t border-l border-[#E4E4E7] rounded-sm overflow-hidden tabular-nums">
                 <div className="grid grid-cols-7">
                   {weekdayHeaders.map((wd) => (
                     <div
                       key={wd}
-                      className="border-r border-b border-[#E4E4E7] px-1 py-2 text-[11px] sm:text-xs font-medium tracking-wider text-[#52525B] text-center bg-white"
+                      className="border-r border-b border-[#E4E4E7] px-1 py-1.5 text-[9.5px] sm:text-[11px] font-medium tracking-wider text-[#52525B] text-center bg-white"
                     >
                       {wd}
                     </div>
@@ -875,7 +875,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                       return (
                         <div
                           key={`blank-${idx}`}
-                          className="min-h-[72px] sm:min-h-[80px] lg:min-h-[82px] xl:min-h-[88px] border-r border-b border-[#E4E4E7] bg-[#FAFAFA]"
+                          className="min-h-[64px] sm:min-h-[78px] lg:min-h-[80px] xl:min-h-[88px] border-r border-b border-[#E4E4E7] bg-[#FAFAFA]"
                         />
                       );
                     }
@@ -926,7 +926,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                             : 'Double-tap to add transaction'
                         }
                         style={{ backgroundColor: cellBgColor }}
-                        className={`group relative min-h-[72px] sm:min-h-[80px] lg:min-h-[82px] xl:min-h-[88px] border-r border-b border-[#E4E4E7] px-1 py-1.5 sm:p-2 text-left flex flex-col justify-between transition cursor-pointer select-none touch-manipulation focus:outline-none ${
+                        className={`group relative min-h-[64px] sm:min-h-[78px] lg:min-h-[80px] xl:min-h-[88px] border-r border-b border-[#E4E4E7] p-1 sm:p-2 text-left flex flex-col justify-between transition cursor-pointer select-none touch-manipulation focus:outline-none ${
                           isSelected
                             ? 'ring-2 ring-inset ring-[#18181B] z-10'
                             : 'hover:brightness-[0.98]'
@@ -935,7 +935,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                         <div className="flex items-start justify-between gap-0.5 w-full">
                           <span
                             style={{ color: dayNumberColor }}
-                            className="text-xs sm:text-[13px] font-medium leading-none tracking-tight"
+                            className="text-[10.5px] sm:text-xs font-medium leading-none tracking-tight"
                           >
                             {dayNumStr}
                           </span>
@@ -963,7 +963,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                           )}
                         </div>
 
-                        {/* ค่าเงินในช่องวันที่บนมือถือ 11.5px */}
+                        {/* ตัวเลขค่าเงินขนาดเท่ากับเลขวันที่ในช่อง (text-[10.5px] sm:text-xs) */}
                         <div
                           className={`w-full space-y-0.5 pt-1 ${
                             isFuture && !includeFutureBills ? 'opacity-55' : ''
@@ -972,7 +972,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                           {summary && summary.income > 0 && (
                             <div
                               style={{ color: incomeTextColor }}
-                              className="text-[11.5px] sm:text-xs font-medium leading-tight tracking-tighter sm:tracking-normal whitespace-nowrap overflow-hidden"
+                              className="text-[10.5px] sm:text-xs font-medium leading-tight tracking-tighter sm:tracking-normal whitespace-nowrap overflow-hidden"
                             >
                               <span className="sm:hidden">
                                 +
@@ -1004,7 +1004,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                           {summary && summary.expense > 0 && (
                             <div
                               style={{ color: expenseTextColor }}
-                              className="text-[11.5px] sm:text-xs font-medium leading-tight tracking-tighter sm:tracking-normal whitespace-nowrap overflow-hidden"
+                              className="text-[10.5px] sm:text-xs font-medium leading-tight tracking-tighter sm:tracking-normal whitespace-nowrap overflow-hidden"
                             >
                               <span className="sm:hidden">
                                 -
