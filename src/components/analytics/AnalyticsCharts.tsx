@@ -219,19 +219,17 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
 }) => {
   const locale = lang === 'th' ? 'th-TH' : 'en-US';
 
-  const [hoveredBarIdx, setHoveredBarIdx] = useState<number | null>(null);
+  const [activeBarIdx, setActiveBarIdx] = useState<number | null>(null);
   const [hoveredTrendIdx, setHoveredTrendIdx] = useState<number | null>(null);
   const [hoveredSliceKey, setHoveredSliceKey] = useState<string | null>(null);
   const [rankingType, setRankingType] = useState<'expense' | 'income'>(
     'expense'
   );
 
-  // Full View Modals
   const [barFullViewOpen, setBarFullViewOpen] = useState<boolean>(false);
   const [trendFullViewOpen, setTrendFullViewOpen] = useState<boolean>(false);
   const [donutFullViewOpen, setDonutFullViewOpen] = useState<boolean>(false);
 
-  // Color Picker States
   const [barPickerOpen, setBarPickerOpen] = useState<boolean>(false);
   const [trendPickerOpen, setTrendPickerOpen] = useState<boolean>(false);
   const [donutPickerOpen, setDonutPickerOpen] = useState<boolean>(false);
@@ -324,18 +322,17 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
     return maxVal > 0 ? maxVal : 1;
   }, [monthlyBars]);
 
-  const hoveredBarTooltipMeta = useMemo(() => {
-    if (hoveredBarIdx === null || !monthlyBars[hoveredBarIdx]) return null;
-    const item = monthlyBars[hoveredBarIdx];
+  const activeBarTooltipMeta = useMemo(() => {
+    if (activeBarIdx === null || !monthlyBars[activeBarIdx]) return null;
+    const item = monthlyBars[activeBarIdx];
     const totalCols = Math.max(1, monthlyBars.length);
-    const rawCenterPct = ((hoveredBarIdx + 0.5) / totalCols) * 100;
+    const rawCenterPct = ((activeBarIdx + 0.5) / totalCols) * 100;
     const clampedLeftPct = Math.max(18, Math.min(82, rawCenterPct));
     const netVal =
       typeof item.net === 'number' ? item.net : item.income - item.expense;
     return { item, netVal, leftPct: clampedLeftPct };
-  }, [hoveredBarIdx, monthlyBars]);
+  }, [activeBarIdx, monthlyBars]);
 
-  // ขยายความสูงและขนาดแกนของ Cumulative Net Trend ให้อ่านชัดและรองรับ Slide Horizontally
   const trendSvg = useMemo(() => {
     const width = 680;
     const height = 250;
@@ -410,7 +407,6 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
     };
   }, [trendPoints]);
 
-  // Donut Segments
   const donutMeta = useMemo(() => {
     const total = categorySlices.reduce(
       (sum, s) => sum + Math.max(0, s.amount),
@@ -475,7 +471,6 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
     return { total, segments };
   }, [categorySlices, customByCat]);
 
-  // Ranking Top 10 (รองรับทั้ง currentWindowTx และ fallback topTransactions)
   const rankingList = useMemo(() => {
     if (currentWindowTx.length > 0) {
       const catMap = new Map<
@@ -535,7 +530,6 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
     customByCat,
   ]);
 
-  // Inspect items for Full View modals
   const barInspectItems = useMemo<ChartInspectItem[]>(() => {
     return monthlyBars.map((b, idx) => ({
       id: String(idx),
@@ -569,28 +563,27 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
   }, [donutMeta.segments, currency, locale]);
 
   const renderGroupedBarPlot = (inFullView = false) => (
-    <div className="relative pt-8 pb-2">
-      {/* Floating Tooltip */}
-      {hoveredBarTooltipMeta && (
+    <div className="relative pt-9 pb-2">
+      {activeBarTooltipMeta && (
         <div
-          style={{ left: `${hoveredBarTooltipMeta.leftPct}%` }}
+          style={{ left: `${activeBarTooltipMeta.leftPct}%` }}
           className="pointer-events-none absolute top-0 -translate-x-1/2 z-20 rounded-2xl bg-[#18181B] text-white px-3 py-1.5 text-[11px] shadow-lg whitespace-nowrap tabular-nums"
         >
           <span className="font-medium mr-2">
-            {hoveredBarTooltipMeta.item.label}
+            {activeBarTooltipMeta.item.label}
           </span>
           <span className="text-emerald-300 mr-2">
-            +{formatMoney(hoveredBarTooltipMeta.item.income, currency, locale)}
+            +{formatMoney(activeBarTooltipMeta.item.income, currency, locale)}
           </span>
           <span className="text-rose-300">
-            -{formatMoney(hoveredBarTooltipMeta.item.expense, currency, locale)}
+            -{formatMoney(activeBarTooltipMeta.item.expense, currency, locale)}
           </span>
         </div>
       )}
 
       <div
-        className={`grid gap-2.5 sm:gap-3 items-end ${
-          inFullView ? 'h-[260px]' : 'h-[200px] sm:h-[215px]'
+        className={`grid gap-2.5 sm:gap-3.5 items-end ${
+          inFullView ? 'h-[260px]' : 'h-[205px] sm:h-[220px]'
         }`}
         style={{
           gridTemplateColumns: `repeat(${Math.max(
@@ -608,20 +601,24 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
             bar.expense > 0 ? 6 : 0,
             Math.round((bar.expense / maxBarValue) * 100)
           );
-          const isHovered = hoveredBarIdx === idx;
+          const isActive = activeBarIdx === idx;
           const shortMonth = bar.shortLabel || bar.label.slice(0, 3);
 
           return (
             <button
               key={`${bar.yearMonth || bar.label}-${idx}`}
               type="button"
-              onMouseEnter={() => setHoveredBarIdx(idx)}
-              onMouseLeave={() => setHoveredBarIdx(null)}
+              onPointerEnter={(e) => {
+                if (e.pointerType === 'mouse') setActiveBarIdx(idx);
+              }}
+              onPointerLeave={(e) => {
+                if (e.pointerType === 'mouse') setActiveBarIdx(null);
+              }}
               onClick={() =>
-                setHoveredBarIdx((prev) => (prev === idx ? null : idx))
+                setActiveBarIdx((prev) => (prev === idx ? null : idx))
               }
-              className={`h-full flex flex-col justify-end items-center gap-2 rounded-xl px-1 pt-2 transition cursor-pointer ${
-                isHovered ? 'bg-[#F7F7F6]' : 'hover:bg-[#F7F7F6]/70'
+              className={`h-full flex flex-col justify-end items-center gap-2 rounded-xl px-1.5 pt-2 transition cursor-pointer touch-manipulation ${
+                isActive ? 'bg-[#F7F7F6] ring-1 ring-[#18181B]/10' : 'hover:bg-[#F7F7F6]/70'
               }`}
             >
               <div className="flex-1 w-full flex items-end justify-center gap-1.5">
@@ -630,17 +627,21 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                     height: `${incPct}%`,
                     backgroundColor: barColors.income,
                   }}
-                  className="w-2.5 sm:w-3 rounded-t-full transition-all duration-300"
+                  className="w-4 sm:w-5 rounded-t-lg transition-all duration-300"
                 />
                 <div
                   style={{
                     height: `${expPct}%`,
                     backgroundColor: barColors.expense,
                   }}
-                  className="w-2.5 sm:w-3 rounded-t-full transition-all duration-300"
+                  className="w-4 sm:w-5 rounded-t-lg transition-all duration-300"
                 />
               </div>
-              <span className="text-[11px] text-[#52525B] whitespace-nowrap">
+              <span
+                className={`text-[11px] whitespace-nowrap ${
+                  isActive ? 'text-[#18181B] font-medium' : 'text-[#52525B]'
+                }`}
+              >
                 {shortMonth}
               </span>
             </button>
@@ -758,8 +759,12 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                   fill={isActive ? trendLineColor : '#FFFFFF'}
                   stroke={trendLineColor}
                   strokeWidth={isActive ? 2.5 : 1.8}
-                  onMouseEnter={() => setHoveredTrendIdx(pt.idx)}
-                  onMouseLeave={() => setHoveredTrendIdx(null)}
+                  onPointerEnter={(e) => {
+                    if (e.pointerType === 'mouse') setHoveredTrendIdx(pt.idx);
+                  }}
+                  onPointerLeave={(e) => {
+                    if (e.pointerType === 'mouse') setHoveredTrendIdx(null);
+                  }}
                   onClick={() =>
                     setHoveredTrendIdx((prev) =>
                       prev === pt.idx ? null : pt.idx
@@ -790,42 +795,41 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
   };
 
   const renderDonutSvg = (sizeClass: string) => {
+    const activeKey = hoveredSliceKey ?? drillCategoryId;
     const activeSeg =
-      donutMeta.segments.find(
-        (s) => s.key === (hoveredSliceKey || drillCategoryId)
-      ) || null;
+      donutMeta.segments.find((s) => s.key === activeKey) || null;
 
     return (
       <div className={`relative ${sizeClass} flex items-center justify-center`}>
         <svg viewBox="0 0 200 200" className="h-full w-full overflow-visible">
           {donutMeta.segments.map((seg) => {
-            const isHighlighted =
-              hoveredSliceKey === seg.key || drillCategoryId === seg.key;
+            const isHighlighted = activeKey === seg.key;
             return (
               <g
                 key={seg.key}
-                onMouseEnter={() => setHoveredSliceKey(seg.key)}
-                onMouseLeave={() => setHoveredSliceKey(null)}
-                onClick={() =>
+                onPointerEnter={(e) => {
+                  if (e.pointerType === 'mouse') setHoveredSliceKey(seg.key);
+                }}
+                onPointerLeave={(e) => {
+                  if (e.pointerType === 'mouse') setHoveredSliceKey(null);
+                }}
+                onClick={() => {
+                  setHoveredSliceKey(null);
                   onSelectDrillCategory(
                     drillCategoryId === seg.key ? null : seg.key
-                  )
-                }
+                  );
+                }}
                 style={{
                   transform: isHighlighted ? 'scale(1.04)' : 'scale(1)',
                   transformOrigin: '100px 100px',
                   transition: 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
                 }}
-                className="cursor-pointer"
+                className="cursor-pointer touch-manipulation"
               >
                 <path
                   d={seg.pathD}
                   fill={seg.color}
-                  opacity={
-                    (hoveredSliceKey || drillCategoryId) && !isHighlighted
-                      ? 0.55
-                      : 1
-                  }
+                  opacity={activeKey && !isHighlighted ? 0.55 : 1}
                 />
                 {seg.showInsidePct && (
                   <text
@@ -869,7 +873,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
     <div className="space-y-5">
       {/* แถวที่ 1: Income vs Expense + Cumulative Net Trend */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-stretch">
-        {/* 1. Grouped Bar Chart: Income vs Expense (Slide Horizontally ไม่ให้แท่งและชื่อเดือนเบียด) */}
+        {/* 1. Grouped Bar Chart: Income vs Expense */}
         <section className="md:col-span-6 rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 flex flex-col justify-between space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-2.5">
             <div>
@@ -899,22 +903,22 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                 onClick={() => setBarPickerOpen((prev) => !prev)}
                 className={`rounded-full px-2.5 py-1 text-xs transition cursor-pointer whitespace-nowrap ${
                   barPickerOpen
-                    ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium'
+                    ? 'bg-[#18181B] text-white'
                     : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10'
                 }`}
               >
                 🎨 {lang === 'th' ? 'สีกราฟ' : 'Colors'}
               </button>
 
-              <div className="inline-flex rounded-full bg-[#F7F7F6] p-0.5 ring-1 ring-[#18181B]/10 text-xs">
+              <div className="inline-flex rounded-full bg-[#F7F7F6] p-0.5 ring-1 ring-[#18181B]/8 text-xs">
                 {([6, 12] as const).map((mCount) => (
                   <button
                     key={mCount}
                     type="button"
                     onClick={() => onChangeBarMonthsCount(mCount)}
-                    className={`rounded-full px-2.5 py-1 transition cursor-pointer ${
+                    className={`rounded-full px-3 py-1 transition cursor-pointer ${
                       barMonthsCount === mCount
-                        ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium'
+                        ? 'bg-[#18181B] text-white shadow-2xs'
                         : 'text-[#71717A] hover:text-[#18181B]'
                     }`}
                   >
@@ -982,8 +986,8 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
             <div
               className={
                 barMonthsCount === 12
-                  ? 'min-w-[540px] w-full'
-                  : 'min-w-[340px] w-full'
+                  ? 'min-w-[680px] w-full'
+                  : 'min-w-[380px] w-full'
               }
             >
               {renderGroupedBarPlot(false)}
@@ -991,7 +995,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
           </div>
         </section>
 
-        {/* 2. Smooth Trend Line Chart: Cumulative Net Trend (ขยายใหญ่ขึ้น + Slide Horizontally) */}
+        {/* 2. Smooth Trend Line Chart: Cumulative Net Trend */}
         <section className="md:col-span-6 rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 flex flex-col justify-between space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-2.5">
             <div>
@@ -1025,20 +1029,20 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                 onClick={() => setTrendPickerOpen((prev) => !prev)}
                 className={`rounded-full px-2.5 py-1 text-xs transition cursor-pointer whitespace-nowrap ${
                   trendPickerOpen
-                    ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium'
+                    ? 'bg-[#18181B] text-white'
                     : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10'
                 }`}
               >
                 🎨 {lang === 'th' ? 'สีกราฟ' : 'Colors'}
               </button>
 
-              <div className="inline-flex rounded-full bg-[#F7F7F6] p-0.5 ring-1 ring-[#18181B]/10 text-xs">
+              <div className="inline-flex rounded-full bg-[#F7F7F6] p-0.5 ring-1 ring-[#18181B]/8 text-xs">
                 <button
                   type="button"
                   onClick={() => onChangeTrendMode('cumulative_savings')}
-                  className={`rounded-full px-2.5 py-1 transition cursor-pointer ${
+                  className={`rounded-full px-3 py-1 transition cursor-pointer ${
                     trendMode === 'cumulative_savings'
-                      ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium'
+                      ? 'bg-[#18181B] text-white shadow-2xs'
                       : 'text-[#71717A] hover:text-[#18181B]'
                   }`}
                 >
@@ -1047,9 +1051,9 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                 <button
                   type="button"
                   onClick={() => onChangeTrendMode('daily_expense')}
-                  className={`rounded-full px-2.5 py-1 transition cursor-pointer ${
+                  className={`rounded-full px-3 py-1 transition cursor-pointer ${
                     trendMode === 'daily_expense'
-                      ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium'
+                      ? 'bg-[#18181B] text-white shadow-2xs'
                       : 'text-[#71717A] hover:text-[#18181B]'
                   }`}
                 >
@@ -1098,7 +1102,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
         </section>
       </div>
 
-      {/* แถวที่ 2: Category Breakdown (Donut) + Bill Amount Ranking TOP 10 (โชว์ 6 แถวแรก) */}
+      {/* แถวที่ 2: Category Breakdown (Donut) + Bill Amount Ranking TOP 10 */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-stretch">
         {/* 3. Category Breakdown */}
         <section className="md:col-span-5 rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 flex flex-col justify-between space-y-4">
@@ -1139,20 +1143,20 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                 onClick={() => setDonutPickerOpen((prev) => !prev)}
                 className={`rounded-full px-2.5 py-1 text-xs transition cursor-pointer whitespace-nowrap ${
                   donutPickerOpen
-                    ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium'
+                    ? 'bg-[#18181B] text-white'
                     : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10'
                 }`}
               >
                 🎨 {lang === 'th' ? 'สีกราฟ' : 'Colors'}
               </button>
 
-              <div className="inline-flex rounded-full bg-[#F7F7F6] p-0.5 ring-1 ring-[#18181B]/10 text-xs">
+              <div className="inline-flex rounded-full bg-[#F7F7F6] p-0.5 ring-1 ring-[#18181B]/8 text-xs">
                 <button
                   type="button"
                   onClick={() => onChangeDonutFocusType('expense')}
                   className={`rounded-full px-3 py-1 transition cursor-pointer ${
                     donutFocusType === 'expense'
-                      ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium'
+                      ? 'bg-[#18181B] text-white shadow-2xs'
                       : 'text-[#71717A] hover:text-[#18181B]'
                   }`}
                 >
@@ -1163,7 +1167,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                   onClick={() => onChangeDonutFocusType('income')}
                   className={`rounded-full px-3 py-1 transition cursor-pointer ${
                     donutFocusType === 'income'
-                      ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium'
+                      ? 'bg-[#18181B] text-white shadow-2xs'
                       : 'text-[#71717A] hover:text-[#18181B]'
                   }`}
                 >
@@ -1218,7 +1222,8 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                 {renderDonutSvg('h-52 w-52 sm:h-56 sm:w-56')}
               </div>
 
-              <div className="space-y-1.5 max-h-[175px] overflow-y-auto pr-1 tabular-nums">
+              {/* เพิ่ม p-1.5 และใช้ ring-inset เพื่อไม่ให้ขอบปุ่มสีดำโดนกินขอบทั้งบนมือถือและ iPad */}
+              <div className="space-y-1.5 max-h-[200px] overflow-y-auto p-1.5 -mx-1.5 tabular-nums">
                 {donutMeta.segments.map((seg) => {
                   const isSel = drillCategoryId === seg.key;
                   return (
@@ -1228,9 +1233,9 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                       onClick={() =>
                         onSelectDrillCategory(isSel ? null : seg.key)
                       }
-                      className={`w-full rounded-2xl px-3 py-2 text-xs flex items-center justify-between gap-2 transition cursor-pointer ${
+                      className={`w-full rounded-2xl px-3.5 py-2.5 text-xs flex items-center justify-between gap-2 transition cursor-pointer ${
                         isSel
-                          ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium'
+                          ? 'bg-white text-[#18181B] ring-2 ring-inset ring-[#18181B] font-medium'
                           : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B]'
                       }`}
                     >
@@ -1255,7 +1260,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
           )}
         </section>
 
-        {/* 4. Bill Amount Ranking TOP 10 (โชว์ 6 แถวแรกก่อนเลื่อน เพื่อไม่ให้เหลือพื้นที่ว่างด้านล่าง) */}
+        {/* 4. Bill Amount Ranking TOP 10 */}
         <section className="md:col-span-7 rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 flex flex-col space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
@@ -1266,8 +1271,8 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
               </h2>
               <p className="text-xs text-[#71717A]">
                 {lang === 'th'
-                  ? 'แสดง 6 อันดับแรก เลื่อนลงดู #7–10 · แตะเพื่อแก้ไขหรือลบ'
-                  : 'Showing top 6, scroll for #7–10 · Tap to edit or delete'}
+                  ? 'แสดงอันดับสูงสุด เลื่อนลงดูเพิ่มได้ · แตะเพื่อแก้ไขหรือลบ'
+                  : 'Top bills · Scroll for more · Tap to edit or delete'}
               </p>
             </div>
 
@@ -1278,7 +1283,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                   prev === 'expense' ? 'income' : 'expense'
                 )
               }
-              className="rounded-full bg-white hover:bg-[#F7F7F6] text-[#18181B] ring-2 ring-[#18181B] px-3.5 py-1.5 text-xs font-medium inline-flex items-center gap-1.5 transition cursor-pointer shrink-0"
+              className="rounded-full gf-tactile-dark px-4 py-1.5 text-xs text-white inline-flex items-center gap-1.5 cursor-pointer shrink-0"
             >
               <span>
                 {rankingType === 'expense'
@@ -1300,7 +1305,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                 : 'No transactions in this view'}
             </div>
           ) : (
-            <div className="flex-1 max-h-[420px] overflow-y-auto overscroll-contain divide-y divide-[#18181B]/6 pr-1 tabular-nums">
+            <div className="flex-1 max-h-[470px] overflow-y-auto overscroll-contain divide-y divide-[#18181B]/6 pr-1 tabular-nums">
               {rankingList.map((item, idx) => {
                 const { tx, categoryName, categoryIcon, categoryColor, accountName } =
                   item;
@@ -1380,10 +1385,10 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
         lang={lang}
         inspectItems={barInspectItems}
         selectedInspectId={
-          hoveredBarIdx !== null ? String(hoveredBarIdx) : null
+          activeBarIdx !== null ? String(activeBarIdx) : null
         }
         onSelectInspectId={(id) =>
-          setHoveredBarIdx(id !== null ? Number(id) : null)
+          setActiveBarIdx(id !== null ? Number(id) : null)
         }
         onClose={() => setBarFullViewOpen(false)}
       >

@@ -40,7 +40,6 @@ export const AnalyticsFilterDeck: React.FC<AnalyticsFilterDeckProps> = ({
 }) => {
   const [showCategoryPicker, setShowCategoryPicker] = useState<boolean>(false);
 
-  // Refs สำหรับแสงสะท้อน Frosted Acrylic แบบ GPU-only (นิ่งลื่น ไม่กระตุก)
   const deckRef = useRef<HTMLDivElement | null>(null);
   const glareRef = useRef<HTMLDivElement | null>(null);
   const boundsRef = useRef<{
@@ -212,10 +211,10 @@ export const AnalyticsFilterDeck: React.FC<AnalyticsFilterDeckProps> = ({
         />
       </div>
 
-      <div className="relative z-10 space-y-4">
-        {/* แถวบน: ชื่อหน้า + ป้ายช่วงวันที่ + ปุ่ม Comparison Mode (Analyze 2 Columns) */}
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-          <div className="space-y-0.5">
+      <div className="relative z-10 space-y-3.5">
+        {/* แถวที่ 1: ชื่อหน้า Analytics (ซ้าย) + ปุ่ม Comparison Mode (ขวา) อยู่ระดับเดียวกัน */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[11px] uppercase tracking-wider text-[#71717A]">
                 {profileName}
@@ -229,52 +228,51 @@ export const AnalyticsFilterDeck: React.FC<AnalyticsFilterDeckProps> = ({
             </h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {/* ปุ่มลัดช่วงเวลา (Date Range Presets) */}
-            <div className="inline-flex flex-wrap items-center gap-1 rounded-2xl bg-white/75 p-1 ring-1 ring-[#18181B]/8">
-              {rangeOptions.map((opt) => {
-                const isActive = filter.rangePreset === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() =>
-                      onChangeFilter({
-                        ...filter,
-                        rangePreset: opt.id,
-                      })
-                    }
-                    className={`rounded-xl px-3 py-1.5 text-xs transition cursor-pointer ${
-                      isActive
-                        ? 'bg-[#18181B] text-white shadow-2xs'
-                        : 'text-[#52525B] hover:text-[#18181B]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
+          <button
+            type="button"
+            onClick={onToggleComparisonMode}
+            className={`rounded-2xl px-4 py-2 text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+              comparisonMode ? 'gf-tactile-dark' : 'gf-tactile-light'
+            }`}
+          >
+            <span>⇄</span>
+            <span>
+              {comparisonMode
+                ? lang === 'th'
+                  ? 'ปิดโหมดเปรียบเทียบ'
+                  : 'Exit Compare'
+                : lang === 'th'
+                  ? 'เปรียบเทียบ 2 คอลัมน์'
+                  : 'Comparison Mode'}
+            </span>
+          </button>
+        </div>
 
-            {/* ปุ่มเปิด/ปิด Comparison Mode (Analyze 2 Columns) */}
-            <button
-              type="button"
-              onClick={onToggleComparisonMode}
-              className={`rounded-2xl px-4 py-2 text-xs flex items-center gap-1.5 cursor-pointer ${
-                comparisonMode ? 'gf-tactile-dark' : 'gf-tactile-light'
-              }`}
-            >
-              <span>⇄</span>
-              <span>
-                {comparisonMode
-                  ? lang === 'th'
-                    ? 'ปิดโหมดเปรียบเทียบ'
-                    : 'Exit Compare'
-                  : lang === 'th'
-                    ? 'เปรียบเทียบ 2 คอลัมน์'
-                    : 'Comparison Mode'}
-              </span>
-            </button>
+        {/* แถวที่ 2: แถบปุ่มลัดช่วงเวลา 5 ช่วง เรียงแถวเดียวเรียบร้อย (เลื่อนแนวนอนได้บนจอแคบ) */}
+        <div className="w-full overflow-x-auto py-0.5">
+          <div className="inline-flex items-center gap-1 rounded-2xl bg-white/80 p-1 ring-1 ring-[#18181B]/8 min-w-max">
+            {rangeOptions.map((opt) => {
+              const isActive = filter.rangePreset === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() =>
+                    onChangeFilter({
+                      ...filter,
+                      rangePreset: opt.id,
+                    })
+                  }
+                  className={`rounded-xl px-3.5 py-1.5 text-xs transition cursor-pointer whitespace-nowrap ${
+                    isActive
+                      ? 'bg-[#18181B] text-white shadow-2xs'
+                      : 'text-[#52525B] hover:text-[#18181B]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -318,12 +316,10 @@ export const AnalyticsFilterDeck: React.FC<AnalyticsFilterDeckProps> = ({
           </div>
         )}
 
-        {/* เส้นคั่นโปร่งแสง */}
         <div className="border-t border-[#18181B]/8" />
 
-        {/* แถวตัวกรอง 4 มิติ: ประเภทธุรกรรม + บัญชี/กระเป๋าเงิน + แท็ก + ปุ่มเลือกหลายหมวดหมู่ */}
+        {/* แถวตัวกรอง 4 มิติ */}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center">
-          {/* 1. ประเภทธุรกรรม */}
           <div className="md:col-span-4 inline-flex rounded-2xl bg-white/75 p-1 ring-1 ring-[#18181B]/8 text-xs">
             {typeOptions.map((tp) => {
               const active = filter.type === tp.id;
@@ -344,7 +340,6 @@ export const AnalyticsFilterDeck: React.FC<AnalyticsFilterDeckProps> = ({
             })}
           </div>
 
-          {/* 2. ช่องทางการจ่ายเงิน (Accounts / Wallets) */}
           <div className="md:col-span-3">
             <DropdownSelect
               value={filter.accountId}
@@ -364,7 +359,6 @@ export const AnalyticsFilterDeck: React.FC<AnalyticsFilterDeckProps> = ({
             />
           </div>
 
-          {/* 3. แท็กพฤติกรรม (Tags) */}
           <div className="md:col-span-2">
             <DropdownSelect
               value={filter.tagId}
@@ -380,7 +374,6 @@ export const AnalyticsFilterDeck: React.FC<AnalyticsFilterDeckProps> = ({
             />
           </div>
 
-          {/* 4. ปุ่มเปิดเลือกหมวดหมู่ (รองรับเลือกเทียบ 2-3 หมวด) + ปุ่มล้างตัวกรอง */}
           <div className="md:col-span-3 flex items-center gap-2">
             <button
               type="button"
@@ -418,7 +411,7 @@ export const AnalyticsFilterDeck: React.FC<AnalyticsFilterDeckProps> = ({
           </div>
         </div>
 
-        {/* แผงเลือกหมวดหมู่หลายรายการ (Multi-Select Category Chips) */}
+        {/* แผงเลือกหมวดหมู่หลายรายการ */}
         {showCategoryPicker && (
           <div className="rounded-2xl bg-white/80 p-3.5 ring-1 ring-white/95 space-y-2">
             <div className="flex items-center justify-between text-[11px] text-[#71717A]">

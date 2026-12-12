@@ -258,6 +258,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
   const [fullViewOpen, setFullViewOpen] = useState<boolean>(false);
   const [resetViewSignal, setResetViewSignal] = useState<number>(0);
   const [hoveredSliceId, setHoveredSliceId] = useState<string | null>(null);
+  const [pinnedSliceId, setPinnedSliceId] = useState<string | null>(null);
   const [saveFeedback, setSaveFeedback] = useState<string>('');
 
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -265,7 +266,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
   const meshesRef = useRef<THREE.Mesh[]>([]);
   const pauseRotationRef = useRef<boolean>(pauseRotation);
   const explodeAllRef = useRef<boolean>(explodeAll);
-  const hoveredIdRef = useRef<string | null>(hoveredSliceId);
+  const activeHighlightIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     pauseRotationRef.current = pauseRotation;
@@ -276,8 +277,8 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
   }, [explodeAll]);
 
   useEffect(() => {
-    hoveredIdRef.current = hoveredSliceId;
-  }, [hoveredSliceId]);
+    activeHighlightIdRef.current = hoveredSliceId || pinnedSliceId;
+  }, [hoveredSliceId, pinnedSliceId]);
 
   const yearOptions = useMemo(() => {
     const years = new Set<number>([selectedYear, new Date().getFullYear()]);
@@ -390,7 +391,6 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
     orbitStateRef.current.targetZoom = 6.1;
   }, [resetViewSignal]);
 
-  // Mount Three.js 3D Pie / Donut Chart (รองรับทั้งการ์ดปกติและ Full View Modal)
   useEffect(() => {
     const container = fullViewOpen ? fullViewMountRef.current : mountRef.current;
     if (!container || slices.length === 0) {
@@ -415,22 +415,40 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    const ambientLight = new THREE.AmbientLight(0xffffff, 1.35);
+    const ambientLight = new THREE.AmbientLight(0xffffff, 1.32);
     scene.add(ambientLight);
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.45);
-    keyLight.position.set(4.5, 7.5, 6.5);
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.48);
+    keyLight.position.set(4.2, 7.2, 6.2);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.width = 1024;
+    keyLight.shadow.mapSize.height = 1024;
+    keyLight.shadow.camera.near = 1;
+    keyLight.shadow.camera.far = 25;
+    keyLight.shadow.bias = -0.0005;
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0xf8fafc, 0.75);
+    const rimLight = new THREE.DirectionalLight(0xf8fafc, 0.72);
     rimLight.position.set(-5.5, -3.5, 4.5);
     scene.add(rimLight);
 
+    // เงาตกกระทบพื้นจริง (Ground Shadow Plane)
+    const shadowPlaneGeo = new THREE.PlaneGeometry(10, 10);
+    const shadowPlaneMat = new THREE.ShadowMaterial({ opacity: 0.16 });
+    const shadowPlane = new THREE.Mesh(shadowPlaneGeo, shadowPlaneMat);
+    shadowPlane.position.set(0, -1.52, -0.4);
+    shadowPlane.rotation.x = -Math.PI / 2;
+    shadowPlane.receiveShadow = true;
+    scene.add(shadowPlane);
+
     const pivotGroup = new THREE.Group();
+    pivotGroup.position.y = 0.14;
     scene.add(pivotGroup);
 
     const outerRadius = 1.78;
@@ -443,8 +461,8 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
       bevelSize
     );
 
-    const createdGeometries: THREE.BufferGeometry[] = [];
-    const createdMaterials: THREE.Material[] = [];
+    const createdGeometries: THREE.BufferGeometry[] = [shadowPlaneGeo];
+    const createdMaterials: THREE.Material[] = [shadowPlaneMat];
     const createdMeshes: THREE.Mesh[] = [];
     const explodeDistance = computedLayouts.length > 1 ? 0.34 : 0;
 
@@ -480,6 +498,8 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
       createdMaterials.push(material);
 
       const mesh = new THREE.Mesh(geometry, material);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
 
       const baseDir = new THREE.Vector3(
         Math.cos(item.midAngle),
@@ -513,9 +533,24 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
     let isDragging = false;
     let prevX = 0;
     let prevY = 0;
+    let downX = 0;
+    let downY = 0;
+    let totalDragDist = 0;
     let prevPinchDist = 0;
 
     const activePointers = new Map<number, { x: number; y: number }>();
+
+    const raycastAtClientPoint = (clientX: number, clientY: number): string | null => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      const ndc = new THREE.Vector2(
+        ((clientX - rect.left) / rect.width) * 2 - 1,
+        -((clientY - rect.top) / rect.height) * 2 + 1
+      );
+      raycaster.setFromCamera(ndc, camera);
+      const hits = raycaster.intersectObjects(createdMeshes, false);
+      return hits.length > 0 ? (hits[0].object.userData.sliceId as string) : null;
+    };
 
     const handlePointerDown = (e: PointerEvent) => {
       activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -523,8 +558,12 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
         isDragging = true;
         prevX = e.clientX;
         prevY = e.clientY;
+        downX = e.clientX;
+        downY = e.clientY;
+        totalDragDist = 0;
       } else if (activePointers.size === 2) {
         isDragging = false;
+        totalDragDist = 999;
         const pts = Array.from(activePointers.values());
         prevPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
       }
@@ -535,10 +574,12 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
         activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       }
 
-      const rect = renderer.domElement.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-        pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      if (e.pointerType === 'mouse') {
+        const rect = renderer.domElement.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+          pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        }
       }
 
       if (activePointers.size === 2) {
@@ -558,6 +599,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
       if (isDragging) {
         const dx = e.clientX - prevX;
         const dy = e.clientY - prevY;
+        totalDragDist += Math.hypot(dx, dy);
         prevX = e.clientX;
         prevY = e.clientY;
         orbitStateRef.current.targetRotY += dx * 0.0085;
@@ -569,9 +611,22 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
     };
 
     const handlePointerUp = (e: PointerEvent) => {
+      const movedFromDown = Math.hypot(e.clientX - downX, e.clientY - downY);
+      const wasSingleTap =
+        activePointers.size === 1 && totalDragDist < 10 && movedFromDown < 10;
+
       activePointers.delete(e.pointerId);
       if (activePointers.size < 2) prevPinchDist = 0;
       if (activePointers.size === 0) isDragging = false;
+
+      // แตะที่ชิ้นส่วน 3D โดยตรงเพื่อโชว์การ์ดข้อมูลเล็กๆ (แตะชิ้นอื่นเพื่อย้ายดูต่อได้ทันที)
+      if (wasSingleTap) {
+        const hitId = raycastAtClientPoint(e.clientX, e.clientY);
+        setPinnedSliceId((prev) => {
+          if (!hitId) return null;
+          return prev === hitId ? null : hitId;
+        });
+      }
     };
 
     const handlePointerLeave = () => {
@@ -579,6 +634,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
       prevPinchDist = 0;
       isDragging = false;
       pointerNdc.set(-99, -99);
+      setHoveredSliceId(null);
     };
 
     const handleWheel = (e: WheelEvent) => {
@@ -636,13 +692,11 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
           hits.length > 0
             ? (hits[0].object.userData.sliceId as string)
             : null;
-        if (hitId !== hoveredIdRef.current) {
-          setHoveredSliceId(hitId);
-        }
+        setHoveredSliceId((prev) => (prev === hitId ? prev : hitId));
       }
 
       const isExploded = explodeAllRef.current;
-      const activeHover = hoveredIdRef.current;
+      const activeHighlight = activeHighlightIdRef.current;
 
       for (const mesh of createdMeshes) {
         const {
@@ -659,13 +713,13 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
           currentPos: THREE.Vector3;
         };
 
-        const isHovered = activeHover === sliceId;
+        const isHighlighted = activeHighlight === sliceId;
         const targetVec = new THREE.Vector3(0, 0, 0);
 
         if (isExploded) {
           targetVec.addScaledVector(explodeDir, expDist);
         }
-        if (isHovered) {
+        if (isHighlighted) {
           targetVec.addScaledVector(baseDir, 0.18);
           targetVec.z += 0.22;
         }
@@ -705,10 +759,11 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
     consoleOpen,
   ]);
 
-  const hoveredSlice = useMemo(
-    () => slices.find((s) => s.id === hoveredSliceId) || null,
-    [slices, hoveredSliceId]
-  );
+  const activeSlice = useMemo(() => {
+    const id = hoveredSliceId || pinnedSliceId;
+    if (!id) return null;
+    return slices.find((s) => s.id === id) || null;
+  }, [slices, hoveredSliceId, pinnedSliceId]);
 
   const monthNames = lang === 'th' ? MONTH_LABELS_TH : MONTH_LABELS_EN;
 
@@ -752,8 +807,8 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
 
   return (
     <section className="rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 space-y-4">
-      {/* Row 1: Title + Single-Row Horizontally Scrollable Action Toolbar (ไม่ตกบรรทัดและขอบปุ่มไม่หาย) */}
-      <div className="space-y-3">
+      {/* Row 1: Title + Single-Row Horizontally Scrollable Tactile Toolbar */}
+      <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="flex flex-wrap items-center gap-2">
@@ -773,19 +828,19 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
             </div>
             <p className="text-xs text-[#71717A] mt-0.5">
               {lang === 'th'
-                ? 'เปิดเต็มจอเพื่อหมุนและซูม 2 นิ้ว · ลากเพื่อหมุน 360°'
-                : 'Open Full View to rotate pie, pan view & pinch-zoom with 2 fingers'}
+                ? 'แตะที่ชิ้นส่วนเพื่อดูยอด · เปิดเต็มจอเพื่อหมุนและซูม 2 นิ้ว'
+                : 'Tap any slice to inspect · Open Full View to rotate & pinch-zoom'}
             </p>
           </div>
         </div>
 
-        {/* แถบปุ่มเครื่องมือ 6 ปุ่ม เรียงแถวเดียวแบบ Slide Horizontally พร้อม py-2 px-1 กันขอบปุ่มขาด */}
-        <div className="w-full overflow-x-auto py-2 px-1 -mx-1">
-          <div className="inline-flex items-center gap-2 flex-nowrap min-w-max">
+        {/* แถบปุ่มเครื่องมือ 6 ปุ่ม แบบ Tactile เรียงแถวเดียว Slide Horizontally */}
+        <div className="w-full overflow-x-auto py-2.5 px-1 -mx-1">
+          <div className="inline-flex items-center gap-2.5 flex-nowrap min-w-max">
             <button
               type="button"
               onClick={() => setFullViewOpen(true)}
-              className="rounded-full bg-white hover:bg-[#F7F7F6] text-[#18181B] ring-1 ring-[#18181B]/15 shadow-xs px-3.5 py-1.5 text-xs transition cursor-pointer whitespace-nowrap shrink-0"
+              className="rounded-full gf-tactile-light px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap shrink-0"
             >
               ⛶ {lang === 'th' ? 'เต็มจอ' : 'Full View'}
             </button>
@@ -793,7 +848,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
             <button
               type="button"
               onClick={() => setResetViewSignal((n) => n + 1)}
-              className="rounded-full bg-white hover:bg-[#F7F7F6] text-[#18181B] ring-1 ring-[#18181B]/15 shadow-xs px-3.5 py-1.5 text-xs transition cursor-pointer whitespace-nowrap shrink-0"
+              className="rounded-full gf-tactile-light px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap shrink-0"
             >
               {lang === 'th' ? 'รีเซ็ตมุมมอง' : 'Reset View'}
             </button>
@@ -801,10 +856,8 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
             <button
               type="button"
               onClick={() => setPauseRotation((prev) => !prev)}
-              className={`rounded-full px-3.5 py-1.5 text-xs transition cursor-pointer whitespace-nowrap shrink-0 ${
-                pauseRotation
-                  ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium shadow-xs'
-                  : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#52525B] ring-1 ring-[#18181B]/12'
+              className={`rounded-full px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap shrink-0 ${
+                pauseRotation ? 'gf-tactile-dark' : 'gf-tactile-light'
               }`}
             >
               {pauseRotation
@@ -819,10 +872,8 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
             <button
               type="button"
               onClick={() => setExplodeAll((prev) => !prev)}
-              className={`rounded-full px-3.5 py-1.5 text-xs transition cursor-pointer whitespace-nowrap shrink-0 ${
-                explodeAll
-                  ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium shadow-xs'
-                  : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#52525B] ring-1 ring-[#18181B]/12'
+              className={`rounded-full px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap shrink-0 ${
+                explodeAll ? 'gf-tactile-dark' : 'gf-tactile-light'
               }`}
             >
               {lang === 'th' ? 'แยกชิ้นกราฟ' : 'Explode All'}
@@ -831,10 +882,8 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
             <button
               type="button"
               onClick={() => setDonutMode((prev) => !prev)}
-              className={`rounded-full px-3.5 py-1.5 text-xs transition cursor-pointer whitespace-nowrap shrink-0 ${
-                donutMode
-                  ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium shadow-xs'
-                  : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#52525B] ring-1 ring-[#18181B]/12'
+              className={`rounded-full px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap shrink-0 ${
+                donutMode ? 'gf-tactile-dark' : 'gf-tactile-light'
               }`}
             >
               {lang === 'th' ? 'โหมดโดนัท' : 'Donut Mode'}
@@ -843,10 +892,8 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
             <button
               type="button"
               onClick={() => setConsoleOpen((prev) => !prev)}
-              className={`rounded-full px-3.5 py-1.5 text-xs transition cursor-pointer whitespace-nowrap shrink-0 ${
-                consoleOpen
-                  ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium shadow-xs'
-                  : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#52525B] ring-1 ring-[#18181B]/12'
+              className={`rounded-full px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap shrink-0 ${
+                consoleOpen ? 'gf-tactile-dark' : 'gf-tactile-light'
               }`}
             >
               {lang === 'th' ? 'ตั้งค่า 3D (Console)' : 'Console'}
@@ -855,7 +902,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
         </div>
       </div>
 
-      {/* Row 2: Filters (Scope, Flow Type, Period) */}
+      {/* Row 2: Filters (Selected = พื้นหลังสีดำไม่มีกรอบเหมือนเดิม) */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex rounded-2xl bg-[#F7F7F6] p-1 ring-1 ring-[#18181B]/8 text-xs">
@@ -864,7 +911,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
               onClick={() => setScopeMode('selected')}
               className={`rounded-xl px-3 py-1 transition cursor-pointer ${
                 scopeMode === 'selected'
-                  ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium'
+                  ? 'bg-[#18181B] text-white shadow-2xs'
                   : 'text-[#71717A] hover:text-[#18181B]'
               }`}
             >
@@ -875,7 +922,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
               onClick={() => setScopeMode('all')}
               className={`rounded-xl px-3 py-1 transition cursor-pointer ${
                 scopeMode === 'all'
-                  ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium'
+                  ? 'bg-[#18181B] text-white shadow-2xs'
                   : 'text-[#71717A] hover:text-[#18181B]'
               }`}
             >
@@ -889,7 +936,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
               onClick={() => setFlowType('expense')}
               className={`rounded-xl px-3 py-1 transition cursor-pointer ${
                 flowType === 'expense'
-                  ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium'
+                  ? 'bg-[#18181B] text-white shadow-2xs'
                   : 'text-[#71717A] hover:text-[#18181B]'
               }`}
             >
@@ -900,7 +947,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
               onClick={() => setFlowType('income')}
               className={`rounded-xl px-3 py-1 transition cursor-pointer ${
                 flowType === 'income'
-                  ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium'
+                  ? 'bg-[#18181B] text-white shadow-2xs'
                   : 'text-[#71717A] hover:text-[#18181B]'
               }`}
             >
@@ -922,7 +969,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
                 onClick={() => setPeriodMode(opt.id)}
                 className={`rounded-xl px-3 py-1 transition cursor-pointer ${
                   periodMode === opt.id
-                    ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium'
+                    ? 'bg-[#18181B] text-white shadow-2xs'
                     : 'text-[#71717A] hover:text-[#18181B]'
                 }`}
               >
@@ -982,31 +1029,54 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
         </div>
       </div>
 
-      {/* Row 3: 3D Stage (โล่งเต็มตา ไม่โดน Breakdown บัง) + Optional Console */}
+      {/* Row 3: 3D Stage (พร้อมเงาพื้น Ground Shadow + การ์ดข้อมูลเล็กเมื่อแตะชิ้นส่วน) + Optional Console */}
       <div
         className={`grid grid-cols-1 gap-4 items-stretch ${
           consoleOpen ? 'lg:grid-cols-12' : ''
         }`}
       >
-        {/* 3D Canvas Container */}
         <div
           className={`${
             consoleOpen ? 'lg:col-span-8' : 'w-full'
-          } relative rounded-3xl bg-[#F7F7F6] ring-1 ring-[#18181B]/6 overflow-hidden min-h-[320px] sm:min-h-[360px] flex flex-col`}
+          } relative rounded-3xl bg-[#F7F7F6] ring-1 ring-[#18181B]/6 overflow-hidden min-h-[340px] sm:min-h-[380px] flex flex-col`}
         >
-          {/* Floating Status Pill มุมซ้ายบน (ขนาดเล็ก ไม่บังตัวกราฟ) */}
-          <div className="pointer-events-none absolute left-3.5 top-3.5 z-10 flex items-center gap-2">
-            <span className="rounded-full bg-white/92 backdrop-blur-xs px-3 py-1 text-[11px] text-[#52525B] ring-1 ring-[#18181B]/8 shadow-2xs tabular-nums">
-              {hoveredSlice
-                ? `${hoveredSlice.label} · ${formatMoney(
-                    hoveredSlice.amount,
-                    baseCurrency,
-                    locale
-                  )} (${hoveredSlice.pct.toFixed(1)}%)`
-                : lang === 'th'
-                  ? 'แตะชิ้นกราฟเพื่อดูยอด หรือเปิดเต็มจอ'
+          {/* การ์ดข้อมูลเล็กๆ มุมซ้ายบน เมื่อแตะที่ชิ้นส่วน 3D โดยตรง */}
+          <div className="absolute left-3.5 top-3.5 z-10 flex items-center gap-2">
+            {activeSlice ? (
+              <div className="rounded-2xl bg-white/95 backdrop-blur-md px-3.5 py-2 ring-1 ring-[#18181B]/12 shadow-md flex items-center gap-3 tabular-nums">
+                <span
+                  style={{ backgroundColor: activeSlice.color }}
+                  className="h-3 w-3 rounded-full ring-1 ring-black/10 shrink-0"
+                />
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-[#18181B] leading-tight truncate max-w-[140px]">
+                    {activeSlice.label}
+                  </p>
+                  <p className="text-[11px] text-[#52525B] mt-0.5 whitespace-nowrap">
+                    {formatMoney(activeSlice.amount, baseCurrency, locale)} ·{' '}
+                    <strong className="text-[#18181B]">
+                      {activeSlice.pct.toFixed(1)}%
+                    </strong>
+                  </p>
+                </div>
+                {pinnedSliceId && (
+                  <button
+                    type="button"
+                    onClick={() => setPinnedSliceId(null)}
+                    aria-label="Clear slice selection"
+                    className="h-5 w-5 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[10px] text-[#71717A] hover:text-[#18181B] flex items-center justify-center cursor-pointer shrink-0"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+            ) : (
+              <span className="pointer-events-none rounded-full bg-white/90 backdrop-blur-xs px-3 py-1 text-[11px] text-[#52525B] ring-1 ring-[#18181B]/8 shadow-2xs">
+                {lang === 'th'
+                  ? 'แตะที่ชิ้นส่วนเพื่อดูข้อมูล หรือเปิดเต็มจอ'
                   : 'Tap a slice to inspect or open Full View'}
-            </span>
+              </span>
+            )}
           </div>
 
           {slices.length === 0 ? (
@@ -1016,14 +1086,26 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
                 : 'No transactions in this account & period'}
             </div>
           ) : (
-            <div
-              ref={mountRef}
-              className="w-full flex-1 min-h-[320px] sm:min-h-[360px]"
-            />
+            <div className="relative flex-1 min-h-[340px] sm:min-h-[380px]">
+              {/* เงาตกกระทบนุ่มนวลใต้ตัวกราฟ 3D (Soft Ambient Ground Shadow) */}
+              <div
+                aria-hidden="true"
+                style={{
+                  background:
+                    'radial-gradient(ellipse at center, rgba(24,24,27,0.18) 0%, rgba(24,24,27,0.08) 45%, transparent 74%)',
+                  filter: 'blur(8px)',
+                }}
+                className="pointer-events-none absolute left-1/2 bottom-7 -translate-x-1/2 w-[56%] max-w-[290px] h-10 rounded-full z-0"
+              />
+              <div
+                ref={mountRef}
+                className="relative z-[1] w-full h-full min-h-[340px] sm:min-h-[380px]"
+              />
+            </div>
           )}
         </div>
 
-        {/* 3D Chart & Material Console (เปิดเมื่อกด Console) */}
+        {/* 3D Chart & Material Console */}
         {consoleOpen && (
           <div className="lg:col-span-4 rounded-3xl bg-[#F7F7F6] p-4 sm:p-5 ring-1 ring-[#18181B]/8 flex flex-col justify-between space-y-4">
             <div className="space-y-3.5">
@@ -1186,7 +1268,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
         )}
       </div>
 
-      {/* Row 4: Separate BREAKDOWN Panel ด้านล่าง (ไม่ลอยทับตัวกราฟ 3D ทั้งตอนปกติและตอนเปิด Console) */}
+      {/* Row 4: Separate BREAKDOWN Panel ด้านล่าง (ไม่ลอยทับตัวกราฟ 3D) */}
       {slices.length > 0 && (
         <div className="rounded-2xl bg-[#F7F7F6] p-4 ring-1 ring-[#18181B]/6 space-y-2.5">
           <div className="flex items-center justify-between gap-2 text-[11px] uppercase tracking-wider text-[#71717A]">
@@ -1198,15 +1280,19 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 tabular-nums">
             {slices.map((item) => {
-              const isActive = hoveredSliceId === item.id;
+              const isActive = (hoveredSliceId || pinnedSliceId) === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
-                  onMouseEnter={() => setHoveredSliceId(item.id)}
-                  onMouseLeave={() => setHoveredSliceId(null)}
+                  onPointerEnter={(e) => {
+                    if (e.pointerType === 'mouse') setHoveredSliceId(item.id);
+                  }}
+                  onPointerLeave={(e) => {
+                    if (e.pointerType === 'mouse') setHoveredSliceId(null);
+                  }}
                   onClick={() =>
-                    setHoveredSliceId((prev) =>
+                    setPinnedSliceId((prev) =>
                       prev === item.id ? null : item.id
                     )
                   }
@@ -1262,15 +1348,15 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
                       : 'Spending Breakdown (3D Full View)'}
                   </h3>
                   <p className="text-[11px] text-[#71717A] truncate">
-                    {hoveredSlice
-                      ? `${hoveredSlice.label} · ${formatMoney(
-                          hoveredSlice.amount,
+                    {activeSlice
+                      ? `${activeSlice.label} · ${formatMoney(
+                          activeSlice.amount,
                           baseCurrency,
                           locale
-                        )} (${hoveredSlice.pct.toFixed(1)}%)`
+                        )} (${activeSlice.pct.toFixed(1)}%)`
                       : lang === 'th'
-                        ? 'ลาก 1 นิ้วเพื่อหมุน 360° · ใช้ 2 นิ้วจีบเพื่อซูมเข้า-ออก'
-                        : 'Drag to rotate 360° · Pinch with 2 fingers to zoom'}
+                        ? 'แตะชิ้นส่วนเพื่อดูยอด · ลาก 1 นิ้วเพื่อหมุน · ใช้ 2 นิ้วจีบเพื่อซูม'
+                        : 'Tap a slice to inspect · Drag to rotate · Pinch to zoom'}
                   </p>
                 </div>
 
@@ -1293,22 +1379,33 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
                 </div>
               </div>
 
-              <div
-                ref={fullViewMountRef}
-                className="flex-1 min-h-0 w-full relative"
-              />
+              <div className="flex-1 min-h-0 w-full relative">
+                <div
+                  aria-hidden="true"
+                  style={{
+                    background:
+                      'radial-gradient(ellipse at center, rgba(24,24,27,0.18) 0%, rgba(24,24,27,0.07) 45%, transparent 74%)',
+                    filter: 'blur(10px)',
+                  }}
+                  className="pointer-events-none absolute left-1/2 bottom-10 -translate-x-1/2 w-[52%] max-w-[340px] h-12 rounded-full z-0"
+                />
+                <div
+                  ref={fullViewMountRef}
+                  className="relative z-[1] w-full h-full"
+                />
+              </div>
 
               {slices.length > 0 && (
                 <div className="shrink-0 bg-white border-t border-[#18181B]/8 px-4 py-3">
                   <div className="flex items-center gap-2 overflow-x-auto py-1 tabular-nums">
                     {slices.map((s) => {
-                      const isSel = hoveredSliceId === s.id;
+                      const isSel = (hoveredSliceId || pinnedSliceId) === s.id;
                       return (
                         <button
                           key={s.id}
                           type="button"
                           onClick={() =>
-                            setHoveredSliceId((prev) =>
+                            setPinnedSliceId((prev) =>
                               prev === s.id ? null : s.id
                             )
                           }

@@ -340,10 +340,10 @@ export const BudgetsPage: React.FC = () => {
                 onClick={() =>
                   setCarryOverEnabled(!activeProfile.carryOverEnabled)
                 }
-                className={`rounded-full px-3.5 py-2 text-xs transition cursor-pointer ${
+                className={`rounded-full px-4 py-2 text-xs cursor-pointer whitespace-nowrap ${
                   activeProfile.carryOverEnabled
-                    ? 'bg-[#18181B] text-white'
-                    : 'bg-[#F7F7F6] text-[#71717A] ring-1 ring-[#18181B]/10 hover:text-[#18181B]'
+                    ? 'gf-tactile-dark text-white'
+                    : 'gf-tactile-light text-[#52525B]'
                 }`}
               >
                 {t(lang, 'carryOver')}:{' '}

@@ -94,11 +94,29 @@ function getCurrencySymbolShort(code: string): string {
 function formatCellMoney(
   amount: number,
   currency: string,
-  compact = false
+  mode: 'mobile' | 'compact' | 'full'
 ): string {
   const sym = getCurrencySymbolShort(currency);
   const abs = Math.abs(amount);
-  if (compact) {
+
+  if (mode === 'mobile') {
+    if (abs >= 1_000_000) {
+      return `${sym}${(abs / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+    }
+    if (abs >= 1_000) {
+      const kVal = abs / 1_000;
+      const formattedK =
+        kVal >= 100
+          ? String(Math.round(kVal))
+          : kVal >= 10
+            ? kVal.toFixed(0)
+            : kVal.toFixed(1).replace(/\.0$/, '');
+      return `${sym}${formattedK}k`;
+    }
+    return `${sym}${Math.round(abs)}`;
+  }
+
+  if (mode === 'compact') {
     if (abs >= 1_000_000) {
       return `${sym}${(abs / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
     }
@@ -107,6 +125,7 @@ function formatCellMoney(
     }
     return `${sym}${Math.round(abs).toLocaleString('en-US')}`;
   }
+
   const hasFraction = Math.abs(abs - Math.round(abs)) > 0.005;
   return `${sym}${abs.toLocaleString('en-US', {
     minimumFractionDigits: hasFraction ? 2 : 0,
@@ -114,9 +133,6 @@ function formatCellMoney(
   })}`;
 }
 
-/**
- * ห่วงเหล็กโครเมียมเงาสูง (Mirror Chrome) คล้องลงในรูเจาะกระดาษ
- */
 const ChromeBinderRingUnit: React.FC<{ idSuffix: string }> = ({ idSuffix }) => {
   const chromeGradId = `chrome-ring-grad-${idSuffix}`;
   const chromeSheenId = `chrome-ring-sheen-${idSuffix}`;
@@ -228,9 +244,6 @@ const ChromeBinderRingUnit: React.FC<{ idSuffix: string }> = ({ idSuffix }) => {
   );
 };
 
-/**
- * ห่วงเหล็ก 6 ห่วง (3 ซ้าย + 3 ขวา) แบบ absolute เกาะขอบบนกระดาษ ไม่มีเส้นขีดยาว และไม่ดันขอบบนการ์ดให้เหลื่อม
- */
 const ChromeSixRingBinding: React.FC = () => {
   return (
     <div
@@ -300,7 +313,6 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
   const [selectedDetailTx, setSelectedDetailTx] =
     useState<FinanceTransaction | null>(null);
 
-  // ตัวจับจังหวะ Double Click / Double Tap ที่ทำงานได้ทั้งเมาส์และหน้าจอสัมผัส (iOS/iPadOS/Android)
   const lastTapRef = useRef<{ iso: string; time: number } | null>(null);
 
   useEffect(() => {
@@ -419,8 +431,8 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
   const weekdayHeaders = useMemo(
     () =>
       firstDayOfWeek === 1
-        ? ['MON', 'TUES', 'WED', 'THURS', 'FRI', 'SAT', 'SUN']
-        : ['SUN', 'MON', 'TUES', 'WED', 'THURS', 'FRI', 'SAT'],
+        ? ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']
+        : ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'],
     [firstDayOfWeek]
   );
 
@@ -500,7 +512,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
       income += dayStat.income;
       expense += dayStat.expense;
     }
-    return { income, expense };
+    return { income, expense, balance: income - expense };
   }, [dailySummaryMap]);
 
   const calendarCells = useMemo(() => {
@@ -569,8 +581,8 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
     <div className="space-y-5 pb-24 lg:pb-8">
       {/* Header Bar */}
       <SmoothReveal delayMs={getStaggerDelay(0)} immediate>
-        <div className="rounded-3xl bg-white p-5 sm:px-6 sm:py-5 ring-1 ring-[#18181B]/8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
+        <div className="rounded-3xl bg-white p-5 sm:px-6 sm:py-5 ring-1 ring-[#18181B]/8 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3.5">
+          <div className="min-w-0">
             <p className="text-xs uppercase tracking-wider text-[#71717A]">
               {activeProfile.name} • {monthFullLabel}
             </p>
@@ -584,8 +596,8 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="w-36 sm:w-40">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+            <div className="w-36 shrink-0">
               <MinimalDatePicker
                 value={activeDateValue}
                 onChange={handleDateChange}
@@ -600,7 +612,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
             <button
               type="button"
               onClick={handleJumpToday}
-              className="rounded-2xl bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10 px-3.5 py-2 text-xs transition cursor-pointer"
+              className="rounded-2xl bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10 px-3.5 py-2 text-xs transition cursor-pointer whitespace-nowrap shrink-0"
             >
               {lang === 'th' ? 'วันนี้' : 'Today'}
             </button>
@@ -608,7 +620,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
             <button
               type="button"
               onClick={() => handleOpenAdd(activeDateValue)}
-              className="rounded-2xl gf-tactile-dark px-4 py-2 text-xs cursor-pointer whitespace-nowrap"
+              className="rounded-2xl gf-tactile-dark px-4 py-2 text-xs cursor-pointer whitespace-nowrap shrink-0"
             >
               + {t(lang, 'addTransaction')}
             </button>
@@ -616,7 +628,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
         </div>
       </SmoothReveal>
 
-      {/* ==================== 2 COLUMNS ON DESKTOP & IPAD LANDSCAPE (8:4) | ขอบบนของทั้ง 2 การ์ดตรงกันเป๊ะ ==================== */}
+      {/* ==================== 2 COLUMNS ON DESKTOP & IPAD LANDSCAPE (8:4) | 1 COLUMN ON MOBILE & IPAD PORTRAIT ==================== */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start pt-5 sm:pt-6">
         {/* Left Column (8/12 on lg+): White Editorial Chrome-Binder Calendar */}
         <SmoothReveal
@@ -625,22 +637,85 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
           className="lg:col-span-8 min-w-0"
         >
           <div className="relative">
-            {/* ห่วงเหล็กโครเมียมเงา 6 ห่วง เกาะขอบบนกระดาษ (ไม่มีเส้นขีดยาว) */}
             <ChromeSixRingBinding />
 
-            {/* ตัวกระดาษปฏิทินสีขาวล้วน (#FFFFFF) */}
             <div
               style={{
                 backgroundColor: '#FFFFFF',
                 boxShadow:
                   '0 18px 40px -18px rgba(24, 24, 27, 0.14), 0 4px 0 0 #EBEBEB, 0 8px 0 -1px #DFDFE2',
               }}
-              className="relative z-10 rounded-[26px] sm:rounded-[30px] ring-1 ring-[#18181B]/10 px-3 sm:px-5 pt-9 sm:pt-10 pb-4 sm:pb-5 space-y-3.5"
+              className="relative z-10 rounded-[26px] sm:rounded-[30px] ring-1 ring-[#18181B]/10 px-2.5 sm:px-5 pt-9 sm:pt-10 pb-4 sm:pb-5 space-y-3"
             >
-              {/* ชื่อเดือนเต็มสีดำตรงกลาง + ปุ่มเปลี่ยนเดือน + เครื่องมือปรับสี/วันเริ่มสัปดาห์ */}
+              {/* หัวปฏิทิน: บนมือถือแยกแถวชื่อเดือนให้โปร่งไม่โดนเบียด ส่วน sm+ วาง 3 คอลัมน์ */}
               <div className="flex flex-col gap-2.5">
-                <div className="grid grid-cols-3 items-center gap-2">
-                  {/* ฝั่งซ้าย: สลับวันเริ่มสัปดาห์ + ปรับสี */}
+                {/* Mobile Header (< sm) */}
+                <div className="sm:hidden space-y-2">
+                  <div className="flex items-center justify-between gap-2 px-1">
+                    <button
+                      type="button"
+                      onClick={() => handleStepMonth(-1)}
+                      aria-label="Previous month"
+                      className="h-8 w-8 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10 flex items-center justify-center text-sm transition cursor-pointer shrink-0"
+                    >
+                      ←
+                    </button>
+
+                    <div className="text-center min-w-0">
+                      <h2 className="text-2xl leading-none tracking-tight text-[#18181B] font-semibold">
+                        {monthOnlyLabel}
+                      </h2>
+                      <p className="text-[11px] tracking-[0.16em] text-[#71717A] mt-1 tabular-nums">
+                        {yearNum}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleStepMonth(1)}
+                      aria-label="Next month"
+                      className="h-8 w-8 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10 flex items-center justify-center text-sm transition cursor-pointer shrink-0"
+                    >
+                      →
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleToggleFirstDay}
+                      className="rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#52525B] ring-1 ring-[#18181B]/10 px-2.5 py-1 text-[10px] transition cursor-pointer whitespace-nowrap"
+                    >
+                      {firstDayOfWeek === 0 ? 'SUN–SAT' : 'MON–SUN'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setColorPanelOpen((prev) => !prev)}
+                      aria-label="Customize calendar colors"
+                      className={`h-6 px-2.5 rounded-full inline-flex items-center gap-1.5 text-[10px] transition cursor-pointer ${
+                        colorPanelOpen
+                          ? 'bg-[#18181B] text-white'
+                          : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#52525B] ring-1 ring-[#18181B]/10'
+                      }`}
+                    >
+                      <span className="flex items-center gap-0.5">
+                        <span
+                          style={{ backgroundColor: calendarColors.logged }}
+                          className="h-2 w-2 rounded-full"
+                        />
+                        <span
+                          style={{ backgroundColor: calendarColors.noSpend }}
+                          className="h-2 w-2 rounded-full"
+                        />
+                      </span>
+                      <span>{lang === 'th' ? 'สีปฏิทิน' : 'Colors'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Tablet & Desktop Header (sm+) */}
+                <div className="hidden sm:grid grid-cols-3 items-center gap-2">
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
@@ -681,9 +756,8 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                     </button>
                   </div>
 
-                  {/* ตรงกลาง: ชื่อเดือนเต็มสีดำ (#18181B) */}
                   <div className="text-center">
-                    <h2 className="text-2xl sm:text-3xl lg:text-[32px] xl:text-[36px] leading-none tracking-tight text-[#18181B] font-semibold">
+                    <h2 className="text-3xl lg:text-[32px] xl:text-[36px] leading-none tracking-tight text-[#18181B] font-semibold">
                       {monthOnlyLabel}
                     </h2>
                     <p className="text-[11px] tracking-[0.16em] text-[#71717A] mt-1 tabular-nums">
@@ -691,7 +765,6 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                     </p>
                   </div>
 
-                  {/* ฝั่งขวา: ปุ่มเลื่อนเดือน ← / → */}
                   <div className="flex items-center justify-end gap-1.5">
                     <button
                       type="button"
@@ -712,7 +785,6 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                   </div>
                 </div>
 
-                {/* แผงปรับสีปฏิทิน */}
                 {colorPanelOpen && (
                   <div className="rounded-2xl bg-[#F7F7F6] p-3 ring-1 ring-[#18181B]/8 flex flex-wrap items-center justify-between gap-3 text-xs">
                     <div className="flex flex-wrap items-center gap-3.5">
@@ -770,13 +842,13 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                 )}
               </div>
 
-              {/* ตารางปฏิทิน 7 คอลัมน์สีขาวล้วน เส้นแบ่งบาง */}
+              {/* ตารางปฏิทิน 7 คอลัมน์สีขาวล้วน + หัววันกึ่งกลาง */}
               <div className="border-t border-l border-[#E4E4E7] rounded-sm overflow-hidden tabular-nums">
                 <div className="grid grid-cols-7">
                   {weekdayHeaders.map((wd) => (
                     <div
                       key={wd}
-                      className="border-r border-b border-[#E4E4E7] px-1.5 sm:px-2 py-1.5 text-[10px] sm:text-[11px] font-medium tracking-wider text-[#52525B] text-left bg-white"
+                      className="border-r border-b border-[#E4E4E7] px-1 py-1.5 text-[9.5px] sm:text-[11px] font-medium tracking-wider text-[#52525B] text-center bg-white"
                     >
                       {wd}
                     </div>
@@ -789,7 +861,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                       return (
                         <div
                           key={`blank-${idx}`}
-                          className="min-h-[66px] sm:min-h-[78px] lg:min-h-[80px] xl:min-h-[88px] border-r border-b border-[#E4E4E7] bg-[#FAFAFA]"
+                          className="min-h-[64px] sm:min-h-[78px] lg:min-h-[80px] xl:min-h-[88px] border-r border-b border-[#E4E4E7] bg-[#FAFAFA]"
                         />
                       );
                     }
@@ -840,16 +912,16 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                             : 'Double-tap to add transaction'
                         }
                         style={{ backgroundColor: cellBgColor }}
-                        className={`group relative min-h-[66px] sm:min-h-[78px] lg:min-h-[80px] xl:min-h-[88px] border-r border-b border-[#E4E4E7] p-1.5 sm:p-2 text-left flex flex-col justify-between transition cursor-pointer select-none touch-manipulation focus:outline-none ${
+                        className={`group relative min-h-[64px] sm:min-h-[78px] lg:min-h-[80px] xl:min-h-[88px] border-r border-b border-[#E4E4E7] p-1 sm:p-2 text-left flex flex-col justify-between transition cursor-pointer select-none touch-manipulation focus:outline-none ${
                           isSelected
                             ? 'ring-2 ring-inset ring-[#18181B] z-10'
                             : 'hover:brightness-[0.98]'
                         }`}
                       >
-                        <div className="flex items-start justify-between gap-1 w-full">
+                        <div className="flex items-start justify-between gap-0.5 w-full">
                           <span
                             style={{ color: dayNumberColor }}
-                            className="text-[11px] sm:text-xs font-medium leading-none tracking-tight"
+                            className="text-[10.5px] sm:text-xs font-medium leading-none tracking-tight"
                           >
                             {dayNumStr}
                           </span>
@@ -877,22 +949,35 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                           )}
                         </div>
 
+                        {/* ตัวเลขยอดเงิน: บนมือถือย่อเป็น k (เช่น +฿9.9k, -฿6.1k) เพื่อไม่ให้โดนตัดเป็น ... */}
                         <div className="w-full space-y-0.5 pt-1">
                           {summary && summary.income > 0 && (
                             <div
                               style={{ color: incomeTextColor }}
-                              className="text-[10px] sm:text-[11px] font-medium leading-tight truncate whitespace-nowrap"
+                              className="text-[9px] sm:text-[11px] font-medium leading-tight tracking-tighter sm:tracking-normal whitespace-nowrap overflow-hidden"
                             >
-                              <span className="xl:hidden">
+                              <span className="sm:hidden">
                                 +
-                                {formatCellMoney(summary.income, currency, true)}
+                                {formatCellMoney(
+                                  summary.income,
+                                  currency,
+                                  'mobile'
+                                )}
+                              </span>
+                              <span className="hidden sm:inline xl:hidden">
+                                +
+                                {formatCellMoney(
+                                  summary.income,
+                                  currency,
+                                  'compact'
+                                )}
                               </span>
                               <span className="hidden xl:inline">
                                 +
                                 {formatCellMoney(
                                   summary.income,
                                   currency,
-                                  false
+                                  'full'
                                 )}
                               </span>
                             </div>
@@ -901,14 +986,22 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                           {summary && summary.expense > 0 && (
                             <div
                               style={{ color: expenseTextColor }}
-                              className="text-[10px] sm:text-[11px] font-medium leading-tight truncate whitespace-nowrap"
+                              className="text-[9px] sm:text-[11px] font-medium leading-tight tracking-tighter sm:tracking-normal whitespace-nowrap overflow-hidden"
                             >
-                              <span className="xl:hidden">
+                              <span className="sm:hidden">
                                 -
                                 {formatCellMoney(
                                   summary.expense,
                                   currency,
-                                  true
+                                  'mobile'
+                                )}
+                              </span>
+                              <span className="hidden sm:inline xl:hidden">
+                                -
+                                {formatCellMoney(
+                                  summary.expense,
+                                  currency,
+                                  'compact'
                                 )}
                               </span>
                               <span className="hidden xl:inline">
@@ -916,7 +1009,7 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                                 {formatCellMoney(
                                   summary.expense,
                                   currency,
-                                  false
+                                  'full'
                                 )}
                               </span>
                             </div>
@@ -928,9 +1021,9 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                 </div>
               </div>
 
-              {/* แถบ Legend + ยอดสรุปเดือน */}
-              <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5 text-[11px] text-[#71717A] tabular-nums">
-                <div className="flex flex-wrap items-center gap-3">
+              {/* แถบ Legend + สรุปยอดรายเดือนแบบครบ 3 ค่า (Income / Expense / Balance) */}
+              <div className="space-y-2.5 pt-1 tabular-nums">
+                <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#71717A]">
                   <span className="inline-flex items-center gap-1.5">
                     <span
                       style={{
@@ -961,20 +1054,52 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                   </span>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <span className="text-[#15803D]">
-                    +{formatMoney(monthlyTotals.income, currency, locale)}
-                  </span>
-                  <span className="text-[#BE123C]">
-                    -{formatMoney(monthlyTotals.expense, currency, locale)}
-                  </span>
+                {/* สรุปยอดรายเดือน: Income + Expense + Balance */}
+                <div className="rounded-2xl bg-[#F7F7F6] px-3 py-2.5 ring-1 ring-[#18181B]/6 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[11px] sm:text-xs">
+                  <div className="inline-flex items-center gap-1.5">
+                    <span className="text-[#71717A]">
+                      {lang === 'th' ? 'รายรับ' : 'Income'}
+                    </span>
+                    <span className="text-[#15803D] font-medium">
+                      +{formatMoney(monthlyTotals.income, currency, locale)}
+                    </span>
+                  </div>
+
+                  <div className="inline-flex items-center gap-1.5">
+                    <span className="text-[#71717A]">
+                      {lang === 'th' ? 'รายจ่าย' : 'Expense'}
+                    </span>
+                    <span className="text-[#BE123C] font-medium">
+                      -{formatMoney(monthlyTotals.expense, currency, locale)}
+                    </span>
+                  </div>
+
+                  <div className="inline-flex items-center gap-1.5">
+                    <span className="text-[#71717A]">
+                      {lang === 'th' ? 'คงเหลือ' : 'Balance'}
+                    </span>
+                    <span
+                      className={`font-medium ${
+                        monthlyTotals.balance >= 0
+                          ? 'text-[#18181B]'
+                          : 'text-[#BE123C]'
+                      }`}
+                    >
+                      {monthlyTotals.balance >= 0 ? '+' : '-'}
+                      {formatMoney(
+                        Math.abs(monthlyTotals.balance),
+                        currency,
+                        locale
+                      )}
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>
           </div>
         </SmoothReveal>
 
-        {/* Right Column (4/12 on lg+): Daily Transactions Card (ขอบบนตรงระดับเดียวกับการ์ดปฏิทิน) */}
+        {/* Right Column (4/12 on lg+): Daily Transactions Card */}
         <SmoothReveal
           delayMs={getStaggerDelay(2)}
           immediate
@@ -1135,7 +1260,6 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
         </SmoothReveal>
       </div>
 
-      {/* Bill Details Modal เมื่อแตะรายการประจำวัน */}
       <TransactionRowActionModal
         tx={selectedDetailTx}
         lang={lang}

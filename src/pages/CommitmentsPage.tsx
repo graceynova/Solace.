@@ -175,24 +175,24 @@ export const CommitmentsPage: React.FC = () => {
             </p>
           </div>
 
-          {/* Quick Balance vs Net Worth Snapshot Pill (ขยายขนาดตัวเลขให้ใหญ่และอ่านชัดขึ้น) */}
-          <div className="flex flex-wrap items-center gap-3 tabular-nums shrink-0">
-            <div className="rounded-2xl bg-[#F7F7F6] px-4 py-2.5 ring-1 ring-[#18181B]/8">
-              <p className="text-[10px] uppercase tracking-wider text-[#71717A]">
+          {/* Quick Balance vs Net Worth Snapshot Pill (ขนาดพอดีบนมือถือ และใหญ่ชัดบน iPad/คอม) */}
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2.5 sm:gap-3 tabular-nums shrink-0">
+            <div className="rounded-2xl bg-[#F7F7F6] px-3.5 py-2 sm:px-4 sm:py-2.5 ring-1 ring-[#18181B]/8 min-w-0">
+              <p className="text-[10px] uppercase tracking-wider text-[#71717A] truncate">
                 {lang === 'th' ? 'เงินสดพร้อมใช้' : 'Total Balance'}
               </p>
-              <p className="text-lg sm:text-xl font-medium text-[#18181B] mt-0.5 leading-tight">
+              <p className="text-base sm:text-lg lg:text-xl font-medium text-[#18181B] mt-0.5 leading-tight truncate">
                 <DotMatrixMoney
                   value={formatMoney(liquidBalance.total, currency, locale)}
                 />
               </p>
             </div>
 
-            <div className="rounded-2xl bg-[#F7F7F6] px-4 py-2.5 ring-1 ring-[#18181B]/8">
-              <p className="text-[10px] uppercase tracking-wider text-[#71717A]">
+            <div className="rounded-2xl bg-[#F7F7F6] px-3.5 py-2 sm:px-4 sm:py-2.5 ring-1 ring-[#18181B]/8 min-w-0">
+              <p className="text-[10px] uppercase tracking-wider text-[#71717A] truncate">
                 {lang === 'th' ? 'มูลค่าสุทธิ (หักหนี้แล้ว)' : 'Total Net Worth'}
               </p>
-              <p className="text-lg sm:text-xl font-medium text-[#18181B] mt-0.5 leading-tight">
+              <p className="text-base sm:text-lg lg:text-xl font-medium text-[#18181B] mt-0.5 leading-tight truncate">
                 <DotMatrixMoney
                   value={formatMoney(totalNetWorth, currency, locale)}
                 />
@@ -404,38 +404,40 @@ export const CommitmentsPage: React.FC = () => {
         </SmoothReveal>
       </div>
 
-      {/* Monthly Commitment Strip + Tactile 4-Tab Bar */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 pt-1">
-        <div className="flex flex-wrap items-center gap-2.5">
-          {tabs.map((tab) => {
-            const isSelected = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`rounded-2xl px-4 py-2 text-xs inline-flex items-center gap-2 cursor-pointer ${
-                  isSelected ? 'gf-tactile-dark' : 'gf-tactile-light'
-                }`}
-              >
-                <span>{lang === 'th' ? tab.labelTh : tab.labelEn}</span>
-                {tab.count > 0 && (
-                  <span
-                    className={`rounded-full px-1.5 py-0.5 text-[10px] leading-none tabular-nums ${
-                      isSelected
-                        ? 'bg-white/20 text-white'
-                        : 'bg-[#F3F3F1] text-[#52525B]'
-                    }`}
-                  >
-                    {tab.count}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+      {/* Tactile 4-Tab Bar (แถวเดียว Slide Horizontally บนมือถือ + เผื่อระยะขอบเงาปุ่ม) */}
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 pt-1">
+        <div className="w-full lg:w-auto overflow-x-auto py-2 px-1 -mx-1">
+          <div className="inline-flex items-center gap-2.5 flex-nowrap min-w-max">
+            {tabs.map((tab) => {
+              const isSelected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`rounded-2xl px-4 py-2 text-xs inline-flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0 ${
+                    isSelected ? 'gf-tactile-dark' : 'gf-tactile-light'
+                  }`}
+                >
+                  <span>{lang === 'th' ? tab.labelTh : tab.labelEn}</span>
+                  {tab.count > 0 && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] leading-none tabular-nums ${
+                        isSelected
+                          ? 'bg-white/20 text-white'
+                          : 'bg-[#F3F3F1] text-[#52525B]'
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        <div className="text-xs text-[#71717A] tabular-nums">
+        <div className="text-xs text-[#71717A] tabular-nums shrink-0">
           {lang === 'th' ? 'ภาระ+กันเงินเฉลี่ยรวม/เดือน:' : 'Total monthly plan:'}{' '}
           <span className="text-[#18181B]">
             <DotMatrixMoney

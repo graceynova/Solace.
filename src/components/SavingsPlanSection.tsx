@@ -216,6 +216,12 @@ export const SavingsPlanSection: React.FC = () => {
   const longPressTimerRef = useRef<number | null>(null);
   const longPressTriggeredRef = useRef<boolean>(false);
 
+  // Inline Icon Manager inside New Savings Plan Modal
+  const [createIconManagerOpen, setCreateIconManagerOpen] =
+    useState<boolean>(false);
+  const [createCustomEmoji, setCreateCustomEmoji] = useState<string>('');
+  const [createCustomLabel, setCreateCustomLabel] = useState<string>('');
+
   const updatePool = (next: SavingsIconCategoryItem[]) => {
     setCategoryPool(next);
     saveSavingsCategoryPool(next);
@@ -437,6 +443,9 @@ export const SavingsPlanSection: React.FC = () => {
     setStartDate(todayStr);
     setLinkedAccountId('');
     setCreateError('');
+    setCreateIconManagerOpen(false);
+    setCreateCustomEmoji('');
+    setCreateCustomLabel('');
     setCreateModalOpen(true);
   };
 
@@ -557,6 +566,47 @@ export const SavingsPlanSection: React.FC = () => {
     reader.readAsDataURL(file);
   };
 
+  // เพิ่มไอคอนใหม่ (Emoji หรือรูปภาพ) ในหน้า New Savings Plan
+  const handleAddCustomIconInCreate = () => {
+    const emoji = createCustomEmoji.trim();
+    if (!emoji) return;
+    const label = createCustomLabel.trim() || emoji;
+    const created: SavingsIconCategoryItem = {
+      id: `sav-cat-custom-${Date.now()}`,
+      labelTh: label,
+      labelEn: label,
+      iconValue: emoji,
+    };
+    updatePool([created, ...categoryPool]);
+    setPlanIcon(emoji);
+    setCreateCustomEmoji('');
+    setCreateCustomLabel('');
+  };
+
+  const handleUploadCustomIconInCreate = (file: File | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/') || file.size > 2 * 1024 * 1024) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        const dataUrl = reader.result;
+        const label =
+          createCustomLabel.trim() ||
+          (lang === 'th' ? 'ไอคอนของฉัน' : 'Custom Icon');
+        const created: SavingsIconCategoryItem = {
+          id: `sav-cat-img-${Date.now()}`,
+          labelTh: label,
+          labelEn: label,
+          iconValue: dataUrl,
+        };
+        updatePool([created, ...categoryPool]);
+        setPlanIcon(dataUrl);
+        setCreateCustomLabel('');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleAddCategoryToPool = (e: React.FormEvent) => {
     e.preventDefault();
     const label = newPoolLabel.trim();
@@ -578,7 +628,12 @@ export const SavingsPlanSection: React.FC = () => {
 
   const handleRemoveCategoryFromPool = (itemId: string) => {
     if (categoryPool.length <= 1) return;
-    updatePool(categoryPool.filter((c) => c.id !== itemId));
+    const nextPool = categoryPool.filter((c) => c.id !== itemId);
+    const removed = categoryPool.find((c) => c.id === itemId);
+    updatePool(nextPool);
+    if (removed && planIcon === removed.iconValue && nextPool[0]) {
+      setPlanIcon(nextPool[0].iconValue);
+    }
   };
 
   const renderIconGraphic = (iconVal: string, sizeClass = 'text-2xl') => {
@@ -1067,7 +1122,7 @@ export const SavingsPlanSection: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Preset & Custom Category Grid (Tap to apply, X to remove category) */}
+                {/* Preset & Custom Category Grid */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <label className="text-xs text-[#71717A]">
@@ -1247,27 +1302,145 @@ export const SavingsPlanSection: React.FC = () => {
                   </div>
                 )}
 
-                {/* Category Icon Picker + Plan Name */}
+                {/* Category Icon Picker + Add / Remove / Customize Icons */}
                 <div className="space-y-2">
-                  <label className="text-xs text-[#71717A]">
-                    {lang === 'th' ? 'หมวดไอคอนและชื่อเป้าหมาย' : 'Icon & Plan Name'}
-                  </label>
-                  <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                    {categoryPool.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setPlanIcon(item.iconValue)}
-                        className={`h-10 w-10 rounded-2xl bg-[#F7F7F6] overflow-hidden flex items-center justify-center shrink-0 cursor-pointer transition ${
-                          planIcon === item.iconValue
-                            ? 'border-2 border-[#18181B] bg-white'
-                            : 'border border-[#18181B]/8'
-                        }`}
-                      >
-                        {renderIconGraphic(item.iconValue, 'text-lg')}
-                      </button>
-                    ))}
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs text-[#71717A]">
+                      {lang === 'th'
+                        ? 'หมวดไอคอนและชื่อเป้าหมาย'
+                        : 'Icon & Plan Name'}
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setCreateIconManagerOpen((prev) => !prev)}
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] transition cursor-pointer ${
+                        createIconManagerOpen
+                          ? 'bg-[#18181B] text-white'
+                          : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#52525B] ring-1 ring-[#18181B]/10'
+                      }`}
+                    >
+                      {createIconManagerOpen
+                        ? lang === 'th'
+                          ? '✓ เสร็จสิ้น'
+                          : '✓ Done'
+                        : lang === 'th'
+                          ? '✎ เพิ่ม / ลบ / เปลี่ยนไอคอน'
+                          : '✎ Manage Icons'}
+                    </button>
                   </div>
+
+                  {/* แถบไอคอนเลื่อนแนวนอน (แสดงปุ่ม ✕ ลบเมื่อเปิดโหมดจัดการไอคอน + ปุ่ม + เพิ่มไอคอน) */}
+                  <div className="flex items-center gap-2 overflow-x-auto py-1.5 px-0.5">
+                    {categoryPool.map((item) => {
+                      const isSelected = planIcon === item.iconValue;
+                      return (
+                        <div key={item.id} className="relative shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setPlanIcon(item.iconValue)}
+                            title={lang === 'th' ? item.labelTh : item.labelEn}
+                            className={`h-11 w-11 rounded-2xl bg-[#F7F7F6] overflow-hidden flex items-center justify-center cursor-pointer transition ${
+                              isSelected
+                                ? 'border-2 border-[#18181B] bg-white shadow-2xs'
+                                : 'border border-[#18181B]/8'
+                            }`}
+                          >
+                            {renderIconGraphic(item.iconValue, 'text-xl')}
+                          </button>
+
+                          {createIconManagerOpen && categoryPool.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleRemoveCategoryFromPool(item.id)
+                              }
+                              aria-label="Remove icon"
+                              className="absolute -top-1 -right-1 h-4 w-4 rounded-full bg-[#18181B] text-white text-[9px] flex items-center justify-center shadow-xs cursor-pointer"
+                            >
+                              ✕
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+
+                    <button
+                      type="button"
+                      onClick={() => setCreateIconManagerOpen((prev) => !prev)}
+                      title={
+                        lang === 'th'
+                          ? 'เพิ่มหรือเปลี่ยนไอคอนเอง'
+                          : 'Add or upload custom icon'
+                      }
+                      className="h-11 w-11 rounded-2xl bg-[#F7F7F6] hover:bg-[#EFEFEE] border border-dashed border-[#18181B]/25 text-[#52525B] flex items-center justify-center text-base shrink-0 cursor-pointer transition"
+                    >
+                      +
+                    </button>
+                  </div>
+
+                  {/* แผงเพิ่ม Emoji / อัปโหลดรูปไอคอนเองในหน้า New Savings Plan */}
+                  {createIconManagerOpen && (
+                    <div className="rounded-2xl bg-[#F7F7F6] p-3 ring-1 ring-[#18181B]/8 space-y-2.5">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          maxLength={4}
+                          value={createCustomEmoji}
+                          onChange={(e) => setCreateCustomEmoji(e.target.value)}
+                          placeholder="😀"
+                          aria-label="Custom Emoji"
+                          className="w-12 rounded-xl bg-white py-1.5 text-center text-sm ring-1 ring-[#18181B]/10 focus:outline-none"
+                        />
+                        <input
+                          type="text"
+                          value={createCustomLabel}
+                          onChange={(e) => setCreateCustomLabel(e.target.value)}
+                          placeholder={
+                            lang === 'th'
+                              ? 'ชื่อไอคอน (ไม่บังคับ)...'
+                              : 'Icon label (optional)...'
+                          }
+                          className="flex-1 min-w-0 rounded-xl bg-white px-3 py-1.5 text-xs text-[#18181B] ring-1 ring-[#18181B]/10 focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleAddCustomIconInCreate}
+                          disabled={!createCustomEmoji.trim()}
+                          className="rounded-xl bg-[#18181B] text-white px-3 py-1.5 text-xs cursor-pointer disabled:opacity-40 shrink-0"
+                        >
+                          {lang === 'th' ? 'เพิ่ม' : 'Add'}
+                        </button>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-[#FAFAFA] px-3 py-1.5 text-[11px] text-[#18181B] ring-1 ring-[#18181B]/10 cursor-pointer">
+                          <span>📷</span>
+                          <span>
+                            {lang === 'th'
+                              ? 'อัปโหลดรูปไอคอนเอง'
+                              : 'Upload image icon'}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => {
+                              handleUploadCustomIconInCreate(
+                                e.target.files?.[0]
+                              );
+                              e.target.value = '';
+                            }}
+                            className="hidden"
+                          />
+                        </label>
+
+                        <span className="text-[10px] text-[#71717A]">
+                          {lang === 'th'
+                            ? 'แตะ ✕ ด้านบนไอคอนเพื่อลบ'
+                            : 'Tap ✕ on any icon to remove'}
+                        </span>
+                      </div>
+                    </div>
+                  )}
 
                   <input
                     type="text"
@@ -1285,7 +1458,7 @@ export const SavingsPlanSection: React.FC = () => {
                   />
                 </div>
 
-                {/* Type-specific Amount Fields (Using Mini Calculator) */}
+                {/* Type-specific Amount Fields (ลดขนาดตัวอักษร Tap to enter target... ให้พอดีกรอบ) */}
                 {createType !== 'increment' ? (
                   <div className="space-y-1.5">
                     <label className="text-xs text-[#71717A]">
@@ -1296,13 +1469,15 @@ export const SavingsPlanSection: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setCreateCalcField('target')}
-                      className="w-full rounded-2xl bg-[#F7F7F6] hover:bg-[#EFEFEE] px-4 py-3 ring-1 ring-[#18181B]/10 flex items-center justify-between gap-2 cursor-pointer tabular-nums"
+                      className="w-full rounded-2xl bg-[#F7F7F6] hover:bg-[#EFEFEE] px-4 py-2.5 ring-1 ring-[#18181B]/10 flex items-center justify-between gap-2 cursor-pointer tabular-nums"
                     >
                       <span className="text-xs text-[#71717A]">{currency}</span>
                       <span
-                        className={`text-lg ${
-                          targetAmount > 0 ? 'text-[#18181B]' : 'text-[#A1A1AA]'
-                        }`}
+                        className={
+                          targetAmount > 0
+                            ? 'text-base font-medium text-[#18181B]'
+                            : 'text-sm text-[#A1A1AA]'
+                        }
                       >
                         {targetAmount > 0
                           ? formatMoney(targetAmount, currency, locale)
@@ -1848,7 +2023,7 @@ export const SavingsPlanSection: React.FC = () => {
                           value: '',
                           label:
                             lang === 'th'
-                              ? 'ไม่ผูกบัญชีส่วนตัว'
+                              ? 'ไม่ผูกกับบัญชีส่วนตัว'
                               : 'Unbound account',
                         },
                         ...profileAccounts.map((acc) => ({

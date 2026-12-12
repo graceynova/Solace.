@@ -35,7 +35,6 @@ function detectIsIpad(): boolean {
   if (typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent || '';
   if (/iPad/i.test(ua)) return true;
-  // iPadOS 13+ รายงานตัวเป็น Macintosh แต่มี Touch points > 1
   if (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1) return true;
   return false;
 }
@@ -161,7 +160,7 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
           <SolaceLogo size="md" />
         </button>
 
-        {/* มุมขวาบนสำหรับ iPad (ทั้งแนวตั้งและแนวนอน): ปุ่มสลับภาษา ไทย / EN */}
+        {/* มุมขวาบนสำหรับ iPad (ทั้งแนวตั้งและแนวนอน): ปุ่มสลับภาษา ไทย / EN (Selected = พื้นหลังสีดำ) */}
         <div
           className={`${isIpad ? 'flex' : 'flex xl:hidden'} items-center`}
         >
@@ -171,7 +170,7 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
               onClick={() => setLanguage('th')}
               className={`rounded-full px-3 py-1 text-xs transition cursor-pointer ${
                 lang === 'th'
-                  ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium'
+                  ? 'bg-[#18181B] text-white shadow-2xs'
                   : 'text-[#71717A] hover:text-[#18181B]'
               }`}
             >
@@ -182,7 +181,7 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
               onClick={() => setLanguage('en')}
               className={`rounded-full px-3 py-1 text-xs transition cursor-pointer ${
                 lang === 'en'
-                  ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium'
+                  ? 'bg-[#18181B] text-white shadow-2xs'
                   : 'text-[#71717A] hover:text-[#18181B]'
               }`}
             >

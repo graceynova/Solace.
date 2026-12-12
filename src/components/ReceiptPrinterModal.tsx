@@ -35,7 +35,7 @@ interface DeckTransitionState {
   fromIdx: number;
   toIdx: number;
   direction: 1 | -1; // 1 = ปัดซ้ายไปหน้าถัดไป, -1 = ปัดขวากลับหน้าก่อนหน้า
-  startX: number; // ตำแหน่ง X ณ จังหวะปล่อยนิ้ว เพื่อไม่ให้กระชากกลับ 0
+  startX: number;
   running: boolean;
 }
 
@@ -892,7 +892,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
     }
   };
 
-  // สไลด์เปลี่ยนหน้าแบบช้าและสมูท 2 เลเยอร์พร้อมกัน (560ms, ไม่กระชากกลับ 0 และไม่เด้งซ้ำตอนจบ)
   const triggerDeckPageSwitch = (
     nextIdx: number,
     explicitDirection?: 1 | -1,
@@ -911,7 +910,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
     setDeckDragX(0);
     setDeckTilt({ rx: 0, ry: 0, active: false });
 
-    // เฟรมที่ 1: วางแผ่นเก่าไว้ที่ตำแหน่ง releaseStartX ที่นิ้วปล่อยพอดี (ไม่กระชาก)
     setDeckTransition({
       fromIdx,
       toIdx: clampedNext,
@@ -920,7 +918,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
       running: false,
     });
 
-    // เฟรมถัดไป: เริ่มเลื่อนแผ่นเก่าออกและแผ่นใหม่เข้ามาพร้อมกันอย่างนุ่มนวล 560ms
     deckRafRef.current = window.requestAnimationFrame(() => {
       deckRafRef.current = window.requestAnimationFrame(() => {
         setDeckTransition((prev) =>
@@ -929,7 +926,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
       });
     });
 
-    // จบอนิเมชัน: อัปเดต activeTornPageIdx ให้ตรงกับแผ่นใหม่ที่อยู่ที่ตำแหน่งกลางแล้ว (ไร้รอยต่อ)
     deckEndTimerRef.current = window.setTimeout(() => {
       setActiveTornPageIdx(clampedNext);
       setDeckTransition(null);
@@ -973,7 +969,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
       return;
     }
 
-    // Hover tilt เฉพาะเมาส์บนคอมพิวเตอร์
     if (
       e.pointerType !== 'mouse' ||
       deckTransition !== null ||
@@ -1013,14 +1008,11 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
     const currentX = deckDragX;
     setIsDeckDragging(false);
 
-    // ปัดซ้าย (currentX <= -44) = Swipe Next (ไปหน้าถัดไป)
-    // ปัดขวา (currentX >= 44) = Swipe Back (ย้อนกลับหน้าก่อนหน้า)
     if (currentX <= -44 && activeTornPageIdx < totalPages - 1) {
       triggerDeckPageSwitch(activeTornPageIdx + 1, 1, currentX);
     } else if (currentX >= 44 && activeTornPageIdx > 0) {
       triggerDeckPageSwitch(activeTornPageIdx - 1, -1, currentX);
     } else {
-      // ปล่อยคืนกลับตำแหน่งเดิมอย่างนุ่มนวล
       setDeckDragX(0);
     }
   };
@@ -1033,7 +1025,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
         : 0;
   const tearProgressPct = Math.round(liveTearProgress * 100);
 
-  // คำนวณ Transform ของแผ่นด้านหน้าในสถานะปกติหรือกำลังลาก
   const idleFrontTransform = (() => {
     if (isDeckDragging && deckDragX !== 0) {
       const rot = (deckDragX * 0.032).toFixed(2);
@@ -1050,7 +1041,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
     ? deckTransition.toIdx + 1
     : activeTornPageIdx + 1;
 
-  // คำนวณแผ่นที่ซ้อนอยู่ด้านหลังตอนกำลังลาก (ให้เห็นแผ่นถัดไปหรือก่อนหน้าล่วงหน้าแบบเนียนตา)
   const dragPreviewPageIdx = (() => {
     if (deckTransition) return null;
     if (deckDragX < -4 && activeTornPageIdx < totalPages - 1) {
@@ -1110,15 +1100,16 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
           </button>
         </div>
 
-        <div className="lg:hidden shrink-0 bg-white px-4 py-2 border-b border-[#18181B]/8">
-          <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-[#F3F3F1] p-1 text-xs">
+        {/* Mobile 2-Tab Switcher: Tactile Style */}
+        <div className="lg:hidden shrink-0 bg-white px-4 py-2.5 border-b border-[#18181B]/8">
+          <div className="grid grid-cols-2 gap-2.5 text-xs">
             <button
               type="button"
               onClick={() => setMobilePanel('setup')}
-              className={`rounded-xl py-1.5 transition cursor-pointer ${
+              className={`rounded-2xl py-2 px-3 cursor-pointer transition ${
                 mobilePanel === 'setup'
-                  ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium shadow-2xs'
-                  : 'text-[#52525B]'
+                  ? 'gf-tactile-dark text-white'
+                  : 'gf-tactile-light text-[#52525B]'
               }`}
             >
               {lang === 'th' ? '1. ตั้งค่าใบเสร็จ' : '1. Receipt Options'}
@@ -1126,10 +1117,10 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
             <button
               type="button"
               onClick={() => setMobilePanel('printer')}
-              className={`rounded-xl py-1.5 transition cursor-pointer ${
+              className={`rounded-2xl py-2 px-3 cursor-pointer transition ${
                 mobilePanel === 'printer'
-                  ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium shadow-2xs'
-                  : 'text-[#52525B]'
+                  ? 'gf-tactile-dark text-white'
+                  : 'gf-tactile-light text-[#52525B]'
               }`}
             >
               {lang === 'th' ? '2. เครื่องปริ้นท์บิล' : '2. Receipt Printer'}
@@ -1144,11 +1135,12 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
             } lg:flex lg:col-span-5 flex-col min-h-0 bg-white lg:border-r border-[#18181B]/8`}
           >
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4">
+              {/* Bill Type (Selected = พื้นหลังสีดำ) */}
               <div className="space-y-1.5">
                 <label className="text-xs text-[#71717A]">
                   {lang === 'th' ? 'ประเภทธุรกรรม' : 'Bill Type'}
                 </label>
-                <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-[#F7F7F6] p-1 ring-1 ring-[#18181B]/8 text-xs">
+                <div className="grid grid-cols-3 gap-1 rounded-2xl bg-[#F7F7F6] p-1 ring-1 ring-[#18181B]/8 text-xs">
                   {(
                     [
                       { id: 'all', th: 'ทั้งหมด', en: 'All' },
@@ -1165,7 +1157,7 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                       }}
                       className={`rounded-xl py-2 transition cursor-pointer ${
                         billType === opt.id
-                          ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium shadow-2xs'
+                          ? 'bg-[#18181B] text-white shadow-2xs'
                           : 'text-[#52525B] hover:text-[#18181B]'
                       }`}
                     >
@@ -1175,17 +1167,18 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                 </div>
               </div>
 
+              {/* Receipt Format (Selected = พื้นหลังสีดำ) */}
               <div className="space-y-1.5">
                 <label className="text-xs text-[#71717A]">
                   {lang === 'th' ? 'รูปแบบรายละเอียดบนบิล' : 'Receipt Format'}
                 </label>
-                <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-[#F7F7F6] p-1 ring-1 ring-[#18181B]/8 text-xs">
+                <div className="grid grid-cols-2 gap-1 rounded-2xl bg-[#F7F7F6] p-1 ring-1 ring-[#18181B]/8 text-xs">
                   <button
                     type="button"
                     onClick={() => setDisplayMode('itemized')}
                     className={`rounded-xl py-2 px-2 transition cursor-pointer ${
                       displayMode === 'itemized'
-                        ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium shadow-2xs'
+                        ? 'bg-[#18181B] text-white shadow-2xs'
                         : 'text-[#52525B] hover:text-[#18181B]'
                     }`}
                   >
@@ -1196,7 +1189,7 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                     onClick={() => setDisplayMode('category_summary')}
                     className={`rounded-xl py-2 px-2 transition cursor-pointer ${
                       displayMode === 'category_summary'
-                        ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium shadow-2xs'
+                        ? 'bg-[#18181B] text-white shadow-2xs'
                         : 'text-[#52525B] hover:text-[#18181B]'
                     }`}
                   >
@@ -1205,6 +1198,7 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                 </div>
               </div>
 
+              {/* Date Scope (Selected = พื้นหลังสีดำ) */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <label className="text-xs text-[#71717A]">
@@ -1216,8 +1210,8 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                       onClick={() => setDateMode('month')}
                       className={`rounded-lg px-2.5 py-1 transition cursor-pointer ${
                         dateMode === 'month'
-                          ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium shadow-2xs'
-                          : 'text-[#71717A]'
+                          ? 'bg-[#18181B] text-white shadow-2xs'
+                          : 'text-[#71717A] hover:text-[#18181B]'
                       }`}
                     >
                       {lang === 'th' ? 'ทั้งเดือน' : 'Monthly'}
@@ -1227,8 +1221,8 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                       onClick={() => setDateMode('range')}
                       className={`rounded-lg px-2.5 py-1 transition cursor-pointer ${
                         dateMode === 'range'
-                          ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium shadow-2xs'
-                          : 'text-[#71717A]'
+                          ? 'bg-[#18181B] text-white shadow-2xs'
+                          : 'text-[#71717A] hover:text-[#18181B]'
                       }`}
                     >
                       {lang === 'th' ? 'ระบุช่วงวัน' : 'Date Range'}
@@ -1301,7 +1295,7 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                     onClick={() => setSelectedAccountIds([])}
                     className={`rounded-full px-3 py-1.5 text-xs transition cursor-pointer ${
                       selectedAccountIds.length === 0
-                        ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium shadow-2xs'
+                        ? 'bg-white text-[#18181B] ring-2 ring-inset ring-[#18181B] font-medium shadow-2xs'
                         : 'bg-[#F7F7F6] text-[#52525B] ring-1 ring-[#18181B]/10 hover:text-[#18181B]'
                     }`}
                   >
@@ -1317,7 +1311,7 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                         onClick={() => toggleAccount(acc.id)}
                         className={`rounded-full px-3 py-1.5 text-xs transition cursor-pointer max-w-[180px] truncate ${
                           checked
-                            ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium shadow-2xs'
+                            ? 'bg-white text-[#18181B] ring-2 ring-inset ring-[#18181B] font-medium shadow-2xs'
                             : 'bg-[#F7F7F6] text-[#52525B] ring-1 ring-[#18181B]/10 hover:text-[#18181B]'
                         }`}
                       >
@@ -1430,7 +1424,7 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                       onClick={() => setPaperTone(tone.id)}
                       className={`rounded-2xl px-2.5 py-2 flex items-center justify-center gap-1.5 cursor-pointer transition ${
                         paperTone === tone.id
-                          ? 'bg-white text-[#18181B] ring-2 ring-[#18181B] font-medium shadow-2xs'
+                          ? 'bg-white text-[#18181B] ring-2 ring-inset ring-[#18181B] font-medium shadow-2xs'
                           : 'bg-[#F7F7F6] text-[#52525B] ring-1 ring-[#18181B]/10 hover:text-[#18181B]'
                       }`}
                     >
@@ -1676,7 +1670,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                   }}
                   className="w-full max-w-[380px] flex flex-col items-center space-y-4 pt-2"
                 >
-                  {/* Deck 2 เลเยอร์แบบสมูท (GPU-composited, ไม่กระตุก และแผ่นหลังไม่ทะลุลงมาทับปุ่มด้านล่าง) */}
                   <div
                     ref={deckCardRef}
                     onPointerDown={handleDeckPointerDown}
@@ -1693,7 +1686,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                   >
                     {deckTransition ? (
                       <>
-                        {/* แผ่นใหม่ (Incoming Card): ค่อยๆ ลอยขยายจากด้านหลังขึ้นมาตรงกลางอย่างนุ่มนวล 560ms */}
                         <div
                           style={{
                             transform: deckTransition.running
@@ -1720,7 +1712,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                           />
                         </div>
 
-                        {/* แผ่นเก่า (Outgoing Card): สไลด์ต่อจากตำแหน่งปล่อยนิ้วจริงออกไปอย่างสมูท ไม่กระชากกลับ 0 */}
                         <div
                           aria-hidden="true"
                           style={{
@@ -1756,7 +1747,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                       </>
                     ) : (
                       <>
-                        {/* แผ่นซ้อนด้านหลัง (จำกัดความสูง max-h-full ไม่ให้ทะลุลงมาทับปุ่มด้านล่าง) */}
                         {totalPages > 1 && dragPreviewPageIdx !== null && (
                           <div
                             aria-hidden="true"
@@ -1794,7 +1784,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                           </div>
                         )}
 
-                        {/* แผ่นปัจจุบันด้านหน้า */}
                         <div
                           style={{
                             transform: idleFrontTransform,
