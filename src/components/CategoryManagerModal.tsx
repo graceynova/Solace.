@@ -7,51 +7,82 @@ import {
 } from '../data/presetCategories';
 import { useFinance } from '../store/financeStore';
 import {
+  CategoryKind,
   FinanceCategory,
   FinanceSubCategory,
-  LanguageCode,
 } from '../types/finance';
 
 export interface CategoryManagerModalProps {
   open: boolean;
-  initialSide?: 'expense' | 'income';
   onClose: () => void;
+  initialSide?: 'expense' | 'income';
+  initialTab?: 'expense' | 'income';
 }
 
-const MAX_ICON_BYTES = 2 * 1024 * 1024;
-const GRID_COLS = 4;
-
-type ActiveTabSide = 'expense' | 'income';
 type ModalSubView =
   | 'list'
   | 'create-category'
   | 'edit-category'
-  | 'create-subcategory'
-  | 'edit-subcategory';
+  | 'create-subcategory';
 
-interface UnusedPoolEntry {
-  kind: 'existing' | 'preset';
-  key: string;
-  name: string;
-  nameEn?: string;
-  iconValue: string;
-  color?: string;
-  category?: FinanceCategory;
-  preset?: PresetCategoryTemplate;
-}
+type UnusedPoolEntry =
+  | {
+      kind: 'existing';
+      key: string;
+      presetKey?: string;
+      name: string;
+      nameEn?: string;
+      iconValue?: string;
+      color?: string;
+      category: FinanceCategory;
+    }
+  | {
+      kind: 'preset';
+      key: string;
+      presetKey: string;
+      name: string;
+      nameEn: string;
+      iconValue: string;
+      color: string;
+      preset: PresetCategoryTemplate;
+    };
 
-function getCategoryDisplayName(
-  item: { name: string; nameEn?: string; id?: string },
-  lang: LanguageCode
-): string {
-  if (lang === 'en' && item.nameEn && item.nameEn.trim()) {
-    return item.nameEn.trim();
+const GRID_COLS = 4;
+const MAX_ICON_BYTES = 2 * 1024 * 1024; // 2 MB
+const HIDDEN_PRESETS_STORAGE_PREFIX =
+  'grace_finance_hidden_preset_categories_v1_';
+
+function loadHiddenPresetKeys(profileId: string): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(
+      `${HIDDEN_PRESETS_STORAGE_PREFIX}${profileId}`
+    );
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (Array.isArray(parsed)) {
+      return parsed.filter((item): item is string => typeof item === 'string');
+    }
+    return [];
+  } catch {
+    return [];
   }
-  return (item.name || '').trim() || item.id || 'Category';
 }
 
-function isImageIcon(val?: string): boolean {
-  if (!val || typeof val !== 'string') return false;
+function saveHiddenPresetKeys(profileId: string, keys: string[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      `${HIDDEN_PRESETS_STORAGE_PREFIX}${profileId}`,
+      JSON.stringify(Array.from(new Set(keys)))
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function isImageIcon(val: string | undefined): boolean {
+  if (!val) return false;
   return (
     val.startsWith('data:image/') ||
     val.startsWith('http://') ||
@@ -62,8 +93,9 @@ function isImageIcon(val?: string): boolean {
 
 export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
   open,
-  initialSide = 'expense',
   onClose,
+  initialSide,
+  initialTab,
 }) => {
   const {
     state,
@@ -74,75 +106,115 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
     toggleCategoryInUse,
     activatePresetCategory,
     reorderCategories,
-    deleteUnusedCategories,
     addSubCategory,
     updateSubCategory,
     deleteSubCategory,
   } = useFinance();
 
   const lang = activeProfile.language;
-  const [activeSide, setActiveSide] = useState<ActiveTabSide>(initialSide);
-  const [expandedCatId, setExpandedCatId] = useState<string | null>(null);
-  const [deleteUnusedMode, setDeleteUnusedMode] = useState<boolean>(false);
+  const defaultSide: 'expense' | 'income' =
+    initialSide || initialTab || 'expense';
 
+  const [activeSide, setActiveSide] = useState<'expense' | 'income'>(
+    defaultSide
+  );
   const [subView, setSubView] = useState<ModalSubView>('list');
+  const [expandedCatId, setExpandedCatId] = useState<string | null>(null);
 
-  // Create / Edit main category form states
-  const [editingCat, setEditingCat] = useState<FinanceCategory | null>(null);
-  const [newCatSide, setNewCatSide] = useState<ActiveTabSide>(initialSide);
+  // รายการ Preset Key ที่ผู้ใช้กดลบออกในโปรไฟล์นี้
+  const [hiddenPresetKeys, setHiddenPresetKeys] = useState<string[]>(() =>
+    loadHiddenPresetKeys(activeProfile.id)
+  );
+
+  // โหมดติ๊กเลือกหลายหมวดหมู่ในโซน Not used เพื่อลบพร้อมกัน
+  const [selectUnusedMode, setSelectUnusedMode] = useState<boolean>(false);
+  const [selectedUnusedKeys, setSelectedUnusedKeys] = useState<string[]>([]);
+
+  // Drag & Drop Reorder State (สำหรับ In use)
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const itemRefsObj = useRef<Record<string, HTMLDivElement | null>>({});
+
+  // Create Category Form State
+  const [newCatSide, setNewCatSide] = useState<'expense' | 'income'>('expense');
   const [newCatName, setNewCatName] = useState<string>('');
   const [newCatIconType, setNewCatIconType] = useState<'preset' | 'custom'>(
     'preset'
   );
   const [newCatIconValue, setNewCatIconValue] = useState<string>('🍽️');
+  const [newCatColor, setNewCatColor] = useState<string>('#18181B');
   const [createError, setCreateError] = useState<string>('');
-  const catFileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Create / Edit sub-category form states
+  // Edit Category Form State
+  const [editingCat, setEditingCat] = useState<FinanceCategory | null>(null);
+  const [editCatName, setEditCatName] = useState<string>('');
+  const [editCatIconType, setEditCatIconType] = useState<'preset' | 'custom'>(
+    'preset'
+  );
+  const [editCatIconValue, setEditCatIconValue] = useState<string>('🍽️');
+  const [editCatColor, setEditCatColor] = useState<string>('#18181B');
+  const [editError, setEditError] = useState<string>('');
+
+  // Create Sub-category Form State
   const [subParentCat, setSubParentCat] = useState<FinanceCategory | null>(
     null
   );
-  const [editingSub, setEditingSub] = useState<FinanceSubCategory | null>(null);
   const [newSubName, setNewSubName] = useState<string>('');
   const [newSubIconType, setNewSubIconType] = useState<'preset' | 'custom'>(
     'preset'
   );
-  const [newSubIconValue, setNewSubIconValue] = useState<string>('☕');
+  const [newSubIconValue, setNewSubIconValue] = useState<string>('✨');
   const [subCreateError, setSubCreateError] = useState<string>('');
-  const subFileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Drag & Drop Reorder states (Desktop + Mobile Touch)
-  const [draggingId, setDraggingId] = useState<string | null>(null);
-  const [dragOverId, setDragOverId] = useState<string | null>(null);
-  const itemRefsObj = useRef<Record<string, HTMLDivElement | null>>({});
+  // Inline Sub-category Rename State
+  const [editingSubId, setEditingSubId] = useState<string | null>(null);
+  const [editingSubName, setEditingSubName] = useState<string>('');
+
+  useEffect(() => {
+    setHiddenPresetKeys(loadHiddenPresetKeys(activeProfile.id));
+  }, [activeProfile.id]);
 
   useEffect(() => {
     if (!open) return;
-    setActiveSide(initialSide);
-    setNewCatSide(initialSide);
-    setExpandedCatId(null);
-    setDeleteUnusedMode(false);
+    setActiveSide(initialSide || initialTab || 'expense');
     setSubView('list');
-    setEditingCat(null);
-    setEditingSub(null);
-    setCreateError('');
-    setSubCreateError('');
-  }, [open, initialSide]);
+    setExpandedCatId(null);
+    setSelectUnusedMode(false);
+    setSelectedUnusedKeys([]);
+    setDraggingId(null);
+    setDragOverId(null);
+    setHiddenPresetKeys(loadHiddenPresetKeys(activeProfile.id));
+  }, [open, initialSide, initialTab, activeProfile.id]);
+
+  useEffect(() => {
+    setSelectUnusedMode(false);
+    setSelectedUnusedKeys([]);
+    setExpandedCatId(null);
+  }, [activeSide]);
 
   useEffect(() => {
     if (!open) return;
-    const handleKey = (e: KeyboardEvent) => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (subView !== 'list') {
           setSubView('list');
+        } else if (selectUnusedMode) {
+          setSelectUnusedMode(false);
+          setSelectedUnusedKeys([]);
         } else {
           onClose();
         }
       }
     };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [open, subView, onClose]);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open, subView, selectUnusedMode, onClose]);
 
   const profileCategories = useMemo(() => {
     return (state.categories || [])
@@ -154,11 +226,10 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
       });
   }, [state.categories, activeProfile.id]);
 
-  // หมวดหมู่ที่กำลังใช้งานอยู่ (In use) ของฝั่งที่เลือก
+  // หมวดหมู่ที่กำลังใช้งานอยู่ (In use)
   const inUseCategories = useMemo(() => {
     return profileCategories.filter(
-      (c) =>
-        c.inUse !== false && (c.type === activeSide || c.type === 'both')
+      (c) => c.inUse !== false && (c.type === activeSide || c.type === 'both')
     );
   }, [profileCategories, activeSide]);
 
@@ -175,11 +246,15 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
     return map;
   }, [state.subCategories, activeProfile.id]);
 
-  // หมวดหมู่ที่ไม่ได้ใช้งาน (Not used)
+  const hiddenSet = useMemo(
+    () => new Set(hiddenPresetKeys),
+    [hiddenPresetKeys]
+  );
+
+  // หมวดหมู่ที่ไม่ได้ใช้งาน (Not used) = หมวดที่เอาออก (inUse === false) + คลัง Preset ที่ยังไม่ถูกลบ
   const unusedEntries = useMemo<UnusedPoolEntry[]>(() => {
     const existingUnused = profileCategories.filter(
-      (c) =>
-        c.inUse === false && (c.type === activeSide || c.type === 'both')
+      (c) => c.inUse === false && (c.type === activeSide || c.type === 'both')
     );
 
     const activePresetKeys: Record<string, boolean> = {};
@@ -195,6 +270,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
     const result: UnusedPoolEntry[] = existingUnused.map((cat) => ({
       kind: 'existing',
       key: `existing-${cat.id}`,
+      presetKey: cat.presetKey,
       name: cat.name,
       nameEn: cat.nameEn,
       iconValue: cat.iconValue,
@@ -204,6 +280,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
 
     for (const preset of PRESET_CATEGORY_POOL) {
       if (preset.type !== activeSide) continue;
+      if (hiddenSet.has(preset.presetKey)) continue;
       if (activePresetKeys[preset.presetKey]) continue;
       if (
         activeNamesLower[preset.name.trim().toLowerCase()] ||
@@ -214,6 +291,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
       result.push({
         kind: 'preset',
         key: `preset-${preset.presetKey}`,
+        presetKey: preset.presetKey,
         name: preset.name,
         nameEn: preset.nameEn,
         iconValue: preset.iconValue,
@@ -223,8 +301,16 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
     }
 
     return result;
-  }, [profileCategories, activeSide]);
+  }, [profileCategories, activeSide, hiddenSet]);
 
+  // นับจำนวนพรีเซตฝั่งปัจจุบันที่เคยถูกลบไป เพื่อแสดงปุ่มกู้คืนเมื่อจำเป็น
+  const hiddenCountForActiveSide = useMemo(() => {
+    return PRESET_CATEGORY_POOL.filter(
+      (p) => p.type === activeSide && hiddenSet.has(p.presetKey)
+    ).length;
+  }, [activeSide, hiddenSet]);
+
+  // แบ่ง In-use categories เป็นแถวละ 4 คอลัมน์
   const inUseRows = useMemo(() => {
     const rows: FinanceCategory[][] = [];
     for (let i = 0; i < inUseCategories.length; i += GRID_COLS) {
@@ -233,7 +319,62 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
     return rows;
   }, [inUseCategories]);
 
-  if (!open) return null;
+  if (!open || typeof document === 'undefined') return null;
+
+  const getCategoryDisplayName = (item: {
+    name: string;
+    nameEn?: string;
+  }): string => {
+    if (lang === 'en' && item.nameEn && item.nameEn.trim()) {
+      return item.nameEn.trim();
+    }
+    return item.name;
+  };
+
+  // ลบหมวดหมู่พรีเซตหรือหมวดใน Not used (รองรับทั้งลบเดี่ยวและลบหลายรายการ)
+  const deleteUnusedItems = (entriesToRemove: UnusedPoolEntry[]) => {
+    if (entriesToRemove.length === 0) return;
+
+    const nextHidden = [...hiddenPresetKeys];
+    for (const entry of entriesToRemove) {
+      if (entry.kind === 'existing') {
+        deleteCategory(entry.category.id);
+        if (entry.category.presetKey) {
+          nextHidden.push(entry.category.presetKey);
+        }
+      } else {
+        nextHidden.push(entry.preset.presetKey);
+      }
+    }
+
+    const dedupedHidden = Array.from(new Set(nextHidden));
+    setHiddenPresetKeys(dedupedHidden);
+    saveHiddenPresetKeys(activeProfile.id, dedupedHidden);
+
+    const removedKeySet = new Set(entriesToRemove.map((e) => e.key));
+    setSelectedUnusedKeys((prev) =>
+      prev.filter((k) => !removedKeySet.has(k))
+    );
+  };
+
+  const handleRestoreHiddenPresets = () => {
+    const keysToRestore = new Set(
+      PRESET_CATEGORY_POOL.filter((p) => p.type === activeSide).map(
+        (p) => p.presetKey
+      )
+    );
+    const nextHidden = hiddenPresetKeys.filter((k) => !keysToRestore.has(k));
+    setHiddenPresetKeys(nextHidden);
+    saveHiddenPresetKeys(activeProfile.id, nextHidden);
+    setSelectUnusedMode(false);
+    setSelectedUnusedKeys([]);
+  };
+
+  const toggleSelectUnusedKey = (key: string) => {
+    setSelectedUnusedKeys((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+    );
+  };
 
   const commitReorder = (sourceId: string, targetId: string) => {
     if (!sourceId || !targetId || sourceId === targetId) return;
@@ -282,7 +423,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
 
   const handleImageFileSelect = (
     file: File | undefined,
-    target: 'category' | 'subcategory'
+    target: 'category' | 'edit-category' | 'subcategory'
   ) => {
     if (!file) return;
     if (!file.type.startsWith('image/')) {
@@ -291,6 +432,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
           ? 'กรุณาเลือกไฟล์รูปภาพ (PNG, JPG, WebP)'
           : 'Please choose a valid image file';
       if (target === 'category') setCreateError(msg);
+      else if (target === 'edit-category') setEditError(msg);
       else setSubCreateError(msg);
       return;
     }
@@ -300,6 +442,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
           ? 'ขนาดรูปไอคอนต้องไม่เกิน 2MB'
           : 'Icon image must be under 2MB';
       if (target === 'category') setCreateError(msg);
+      else if (target === 'edit-category') setEditError(msg);
       else setSubCreateError(msg);
       return;
     }
@@ -311,6 +454,10 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
           setNewCatIconType('custom');
           setNewCatIconValue(reader.result);
           setCreateError('');
+        } else if (target === 'edit-category') {
+          setEditCatIconType('custom');
+          setEditCatIconValue(reader.result);
+          setEditError('');
         } else {
           setNewSubIconType('custom');
           setNewSubIconValue(reader.result);
@@ -322,26 +469,16 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
   };
 
   const handleOpenCreateCategory = () => {
-    setEditingCat(null);
     setNewCatSide(activeSide);
     setNewCatName('');
     setNewCatIconType('preset');
     setNewCatIconValue(activeSide === 'income' ? '💼' : '🍽️');
+    setNewCatColor(activeSide === 'income' ? '#10B981' : '#18181B');
     setCreateError('');
     setSubView('create-category');
   };
 
-  const handleOpenEditCategory = (cat: FinanceCategory) => {
-    setEditingCat(cat);
-    setNewCatSide(cat.type === 'income' ? 'income' : 'expense');
-    setNewCatName(getCategoryDisplayName(cat, lang));
-    setNewCatIconType(isImageIcon(cat.iconValue) ? 'custom' : 'preset');
-    setNewCatIconValue(cat.iconValue || '🍽️');
-    setCreateError('');
-    setSubView('edit-category');
-  };
-
-  const handleSaveCategoryForm = (e: React.FormEvent) => {
+  const handleSaveNewCategory = (e: React.FormEvent) => {
     e.preventDefault();
     const clean = newCatName.trim();
     if (!clean) {
@@ -351,27 +488,12 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
       return;
     }
 
-    if (subView === 'edit-category' && editingCat) {
-      updateCategory(editingCat.id, {
-        name: clean,
-        nameEn: clean,
-        type: newCatSide,
-        iconType: newCatIconType,
-        iconValue: newCatIconValue || '•',
-      });
-      setActiveSide(newCatSide);
-      setEditingCat(null);
-      setSubView('list');
-      return;
-    }
-
     addCategory({
       name: clean,
-      nameEn: clean,
-      type: newCatSide,
+      type: newCatSide as CategoryKind,
       iconType: newCatIconType,
       iconValue: newCatIconValue || '•',
-      color: newCatSide === 'income' ? '#10B981' : '#18181B',
+      color: newCatColor || '#18181B',
       inUse: true,
     });
 
@@ -379,9 +501,40 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
     setSubView('list');
   };
 
+  const handleOpenEditCategory = (cat: FinanceCategory) => {
+    setEditingCat(cat);
+    setEditCatName(cat.name || '');
+    setEditCatIconType(isImageIcon(cat.iconValue) ? 'custom' : 'preset');
+    setEditCatIconValue(cat.iconValue || '🍽️');
+    setEditCatColor(cat.color || '#18181B');
+    setEditError('');
+    setSubView('edit-category');
+  };
+
+  const handleSaveEditCategory = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCat) return;
+    const clean = editCatName.trim();
+    if (!clean) {
+      setEditError(
+        lang === 'th' ? 'กรุณากรอกชื่อหมวดหมู่' : 'Please enter a category name'
+      );
+      return;
+    }
+
+    updateCategory(editingCat.id, {
+      name: clean,
+      iconType: editCatIconType,
+      iconValue: editCatIconValue || '•',
+      color: editCatColor || '#18181B',
+    });
+
+    setEditingCat(null);
+    setSubView('list');
+  };
+
   const handleOpenCreateSubCategory = (parentCat: FinanceCategory) => {
     setSubParentCat(parentCat);
-    setEditingSub(null);
     setNewSubName('');
     setNewSubIconType('preset');
     setNewSubIconValue(
@@ -393,21 +546,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
     setSubView('create-subcategory');
   };
 
-  const handleOpenEditSubCategory = (
-    parentCat: FinanceCategory,
-    sub: FinanceSubCategory
-  ) => {
-    setSubParentCat(parentCat);
-    setEditingSub(sub);
-    setNewSubName(getCategoryDisplayName(sub, lang));
-    const iconVal = sub.iconValue || parentCat.iconValue || '✨';
-    setNewSubIconType(isImageIcon(iconVal) ? 'custom' : 'preset');
-    setNewSubIconValue(iconVal);
-    setSubCreateError('');
-    setSubView('edit-subcategory');
-  };
-
-  const handleSaveSubCategoryForm = (e: React.FormEvent) => {
+  const handleSaveNewSubCategory = (e: React.FormEvent) => {
     e.preventDefault();
     if (!subParentCat) return;
     const clean = newSubName.trim();
@@ -420,23 +559,9 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
       return;
     }
 
-    if (subView === 'edit-subcategory' && editingSub) {
-      updateSubCategory(editingSub.id, {
-        name: clean,
-        nameEn: clean,
-        iconType: newSubIconType,
-        iconValue: newSubIconValue || '•',
-      });
-      setEditingSub(null);
-      setExpandedCatId(subParentCat.id);
-      setSubView('list');
-      return;
-    }
-
     addSubCategory({
       parentCategoryId: subParentCat.id,
       name: clean,
-      nameEn: clean,
       iconType: newSubIconType,
       iconValue: newSubIconValue || '•',
       color: subParentCat.color || '#18181B',
@@ -449,7 +574,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
   const renderIconGraphic = (
     iconValue: string | undefined,
     label: string,
-    sizeClass = 'h-7 w-7 text-xl'
+    sizeClass = 'h-7 w-7 text-2xl'
   ) => {
     if (isImageIcon(iconValue)) {
       return (
@@ -469,143 +594,139 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
     );
   };
 
-  const isCategoryFormView =
-    subView === 'create-category' || subView === 'edit-category';
-  const isSubCategoryFormView =
-    subView === 'create-subcategory' || subView === 'edit-subcategory';
+  const headerTitle =
+    subView === 'create-category'
+      ? lang === 'th'
+        ? 'สร้างหมวดหมู่ใหม่'
+        : 'New Category'
+      : subView === 'edit-category'
+        ? lang === 'th'
+          ? 'แก้ไขหมวดหมู่'
+          : 'Edit Category'
+        : subView === 'create-subcategory'
+          ? lang === 'th'
+            ? 'สร้างหมวดหมู่ย่อย'
+            : 'New Subcategory'
+          : 'Category';
 
   return createPortal(
     <div
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label={lang === 'th' ? 'จัดการหมวดหมู่' : 'Manage Categories'}
-      className="fixed inset-0 z-[170] flex items-center justify-center bg-black/35 backdrop-blur-xs p-0 md:p-4"
+      aria-label="Category Manager"
+      className="fixed inset-0 z-[170] flex items-center justify-center bg-black/40 backdrop-blur-xs p-3 sm:p-5"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full h-[100dvh] md:h-auto md:max-h-[88vh] md:max-w-lg rounded-none md:rounded-[30px] bg-[#F7F7F6] md:ring-1 md:ring-[#18181B]/10 md:shadow-2xl flex flex-col overflow-hidden"
+        style={{
+          animation:
+            'catModalPop 220ms cubic-bezier(0.22, 1, 0.36, 1) both',
+        }}
+        className="w-full max-w-[540px] max-h-[88dvh] rounded-[30px] bg-white ring-1 ring-[#18181B]/10 shadow-2xl flex flex-col overflow-hidden"
       >
-        {/* ==================== SUB-VIEW 1: MAIN CATEGORY LIST ==================== */}
+        {/* Top Header */}
+        <div className="shrink-0 px-5 pt-5 pb-3 flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              if (subView !== 'list') {
+                setSubView('list');
+              } else {
+                onClose();
+              }
+            }}
+            aria-label="Back"
+            className="h-9 w-9 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] flex items-center justify-center text-sm transition cursor-pointer shrink-0"
+          >
+            ‹
+          </button>
+
+          <h2 className="text-base sm:text-lg font-medium text-[#18181B] truncate">
+            {headerTitle}
+          </h2>
+
+          {subView === 'list' ? (
+            <button
+              type="button"
+              onClick={handleOpenCreateCategory}
+              aria-label="Create new category"
+              title={lang === 'th' ? 'สร้างหมวดหมู่ใหม่' : 'New Category'}
+              className="h-9 w-9 rounded-full gf-tactile-dark text-white flex items-center justify-center text-base cursor-pointer shrink-0"
+            >
+              +
+            </button>
+          ) : (
+            <div className="h-9 w-9 shrink-0" />
+          )}
+        </div>
+
+        {/* ==================== SUB-VIEW 1: MAIN LIST ==================== */}
         {subView === 'list' && (
           <>
-            {/* Top Navigation Bar */}
-            <div className="shrink-0 bg-white/95 backdrop-blur-md px-4 sm:px-5 pt-4 pb-3 border-b border-[#18181B]/8 space-y-3">
-              <div className="flex items-center justify-between gap-2">
+            {/* Segmented Tabs: Expenses | Income */}
+            <div className="shrink-0 px-5 pb-3">
+              <div className="grid grid-cols-2 rounded-2xl bg-[#F3F3F1] p-1 text-xs">
                 <button
                   type="button"
-                  onClick={onClose}
-                  aria-label="Back"
-                  className="h-9 w-9 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] flex items-center justify-center text-base cursor-pointer transition"
-                >
-                  ‹
-                </button>
-
-                <h2 className="text-base sm:text-lg text-[#18181B] tracking-tight">
-                  {lang === 'th' ? 'หมวดหมู่' : 'Category'}
-                </h2>
-
-                <button
-                  type="button"
-                  onClick={handleOpenCreateCategory}
-                  aria-label="Create custom category"
-                  title={
-                    lang === 'th' ? 'สร้างหมวดหมู่ใหม่' : 'Create custom category'
-                  }
-                  className="h-9 w-9 rounded-full gf-tactile-dark text-white flex items-center justify-center text-lg leading-none cursor-pointer"
-                >
-                  +
-                </button>
-              </div>
-
-              {/* Segmented Tab: Expenses | Income */}
-              <div className="grid grid-cols-2 gap-1 rounded-2xl bg-[#F3F3F1] p-1 ring-1 ring-[#18181B]/6">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveSide('expense');
-                    setExpandedCatId(null);
-                    setDeleteUnusedMode(false);
-                  }}
-                  className={`rounded-xl py-2 text-xs transition cursor-pointer ${
+                  onClick={() => setActiveSide('expense')}
+                  className={`rounded-xl py-2.5 font-medium transition cursor-pointer ${
                     activeSide === 'expense'
-                      ? 'bg-white text-[#18181B] shadow-xs ring-1 ring-[#18181B]/8'
+                      ? 'bg-white text-[#18181B] shadow-2xs'
                       : 'text-[#71717A] hover:text-[#18181B]'
                   }`}
                 >
-                  {lang === 'th' ? 'รายจ่าย' : 'Expenses'}
+                  Expenses
                 </button>
-
                 <button
                   type="button"
-                  onClick={() => {
-                    setActiveSide('income');
-                    setExpandedCatId(null);
-                    setDeleteUnusedMode(false);
-                  }}
-                  className={`rounded-xl py-2 text-xs transition cursor-pointer ${
+                  onClick={() => setActiveSide('income')}
+                  className={`rounded-xl py-2.5 font-medium transition cursor-pointer ${
                     activeSide === 'income'
-                      ? 'bg-white text-[#18181B] shadow-xs ring-1 ring-[#18181B]/8'
+                      ? 'bg-white text-[#18181B] shadow-2xs'
                       : 'text-[#71717A] hover:text-[#18181B]'
                   }`}
                 >
-                  {lang === 'th' ? 'รายรับ' : 'Income'}
+                  Income
                 </button>
               </div>
             </div>
 
-            {/* Scrollable Content */}
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-5">
-              {/* Section 1: In use */}
-              <div className="rounded-3xl bg-white p-4 sm:p-5 ring-1 ring-[#18181B]/8 space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-sm text-[#18181B]">
-                      {lang === 'th' ? 'ใช้งานอยู่' : 'In use'}
-                    </h3>
-                    <p className="text-[11px] text-[#71717A] mt-0.5">
-                      {lang === 'th'
-                        ? 'แตะไอคอนเพื่อแก้ไขชื่อ/ไอคอนหรือจัดการหมวดย่อย • ลากเพื่อเรียงลำดับ'
-                        : 'Tap icon to edit name/icon or manage subcategories • Drag to reorder'}
-                    </p>
+            {/* Scrollable Body */}
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 pb-6 space-y-6">
+              {/* ---------- SECTION A: IN USE ---------- */}
+              {inUseCategories.length > 0 && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-semibold text-[#18181B]">
+                        In use
+                      </h3>
+                      <p className="text-[11px] text-[#71717A]">
+                        {lang === 'th'
+                          ? 'แตะไอคอนเพื่อจัดการหมวดย่อย · ลากเพื่อเรียงลำดับ · กด - เพื่อเก็บลงคลัง'
+                          : 'Tap icon for subcategories · Drag to reorder · Tap - to move to Not used'}
+                      </p>
+                    </div>
                   </div>
-                  <span className="rounded-full bg-[#F7F7F6] px-2.5 py-0.5 text-[11px] text-[#71717A] ring-1 ring-[#18181B]/8 tabular-nums shrink-0">
-                    {inUseCategories.length}
-                  </span>
-                </div>
 
-                {inUseRows.length === 0 ? (
-                  <div className="rounded-2xl bg-[#F7F7F6] py-8 px-4 text-center text-xs text-[#71717A]">
-                    {lang === 'th'
-                      ? 'ยังไม่มีหมวดหมู่ที่ใช้งาน กดปุ่ม + ด้านล่างเพื่อเลือกใช้งาน'
-                      : 'No active categories. Tap + below to add from unused pool.'}
-                  </div>
-                ) : (
                   <div
                     onTouchMove={handleTouchMove}
                     onTouchEnd={handleTouchEnd}
                     className="space-y-3"
                   >
-                    {inUseRows.map((rowCats, rowIdx) => {
-                      const expandedInThisRow = rowCats.find(
-                        (c) => c.id === expandedCatId
-                      );
-                      const rowSubCategories = expandedInThisRow
-                        ? subCategoriesByParent[expandedInThisRow.id] || []
-                        : [];
+                    {inUseRows.map((row, rowIdx) => {
+                      const expandedInThisRow =
+                        row.find((c) => c.id === expandedCatId) || null;
 
                       return (
                         <div key={`row-${rowIdx}`} className="space-y-2.5">
-                          <div className="grid grid-cols-4 gap-x-2 gap-y-3">
-                            {rowCats.map((cat) => {
-                              const label = getCategoryDisplayName(cat, lang);
+                          <div className="grid grid-cols-4 gap-3 pt-1.5">
+                            {row.map((cat) => {
+                              const label = getCategoryDisplayName(cat);
+                              const subs = subCategoriesByParent[cat.id] || [];
                               const isExpanded = expandedCatId === cat.id;
-                              const isDragging = draggingId === cat.id;
-                              const isDragTarget =
-                                dragOverId === cat.id && draggingId !== cat.id;
-                              const subCount = (
-                                subCategoriesByParent[cat.id] || []
-                              ).length;
+                              const isDragOver = dragOverId === cat.id;
 
                               return (
                                 <div
@@ -634,59 +755,73 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                                     setDragOverId(null);
                                   }}
                                   onTouchStart={() => setDraggingId(cat.id)}
-                                  className={`flex flex-col items-center text-center select-none transition ${
-                                    isDragging ? 'opacity-45 scale-95' : ''
+                                  className={`relative flex flex-col items-center text-center group transition ${
+                                    isDragOver ? 'scale-105' : ''
                                   }`}
                                 >
-                                  <div className="relative">
-                                    {/* ปุ่ม - มุมซ้ายบน เพื่อย้ายไป Not used */}
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        if (expandedCatId === cat.id) {
-                                          setExpandedCatId(null);
-                                        }
-                                        toggleCategoryInUse(cat.id, false);
-                                      }}
-                                      aria-label={`Move ${label} to unused`}
-                                      title={
-                                        lang === 'th'
-                                          ? 'ย้ายไปไม่ได้ใช้งาน'
-                                          : 'Move to unused'
+                                  {/* ปุ่ม - มุมซ้ายบน (ย้ายลง Not used) */}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      if (expandedCatId === cat.id) {
+                                        setExpandedCatId(null);
                                       }
-                                      className="absolute -top-1.5 -left-1.5 z-10 h-5 w-5 rounded-full bg-white text-[#E11D48] ring-1 ring-[#18181B]/15 shadow-xs hover:bg-rose-50 flex items-center justify-center text-xs leading-none cursor-pointer"
-                                    >
-                                      −
-                                    </button>
+                                      toggleCategoryInUse(cat.id, false);
+                                    }}
+                                    aria-label={`Remove ${label} from In use`}
+                                    title={
+                                      lang === 'th'
+                                        ? 'ย้ายลง Not used'
+                                        : 'Move to Not used'
+                                    }
+                                    className="absolute -top-1.5 left-1 sm:left-2 z-10 h-5 w-5 rounded-full bg-white text-[#18181B] ring-1 ring-[#18181B]/12 shadow-2xs flex items-center justify-center text-xs leading-none hover:bg-[#F7F7F6] cursor-pointer"
+                                  >
+                                    −
+                                  </button>
 
-                                    {/* ตัวนับหมวดย่อย (ถ้ามี) */}
-                                    {subCount > 0 && (
-                                      <span className="absolute -bottom-1 -right-1 z-10 h-4 min-w-[16px] px-1 rounded-full bg-[#18181B] text-white text-[9px] flex items-center justify-center ring-2 ring-white tabular-nums">
-                                        {subCount}
+                                  {/* ปุ่มแก้ไข ✎ มุมขวาบน */}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleOpenEditCategory(cat);
+                                    }}
+                                    aria-label={`Edit ${label}`}
+                                    title={
+                                      lang === 'th'
+                                        ? 'แก้ไขหมวดหมู่'
+                                        : 'Edit category'
+                                    }
+                                    className="absolute -top-1.5 right-1 sm:right-2 z-10 h-5 w-5 rounded-full bg-white text-[#52525B] hover:text-[#18181B] ring-1 ring-[#18181B]/12 shadow-2xs flex items-center justify-center text-[10px] leading-none hover:bg-[#F7F7F6] cursor-pointer"
+                                  >
+                                    ✎
+                                  </button>
+
+                                  {/* ช่องไอคอนหลัก */}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExpandedCatId((prev) =>
+                                        prev === cat.id ? null : cat.id
+                                      )
+                                    }
+                                    className={`relative h-14 w-14 rounded-2xl bg-[#F7F7F6] flex items-center justify-center overflow-hidden transition cursor-pointer ${
+                                      isExpanded
+                                        ? 'ring-2 ring-[#18181B] bg-white shadow-xs'
+                                        : 'ring-1 ring-[#18181B]/6 hover:bg-[#EFEFEE]'
+                                    }`}
+                                  >
+                                    {renderIconGraphic(cat.iconValue, label)}
+
+                                    {subs.length > 0 && (
+                                      <span className="absolute bottom-1 right-1 rounded-full bg-[#18181B] text-white px-1.5 text-[9px] leading-tight tabular-nums">
+                                        {subs.length}
                                       </span>
                                     )}
+                                  </button>
 
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setExpandedCatId((prev) =>
-                                          prev === cat.id ? null : cat.id
-                                        )
-                                      }
-                                      className={`h-14 w-14 rounded-2xl bg-[#F7F7F6] hover:bg-[#EFEFEE] overflow-hidden flex items-center justify-center transition cursor-pointer ${
-                                        isExpanded
-                                          ? 'border-2 border-[#18181B] bg-white shadow-xs'
-                                          : isDragTarget
-                                            ? 'border-2 border-dashed border-[#18181B]/60'
-                                            : 'border border-[#18181B]/8'
-                                      }`}
-                                    >
-                                      {renderIconGraphic(cat.iconValue, label)}
-                                    </button>
-                                  </div>
-
-                                  <span className="mt-1.5 w-full px-1 text-[11px] leading-tight text-[#18181B] line-clamp-2">
+                                  <span className="mt-1.5 text-[11px] text-[#18181B] leading-tight line-clamp-2 max-w-[78px]">
                                     {label}
                                   </span>
                                 </div>
@@ -694,130 +829,16 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                             })}
                           </div>
 
-                          {/* กล่องกางออกใต้แถวทันที: แก้ไขหมวดหมู่หลัก + จัดการ/แก้ไขหมวดหมู่ย่อย */}
+                          {/* กล่องจัดการ Subcategories ใต้แถวที่เลือก */}
                           {expandedInThisRow && (
-                            <div className="rounded-2xl bg-[#F7F7F6] p-3.5 ring-1 ring-[#18181B]/10 space-y-3">
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <span className="text-[11px] text-[#52525B] truncate">
-                                  {getCategoryDisplayName(
-                                    expandedInThisRow,
-                                    lang
-                                  )}
+                            <div className="rounded-2xl bg-[#F7F7F6] p-3.5 ring-1 ring-[#18181B]/8 space-y-2.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-medium text-[#18181B] truncate">
+                                  {getCategoryDisplayName(expandedInThisRow)} ·{' '}
+                                  {lang === 'th'
+                                    ? 'หมวดหมู่ย่อย'
+                                    : 'Subcategories'}
                                 </span>
-
-                                <div className="flex items-center gap-1.5 shrink-0">
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleOpenEditCategory(expandedInThisRow)
-                                    }
-                                    className="rounded-full gf-tactile-light px-3 py-1 text-[11px] text-[#18181B] cursor-pointer whitespace-nowrap"
-                                  >
-                                    ✎{' '}
-                                    {lang === 'th'
-                                      ? 'แก้ไขหมวดนี้'
-                                      : 'Edit Category'}
-                                  </button>
-
-                                  <button
-                                    type="button"
-                                    onClick={() => setExpandedCatId(null)}
-                                    className="text-[11px] text-[#71717A] hover:text-[#18181B] px-1.5 py-0.5 cursor-pointer"
-                                  >
-                                    {lang === 'th' ? 'ปิด' : 'Close'}
-                                  </button>
-                                </div>
-                              </div>
-
-                              <div className="flex items-start gap-3 overflow-x-auto pb-1 pt-1">
-                                {/* ตัวที่ 1: ไอคอนหมวดหลัก (แตะเพื่อแก้ไขชื่อ/ไอคอนได้เช่นกัน) */}
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    handleOpenEditCategory(expandedInThisRow)
-                                  }
-                                  title={
-                                    lang === 'th'
-                                      ? 'แตะเพื่อแก้ไขชื่อหรือไอคอน'
-                                      : 'Tap to edit name or icon'
-                                  }
-                                  className="flex flex-col items-center text-center w-14 shrink-0 cursor-pointer group"
-                                >
-                                  <div className="relative h-12 w-12 rounded-2xl bg-white border-2 border-[#18181B] overflow-hidden flex items-center justify-center">
-                                    {renderIconGraphic(
-                                      expandedInThisRow.iconValue,
-                                      getCategoryDisplayName(
-                                        expandedInThisRow,
-                                        lang
-                                      ),
-                                      'h-6 w-6 text-lg'
-                                    )}
-                                    <span className="absolute bottom-0 right-0 h-4 w-4 rounded-tl-lg bg-[#18181B] text-white text-[9px] flex items-center justify-center">
-                                      ✎
-                                    </span>
-                                  </div>
-                                  <span className="mt-1 w-full text-[10px] leading-tight text-[#18181B] truncate">
-                                    {getCategoryDisplayName(
-                                      expandedInThisRow,
-                                      lang
-                                    )}
-                                  </span>
-                                </button>
-
-                                {/* รายการ Subcategories (แตะไอคอนเพื่อแก้ไขชื่อ/ไอคอน, กด − เพื่อลบ) */}
-                                {rowSubCategories.map((sub) => {
-                                  const subLabel = getCategoryDisplayName(
-                                    sub,
-                                    lang
-                                  );
-                                  return (
-                                    <div
-                                      key={sub.id}
-                                      className="flex flex-col items-center text-center w-14 shrink-0"
-                                    >
-                                      <div className="relative">
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            deleteSubCategory(sub.id)
-                                          }
-                                          aria-label={`Delete ${subLabel}`}
-                                          className="absolute -top-1.5 -left-1.5 z-10 h-4.5 w-4.5 rounded-full bg-white text-[#E11D48] ring-1 ring-[#18181B]/15 shadow-xs hover:bg-rose-50 flex items-center justify-center text-[11px] leading-none cursor-pointer"
-                                        >
-                                          −
-                                        </button>
-
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            handleOpenEditSubCategory(
-                                              expandedInThisRow,
-                                              sub
-                                            )
-                                          }
-                                          title={
-                                            lang === 'th'
-                                              ? 'แตะเพื่อแก้ไขหมวดย่อยนี้'
-                                              : 'Tap to edit subcategory'
-                                          }
-                                          className="h-12 w-12 rounded-2xl bg-white hover:bg-[#EFEFEE] border border-[#18181B]/10 overflow-hidden flex items-center justify-center cursor-pointer transition"
-                                        >
-                                          {renderIconGraphic(
-                                            sub.iconValue ||
-                                              expandedInThisRow.iconValue,
-                                            subLabel,
-                                            'h-6 w-6 text-lg'
-                                          )}
-                                        </button>
-                                      </div>
-                                      <span className="mt-1 w-full text-[10px] leading-tight text-[#52525B] line-clamp-2">
-                                        {subLabel}
-                                      </span>
-                                    </div>
-                                  );
-                                })}
-
-                                {/* ปุ่ม + Subcategory */}
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -825,128 +846,313 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                                       expandedInThisRow
                                     )
                                   }
-                                  className="flex flex-col items-center text-center w-14 shrink-0 group cursor-pointer"
+                                  className="rounded-full gf-tactile-dark px-3 py-1 text-[11px] text-white cursor-pointer shrink-0"
                                 >
-                                  <div className="h-12 w-12 rounded-2xl bg-white group-hover:bg-[#EFEFEE] border border-dashed border-[#18181B]/25 flex items-center justify-center text-lg text-[#18181B] transition">
-                                    +
-                                  </div>
-                                  <span className="mt-1 w-full text-[10px] leading-tight text-[#71717A] group-hover:text-[#18181B]">
-                                    {lang === 'th' ? 'หมวดย่อย' : 'Subcategory'}
-                                  </span>
+                                  +{' '}
+                                  {lang === 'th'
+                                    ? 'เพิ่มหมวดย่อย'
+                                    : 'Add Subcategory'}
                                 </button>
                               </div>
+
+                              {(
+                                subCategoriesByParent[expandedInThisRow.id] ||
+                                []
+                              ).length === 0 ? (
+                                <p className="text-[11px] text-[#71717A] py-1">
+                                  {lang === 'th'
+                                    ? 'ยังไม่มีหมวดหมู่ย่อย กดปุ่ม "+ เพิ่มหมวดย่อย" ด้านขวา'
+                                    : 'No subcategories yet. Tap "+ Add Subcategory" to create one.'}
+                                </p>
+                              ) : (
+                                <div className="flex flex-wrap gap-2">
+                                  {(
+                                    subCategoriesByParent[
+                                      expandedInThisRow.id
+                                    ] || []
+                                  ).map((sub) => (
+                                    <div
+                                      key={sub.id}
+                                      className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-xs ring-1 ring-[#18181B]/10"
+                                    >
+                                      <span className="h-4 w-4 rounded-full overflow-hidden flex items-center justify-center text-xs shrink-0">
+                                        {renderIconGraphic(
+                                          sub.iconValue,
+                                          sub.name,
+                                          'h-4 w-4 text-xs'
+                                        )}
+                                      </span>
+
+                                      {editingSubId === sub.id ? (
+                                        <input
+                                          type="text"
+                                          value={editingSubName}
+                                          autoFocus
+                                          onChange={(e) =>
+                                            setEditingSubName(e.target.value)
+                                          }
+                                          onBlur={() => {
+                                            if (editingSubName.trim()) {
+                                              updateSubCategory(sub.id, {
+                                                name: editingSubName.trim(),
+                                              });
+                                            }
+                                            setEditingSubId(null);
+                                          }}
+                                          onKeyDown={(e) => {
+                                            if (e.key === 'Enter') {
+                                              if (editingSubName.trim()) {
+                                                updateSubCategory(sub.id, {
+                                                  name: editingSubName.trim(),
+                                                });
+                                              }
+                                              setEditingSubId(null);
+                                            }
+                                          }}
+                                          className="w-24 bg-[#F7F7F6] rounded px-1.5 py-0.5 text-xs focus:outline-none"
+                                        />
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setEditingSubId(sub.id);
+                                            setEditingSubName(sub.name);
+                                          }}
+                                          className="text-[#18181B] hover:underline cursor-pointer"
+                                        >
+                                          {sub.name}
+                                        </button>
+                                      )}
+
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          deleteSubCategory(sub.id)
+                                        }
+                                        aria-label={`Delete ${sub.name}`}
+                                        className="text-[10px] text-[#71717A] hover:text-[#E11D48] pl-0.5 cursor-pointer"
+                                      >
+                                        ✕
+                                      </button>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
                       );
                     })}
                   </div>
-                )}
-              </div>
+                </div>
+              )}
 
-              {/* Section 2: Not used */}
-              <div className="rounded-3xl bg-white p-4 sm:p-5 ring-1 ring-[#18181B]/8 space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-sm text-[#18181B]">
-                      {lang === 'th' ? 'ไม่ได้ใช้งาน' : 'Not used'}
+              {/* ---------- SECTION B: NOT USED (พร้อมปุ่มลบพรีเซตรายตัว + โหมดติ๊กเลือกหลายรายการ) ---------- */}
+              <div className="space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-semibold text-[#18181B]">
+                      Not used
                     </h3>
                     <p className="text-[11px] text-[#71717A] mt-0.5">
-                      {lang === 'th'
-                        ? 'กด + เพื่อเพิ่มขึ้นไปใช้งานในหน้าบันทึกรายการ'
-                        : 'Tap + to move up into active categories'}
+                      {selectUnusedMode
+                        ? lang === 'th'
+                          ? 'แตะเลือกหมวดหมู่พรีเซตที่ต้องการลบ'
+                          : 'Tap preset categories to select for deletion'
+                        : lang === 'th'
+                          ? 'Tap + to move up into active categories · กด ✕ เพื่อลบพรีเซต'
+                          : 'Tap + to move up into active categories · Tap ✕ to delete'}
                     </p>
                   </div>
 
-                  {unusedEntries.some((u) => u.kind === 'existing') && (
-                    <button
-                      type="button"
-                      onClick={() => setDeleteUnusedMode((prev) => !prev)}
-                      className={`rounded-full px-3 py-1 text-[11px] transition cursor-pointer whitespace-nowrap shrink-0 ${
-                        deleteUnusedMode
-                          ? 'bg-[#18181B] text-white'
-                          : 'bg-[#F7F7F6] hover:bg-rose-50 text-[#E11D48] ring-1 ring-[#18181B]/8'
-                      }`}
-                    >
-                      {deleteUnusedMode
-                        ? lang === 'th'
-                          ? 'เสร็จสิ้น'
-                          : 'Done'
-                        : lang === 'th'
-                          ? 'ลบหมวดที่ไม่ได้ใช้'
-                          : 'Delete unused'}
-                    </button>
-                  )}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {hiddenCountForActiveSide > 0 && !selectUnusedMode && (
+                      <button
+                        type="button"
+                        onClick={handleRestoreHiddenPresets}
+                        className="rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#52525B] hover:text-[#18181B] ring-1 ring-[#18181B]/10 px-2.5 py-1 text-[11px] transition cursor-pointer whitespace-nowrap"
+                      >
+                        {lang === 'th'
+                          ? `กู้คืน (${hiddenCountForActiveSide})`
+                          : `Restore (${hiddenCountForActiveSide})`}
+                      </button>
+                    )}
+
+                    {unusedEntries.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectUnusedMode((prev) => !prev);
+                          setSelectedUnusedKeys([]);
+                        }}
+                        className={`rounded-full px-3 py-1 text-[11px] font-medium transition cursor-pointer whitespace-nowrap ${
+                          selectUnusedMode
+                            ? 'bg-[#18181B] text-white'
+                            : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10'
+                        }`}
+                      >
+                        {selectUnusedMode
+                          ? lang === 'th'
+                            ? 'ยกเลิก'
+                            : 'Cancel'
+                          : lang === 'th'
+                            ? 'เลือก'
+                            : 'Select'}
+                      </button>
+                    )}
+                  </div>
                 </div>
 
+                {/* แถบเครื่องมือเมื่อเปิดโหมดเลือกหลายพรีเซต */}
+                {selectUnusedMode && unusedEntries.length > 0 && (
+                  <div className="rounded-2xl bg-[#F7F7F6] px-3.5 py-2.5 ring-1 ring-[#18181B]/8 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (
+                          selectedUnusedKeys.length === unusedEntries.length
+                        ) {
+                          setSelectedUnusedKeys([]);
+                        } else {
+                          setSelectedUnusedKeys(unusedEntries.map((e) => e.key));
+                        }
+                      }}
+                      className="text-[#18181B] hover:underline cursor-pointer"
+                    >
+                      {selectedUnusedKeys.length === unusedEntries.length
+                        ? lang === 'th'
+                          ? 'ล้างที่เลือกทั้งหมด'
+                          : 'Deselect All'
+                        : lang === 'th'
+                          ? `เลือกทั้งหมด (${unusedEntries.length})`
+                          : `Select All (${unusedEntries.length})`}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={selectedUnusedKeys.length === 0}
+                      onClick={() => {
+                        const targetEntries = unusedEntries.filter((e) =>
+                          selectedUnusedKeys.includes(e.key)
+                        );
+                        deleteUnusedItems(targetEntries);
+                        setSelectUnusedMode(false);
+                      }}
+                      className="rounded-full bg-[#E11D48] hover:bg-[#BE123C] text-white px-3.5 py-1 text-[11px] font-medium cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition"
+                    >
+                      {lang === 'th'
+                        ? `ลบที่เลือก (${selectedUnusedKeys.length})`
+                        : `Delete Selected (${selectedUnusedKeys.length})`}
+                    </button>
+                  </div>
+                )}
+
                 {unusedEntries.length === 0 ? (
-                  <div className="rounded-2xl bg-[#F7F7F6] py-6 px-4 text-center text-xs text-[#71717A]">
-                    {lang === 'th'
-                      ? 'เลือกใช้งานหมวดหมู่ทั้งหมดแล้ว'
-                      : 'All preset categories are currently in use.'}
+                  <div className="rounded-2xl bg-[#F7F7F6] p-5 text-center text-xs text-[#71717A] space-y-2">
+                    <p>
+                      {lang === 'th'
+                        ? 'ไม่มีหมวดหมู่พรีเซตในคลังนี้แล้ว'
+                        : 'No unused preset categories remaining'}
+                    </p>
+                    {hiddenCountForActiveSide > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleRestoreHiddenPresets}
+                        className="rounded-full bg-white hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10 px-3.5 py-1.5 text-xs cursor-pointer"
+                      >
+                        {lang === 'th'
+                          ? `กู้คืนหมวดหมู่พรีเซต (${hiddenCountForActiveSide})`
+                          : `Restore Preset Categories (${hiddenCountForActiveSide})`}
+                      </button>
+                    )}
                   </div>
                 ) : (
-                  <div className="grid grid-cols-4 gap-x-2 gap-y-3">
+                  <div className="grid grid-cols-4 gap-3 pt-1.5">
                     {unusedEntries.map((entry) => {
-                      const label = getCategoryDisplayName(entry, lang);
+                      const label = getCategoryDisplayName(entry);
+                      const isChecked = selectedUnusedKeys.includes(entry.key);
+
                       return (
                         <div
                           key={entry.key}
-                          className="flex flex-col items-center text-center select-none"
+                          className="relative flex flex-col items-center text-center group"
                         >
-                          <div className="relative">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (
-                                  entry.kind === 'existing' &&
-                                  entry.category
-                                ) {
-                                  toggleCategoryInUse(entry.category.id, true);
-                                } else if (entry.preset) {
-                                  activatePresetCategory(entry.preset);
-                                }
-                              }}
-                              aria-label={`Activate ${label}`}
-                              className="absolute -top-1.5 -left-1.5 z-10 h-5 w-5 rounded-full bg-white text-[#16A34A] ring-1 ring-[#18181B]/15 shadow-xs hover:bg-emerald-50 flex items-center justify-center text-xs leading-none cursor-pointer"
-                            >
-                              +
-                            </button>
-
-                            {deleteUnusedMode &&
-                              entry.kind === 'existing' &&
-                              entry.category && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    deleteCategory(entry.category!.id)
+                          {!selectUnusedMode ? (
+                            <>
+                              {/* ปุ่ม + มุมซ้ายบน (ย้ายขึ้นไปใช้งาน In use) */}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (entry.kind === 'existing') {
+                                    toggleCategoryInUse(
+                                      entry.category.id,
+                                      true
+                                    );
+                                  } else {
+                                    activatePresetCategory(entry.preset);
                                   }
-                                  aria-label={`Delete ${label} permanently`}
-                                  className="absolute -top-1.5 -right-1.5 z-10 h-5 w-5 rounded-full bg-[#E11D48] text-white shadow-xs flex items-center justify-center text-[10px] leading-none cursor-pointer"
-                                >
-                                  ✕
-                                </button>
-                              )}
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (
-                                  entry.kind === 'existing' &&
-                                  entry.category
-                                ) {
-                                  toggleCategoryInUse(entry.category.id, true);
-                                } else if (entry.preset) {
-                                  activatePresetCategory(entry.preset);
+                                }}
+                                aria-label={`Add ${label} to active categories`}
+                                title={
+                                  lang === 'th'
+                                    ? 'เพิ่มขึ้นไปใช้งาน'
+                                    : 'Move up to In use'
                                 }
-                              }}
-                              className="h-14 w-14 rounded-2xl bg-[#F7F7F6] hover:bg-[#EFEFEE] border border-[#18181B]/8 overflow-hidden flex items-center justify-center opacity-80 hover:opacity-100 transition cursor-pointer"
-                            >
-                              {renderIconGraphic(entry.iconValue, label)}
-                            </button>
-                          </div>
+                                className="absolute -top-1.5 left-1 sm:left-2 z-10 h-5 w-5 rounded-full bg-white text-[#18181B] ring-1 ring-[#18181B]/12 shadow-2xs flex items-center justify-center text-xs leading-none hover:bg-[#F7F7F6] cursor-pointer"
+                              >
+                                +
+                              </button>
 
-                          <span className="mt-1.5 w-full px-1 text-[11px] leading-tight text-[#52525B] line-clamp-2">
+                              {/* ปุ่ม ✕ มุมขวาบน (ลบหมวดหมู่พรีเซตนี้ออก) */}
+                              <button
+                                type="button"
+                                onClick={() => deleteUnusedItems([entry])}
+                                aria-label={`Delete ${label} preset`}
+                                title={
+                                  lang === 'th'
+                                    ? 'ลบหมวดหมู่พรีเซตนี้'
+                                    : 'Delete this preset'
+                                }
+                                className="absolute -top-1.5 right-1 sm:right-2 z-10 h-5 w-5 rounded-full bg-white text-[#71717A] hover:text-[#E11D48] hover:bg-rose-50 ring-1 ring-[#18181B]/12 shadow-2xs flex items-center justify-center text-[10px] leading-none cursor-pointer transition"
+                              >
+                                ✕
+                              </button>
+                            </>
+                          ) : (
+                            /* ตัวบอกสถานะติ๊กเลือกในโหมด Select */
+                            <span
+                              className={`pointer-events-none absolute -top-1.5 right-1 sm:right-2 z-10 h-5 w-5 rounded-full text-[10px] flex items-center justify-center shadow-2xs transition ${
+                                isChecked
+                                  ? 'bg-[#18181B] text-white'
+                                  : 'bg-white text-transparent ring-1 ring-[#18181B]/20'
+                              }`}
+                            >
+                              ✓
+                            </span>
+                          )}
+
+                          {/* ช่องไอคอนพรีเซต */}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (selectUnusedMode) {
+                                toggleSelectUnusedKey(entry.key);
+                              } else if (entry.kind === 'existing') {
+                                toggleCategoryInUse(entry.category.id, true);
+                              } else {
+                                activatePresetCategory(entry.preset);
+                              }
+                            }}
+                            className={`h-14 w-14 rounded-2xl flex items-center justify-center overflow-hidden transition cursor-pointer ${
+                              selectUnusedMode && isChecked
+                                ? 'bg-white ring-2 ring-[#18181B] shadow-xs'
+                                : 'bg-[#F7F7F6] ring-1 ring-[#18181B]/6 hover:bg-[#EFEFEE]'
+                            }`}
+                          >
+                            {renderIconGraphic(entry.iconValue, label)}
+                          </button>
+
+                          <span className="mt-1.5 text-[11px] text-[#18181B] leading-tight line-clamp-2 max-w-[78px]">
                             {label}
                           </span>
                         </div>
@@ -954,305 +1160,374 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                     })}
                   </div>
                 )}
-
-                {deleteUnusedMode &&
-                  unusedEntries.some((u) => u.kind === 'existing') && (
-                    <div className="pt-2 border-t border-[#18181B]/8 flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          deleteUnusedCategories(activeSide);
-                          setDeleteUnusedMode(false);
-                        }}
-                        className="rounded-xl bg-rose-50 hover:bg-rose-100 text-[#E11D48] px-3 py-1.5 text-xs cursor-pointer transition"
-                      >
-                        {lang === 'th'
-                          ? 'ลบหมวดหมู่ที่ไม่ได้ใช้ทั้งหมดในแท็บนี้'
-                          : 'Delete all unused in this tab'}
-                      </button>
-                    </div>
-                  )}
               </div>
             </div>
           </>
         )}
 
-        {/* ==================== SUB-VIEW 2: CREATE / EDIT MAIN CATEGORY ==================== */}
-        {isCategoryFormView && (
+        {/* ==================== SUB-VIEW 2: CREATE CATEGORY ==================== */}
+        {subView === 'create-category' && (
           <form
-            onSubmit={handleSaveCategoryForm}
-            className="flex-1 min-h-0 flex flex-col"
+            onSubmit={handleSaveNewCategory}
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 pb-6 space-y-4"
           >
-            {/* Header */}
-            <div className="shrink-0 bg-white px-4 sm:px-5 pt-4 pb-3 border-b border-[#18181B]/8 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => setSubView('list')}
-                  className="h-9 w-9 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] flex items-center justify-center text-base cursor-pointer"
-                >
-                  ‹
-                </button>
-                <h2 className="text-base sm:text-lg text-[#18181B]">
-                  {subView === 'edit-category'
-                    ? lang === 'th'
-                      ? 'แก้ไขหมวดหมู่'
-                      : 'Edit Category'
-                    : lang === 'th'
-                      ? 'สร้างหมวดหมู่ใหม่'
-                      : 'Custom Category'}
-                </h2>
-                <button
-                  type="submit"
-                  className="rounded-full gf-tactile-dark text-white px-4 py-1.5 text-xs cursor-pointer whitespace-nowrap"
-                >
-                  {lang === 'th' ? 'บันทึก' : 'Save'}
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 gap-1 rounded-2xl bg-[#F3F3F1] p-1">
-                <button
-                  type="button"
-                  onClick={() => setNewCatSide('expense')}
-                  className={`rounded-xl py-1.5 text-xs transition cursor-pointer ${
-                    newCatSide === 'expense'
-                      ? 'bg-white text-[#18181B] shadow-xs ring-1 ring-[#18181B]/8'
-                      : 'text-[#71717A]'
-                  }`}
-                >
-                  {lang === 'th' ? 'รายจ่าย' : 'Expenses'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNewCatSide('income')}
-                  className={`rounded-xl py-1.5 text-xs transition cursor-pointer ${
-                    newCatSide === 'income'
-                      ? 'bg-white text-[#18181B] shadow-xs ring-1 ring-[#18181B]/8'
-                      : 'text-[#71717A]'
-                  }`}
-                >
-                  {lang === 'th' ? 'รายรับ' : 'Income'}
-                </button>
-              </div>
+            <div className="grid grid-cols-2 rounded-2xl bg-[#F3F3F1] p-1 text-xs">
+              <button
+                type="button"
+                onClick={() => setNewCatSide('expense')}
+                className={`rounded-xl py-2 font-medium transition cursor-pointer ${
+                  newCatSide === 'expense'
+                    ? 'bg-white text-[#18181B] shadow-2xs'
+                    : 'text-[#71717A]'
+                }`}
+              >
+                Expenses
+              </button>
+              <button
+                type="button"
+                onClick={() => setNewCatSide('income')}
+                className={`rounded-xl py-2 font-medium transition cursor-pointer ${
+                  newCatSide === 'income'
+                    ? 'bg-white text-[#18181B] shadow-2xs'
+                    : 'text-[#71717A]'
+                }`}
+              >
+                Income
+              </button>
             </div>
 
-            {/* Body */}
-            <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4">
-              {/* Preview & Name Input Card */}
-              <div className="rounded-3xl bg-white p-5 ring-1 ring-[#18181B]/8 flex flex-col items-center gap-3.5">
-                <div className="h-16 w-16 rounded-2xl bg-[#F7F7F6] border-2 border-[#18181B] overflow-hidden flex items-center justify-center">
-                  {renderIconGraphic(
-                    newCatIconValue,
-                    newCatName || 'Icon',
-                    'h-8 w-8 text-2xl'
-                  )}
-                </div>
+            <div className="flex items-center gap-3.5">
+              <div className="h-16 w-16 rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/10 flex items-center justify-center overflow-hidden shrink-0">
+                {renderIconGraphic(
+                  newCatIconValue,
+                  newCatName || 'Preview',
+                  'h-9 w-9 text-3xl'
+                )}
+              </div>
 
+              <div className="flex-1 min-w-0 space-y-1.5">
                 <input
                   type="text"
                   value={newCatName}
                   onChange={(e) => {
                     setNewCatName(e.target.value);
-                    if (createError) setCreateError('');
+                    setCreateError('');
                   }}
                   placeholder={
-                    lang === 'th'
-                      ? 'กรอกชื่อหมวดหมู่ (เช่น คาเฟ่, ค่าส่งของ)...'
-                      : 'Enter category name...'
+                    lang === 'th' ? 'ชื่อหมวดหมู่...' : 'Category name...'
                   }
-                  className="w-full rounded-2xl bg-[#F7F7F6] px-4 py-2.5 text-sm text-center text-[#18181B] ring-1 ring-[#18181B]/10 focus:bg-white focus:outline-none"
+                  className="w-full rounded-2xl bg-[#F7F7F6] px-3.5 py-2.5 text-sm text-[#18181B] ring-1 ring-[#18181B]/10 focus:outline-none focus:ring-2 focus:ring-[#18181B]"
                 />
-
-                <div>
-                  <input
-                    ref={catFileInputRef}
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => {
-                      handleImageFileSelect(e.target.files?.[0], 'category');
-                      e.target.value = '';
-                    }}
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => catFileInputRef.current?.click()}
-                    className="rounded-full gf-tactile-light px-4 py-1.5 text-xs text-[#18181B] cursor-pointer whitespace-nowrap"
-                  >
-                    {lang === 'th'
-                      ? '+ อัปโหลดรูปไอคอนเอง'
-                      : '+ Upload Custom Icon'}
-                  </button>
-                </div>
-
                 {createError && (
-                  <p className="text-xs text-[#E11D48]">{createError}</p>
+                  <p className="text-[11px] text-[#E11D48]">{createError}</p>
                 )}
               </div>
-
-              {/* Icon Picker Groups */}
-              <div className="rounded-3xl bg-white p-4 sm:p-5 ring-1 ring-[#18181B]/8 space-y-4">
-                {CUSTOM_ICON_GROUPS.map((group) => (
-                  <div key={group.id} className="space-y-2">
-                    <p className="text-xs text-[#71717A]">
-                      {lang === 'th' ? group.labelTh : group.labelEn}
-                    </p>
-                    <div className="grid grid-cols-5 gap-2">
-                      {group.icons.map((ic) => {
-                        const selected =
-                          newCatIconType === 'preset' && newCatIconValue === ic;
-                        return (
-                          <button
-                            key={ic}
-                            type="button"
-                            onClick={() => {
-                              setNewCatIconType('preset');
-                              setNewCatIconValue(ic);
-                            }}
-                            className={`h-11 rounded-2xl bg-[#F7F7F6] hover:bg-[#EFEFEE] flex items-center justify-center text-lg transition cursor-pointer ${
-                              selected
-                                ? 'border-2 border-[#18181B] bg-white'
-                                : 'border border-[#18181B]/8'
-                            }`}
-                          >
-                            {ic}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
             </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-2 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] px-3.5 py-1.5 text-xs text-[#18181B] ring-1 ring-[#18181B]/10 cursor-pointer">
+                <span>🖼</span>
+                <span>
+                  {lang === 'th'
+                    ? 'อัปโหลดรูปไอคอนเอง'
+                    : 'Upload Custom Icon'}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) =>
+                    handleImageFileSelect(e.target.files?.[0], 'category')
+                  }
+                  className="hidden"
+                />
+              </label>
+
+              <label className="inline-flex items-center gap-2 rounded-full bg-[#F7F7F6] px-3 py-1 text-xs text-[#18181B] ring-1 ring-[#18181B]/10 cursor-pointer">
+                <span
+                  style={{ backgroundColor: newCatColor }}
+                  className="relative h-4 w-4 rounded-full ring-1 ring-black/15 overflow-hidden shrink-0"
+                >
+                  <input
+                    type="color"
+                    value={newCatColor}
+                    onChange={(e) => setNewCatColor(e.target.value)}
+                    className="absolute inset-0 h-full w-full opacity-0 cursor-pointer"
+                  />
+                </span>
+                <span>{lang === 'th' ? 'สีป้าย' : 'Color'}</span>
+              </label>
+            </div>
+
+            <div className="space-y-3 max-h-56 overflow-y-auto pr-1">
+              {CUSTOM_ICON_GROUPS.map((grp) => (
+                <div key={grp.id} className="space-y-1.5">
+                  <p className="text-[11px] text-[#71717A]">
+                    {lang === 'th' ? grp.labelTh : grp.labelEn}
+                  </p>
+                  <div className="grid grid-cols-5 sm:grid-cols-10 gap-1.5">
+                    {grp.icons.map((ico) => {
+                      const active =
+                        newCatIconType === 'preset' && newCatIconValue === ico;
+                      return (
+                        <button
+                          key={ico}
+                          type="button"
+                          onClick={() => {
+                            setNewCatIconType('preset');
+                            setNewCatIconValue(ico);
+                          }}
+                          className={`h-9 w-9 rounded-xl flex items-center justify-center text-lg cursor-pointer transition ${
+                            active
+                              ? 'bg-white ring-2 ring-[#18181B] shadow-2xs'
+                              : 'bg-[#F7F7F6] hover:bg-[#EFEFEE]'
+                          }`}
+                        >
+                          {ico}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <button
+              type="submit"
+              className="w-full rounded-2xl gf-tactile-dark py-3 text-xs sm:text-sm text-white cursor-pointer"
+            >
+              {lang === 'th' ? 'บันทึกหมวดหมู่' : 'Save Category'}
+            </button>
           </form>
         )}
 
-        {/* ==================== SUB-VIEW 3: CREATE / EDIT SUB-CATEGORY ==================== */}
-        {isSubCategoryFormView && subParentCat && (
+        {/* ==================== SUB-VIEW 3: EDIT CATEGORY ==================== */}
+        {subView === 'edit-category' && editingCat && (
           <form
-            onSubmit={handleSaveSubCategoryForm}
-            className="flex-1 min-h-0 flex flex-col"
+            onSubmit={handleSaveEditCategory}
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 pb-6 space-y-4"
           >
-            {/* Header */}
-            <div className="shrink-0 bg-white px-4 sm:px-5 py-4 border-b border-[#18181B]/8 flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => setSubView('list')}
-                className="h-9 w-9 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] flex items-center justify-center text-base cursor-pointer"
-              >
-                ‹
-              </button>
-              <div className="text-center min-w-0">
-                <h2 className="text-base text-[#18181B] truncate">
-                  {subView === 'edit-subcategory'
-                    ? lang === 'th'
-                      ? 'แก้ไขหมวดหมู่ย่อย'
-                      : 'Edit Subcategory'
-                    : lang === 'th'
-                      ? 'เพิ่มหมวดหมู่ย่อย'
-                      : 'New Subcategory'}
-                </h2>
-                <p className="text-[11px] text-[#71717A] truncate">
-                  {getCategoryDisplayName(subParentCat, lang)}
-                </p>
+            <div className="flex items-center gap-3.5">
+              <div className="h-16 w-16 rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/10 flex items-center justify-center overflow-hidden shrink-0">
+                {renderIconGraphic(
+                  editCatIconValue,
+                  editCatName || 'Preview',
+                  'h-9 w-9 text-3xl'
+                )}
               </div>
-              <button
-                type="submit"
-                className="rounded-full gf-tactile-dark text-white px-4 py-1.5 text-xs cursor-pointer whitespace-nowrap"
-              >
-                {lang === 'th' ? 'บันทึก' : 'Save'}
-              </button>
+
+              <div className="flex-1 min-w-0 space-y-1.5">
+                <input
+                  type="text"
+                  value={editCatName}
+                  onChange={(e) => {
+                    setEditCatName(e.target.value);
+                    setEditError('');
+                  }}
+                  placeholder={
+                    lang === 'th' ? 'ชื่อหมวดหมู่...' : 'Category name...'
+                  }
+                  className="w-full rounded-2xl bg-[#F7F7F6] px-3.5 py-2.5 text-sm text-[#18181B] ring-1 ring-[#18181B]/10 focus:outline-none focus:ring-2 focus:ring-[#18181B]"
+                />
+                {editError && (
+                  <p className="text-[11px] text-[#E11D48]">{editError}</p>
+                )}
+              </div>
             </div>
 
-            {/* Body */}
-            <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4">
-              <div className="rounded-3xl bg-white p-5 ring-1 ring-[#18181B]/8 flex flex-col items-center gap-3.5">
-                <div className="h-16 w-16 rounded-2xl bg-[#F7F7F6] border-2 border-[#18181B] overflow-hidden flex items-center justify-center">
-                  {renderIconGraphic(
-                    newSubIconValue,
-                    newSubName || 'Subcategory',
-                    'h-8 w-8 text-2xl'
-                  )}
-                </div>
+            <div className="flex items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-2 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] px-3.5 py-1.5 text-xs text-[#18181B] ring-1 ring-[#18181B]/10 cursor-pointer">
+                <span>🖼</span>
+                <span>
+                  {lang === 'th'
+                    ? 'เปลี่ยนรูปไอคอนเอง'
+                    : 'Upload Custom Icon'}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) =>
+                    handleImageFileSelect(e.target.files?.[0], 'edit-category')
+                  }
+                  className="hidden"
+                />
+              </label>
 
+              <label className="inline-flex items-center gap-2 rounded-full bg-[#F7F7F6] px-3 py-1 text-xs text-[#18181B] ring-1 ring-[#18181B]/10 cursor-pointer">
+                <span
+                  style={{ backgroundColor: editCatColor }}
+                  className="relative h-4 w-4 rounded-full ring-1 ring-black/15 overflow-hidden shrink-0"
+                >
+                  <input
+                    type="color"
+                    value={editCatColor}
+                    onChange={(e) => setEditCatColor(e.target.value)}
+                    className="absolute inset-0 h-full w-full opacity-0 cursor-pointer"
+                  />
+                </span>
+                <span>{lang === 'th' ? 'สีป้าย' : 'Color'}</span>
+              </label>
+            </div>
+
+            <div className="space-y-3 max-h-56 overflow-y-auto pr-1">
+              {CUSTOM_ICON_GROUPS.map((grp) => (
+                <div key={grp.id} className="space-y-1.5">
+                  <p className="text-[11px] text-[#71717A]">
+                    {lang === 'th' ? grp.labelTh : grp.labelEn}
+                  </p>
+                  <div className="grid grid-cols-5 sm:grid-cols-10 gap-1.5">
+                    {grp.icons.map((ico) => {
+                      const active =
+                        editCatIconType === 'preset' &&
+                        editCatIconValue === ico;
+                      return (
+                        <button
+                          key={ico}
+                          type="button"
+                          onClick={() => {
+                            setEditCatIconType('preset');
+                            setEditCatIconValue(ico);
+                          }}
+                          className={`h-9 w-9 rounded-xl flex items-center justify-center text-lg cursor-pointer transition ${
+                            active
+                              ? 'bg-white ring-2 ring-[#18181B] shadow-2xs'
+                              : 'bg-[#F7F7F6] hover:bg-[#EFEFEE]'
+                          }`}
+                        >
+                          {ico}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <button
+              type="submit"
+              className="w-full rounded-2xl gf-tactile-dark py-3 text-xs sm:text-sm text-white cursor-pointer"
+            >
+              {lang === 'th' ? 'บันทึกการแก้ไข' : 'Save Changes'}
+            </button>
+          </form>
+        )}
+
+        {/* ==================== SUB-VIEW 4: CREATE SUBCATEGORY ==================== */}
+        {subView === 'create-subcategory' && subParentCat && (
+          <form
+            onSubmit={handleSaveNewSubCategory}
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 pb-6 space-y-4"
+          >
+            <div className="rounded-2xl bg-[#F7F7F6] px-3.5 py-2 text-xs text-[#52525B]">
+              {lang === 'th' ? 'หมวดหมู่หลัก:' : 'Parent category:'}{' '}
+              <strong className="text-[#18181B]">
+                {getCategoryDisplayName(subParentCat)}
+              </strong>
+            </div>
+
+            <div className="flex items-center gap-3.5">
+              <div className="h-16 w-16 rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/10 flex items-center justify-center overflow-hidden shrink-0">
+                {renderIconGraphic(
+                  newSubIconValue,
+                  newSubName || 'Subcategory',
+                  'h-9 w-9 text-3xl'
+                )}
+              </div>
+
+              <div className="flex-1 min-w-0 space-y-1.5">
                 <input
                   type="text"
                   value={newSubName}
                   onChange={(e) => {
                     setNewSubName(e.target.value);
-                    if (subCreateError) setSubCreateError('');
+                    setSubCreateError('');
                   }}
                   placeholder={
                     lang === 'th'
-                      ? 'ชื่อหมวดหมู่ย่อย (เช่น กาแฟเช้า, ชานม)...'
-                      : 'Enter subcategory name...'
+                      ? 'ชื่อหมวดหมู่ย่อย...'
+                      : 'Subcategory name...'
                   }
-                  className="w-full rounded-2xl bg-[#F7F7F6] px-4 py-2.5 text-sm text-center text-[#18181B] ring-1 ring-[#18181B]/10 focus:bg-white focus:outline-none"
+                  className="w-full rounded-2xl bg-[#F7F7F6] px-3.5 py-2.5 text-sm text-[#18181B] ring-1 ring-[#18181B]/10 focus:outline-none focus:ring-2 focus:ring-[#18181B]"
                 />
-
-                <div>
-                  <input
-                    ref={subFileInputRef}
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => {
-                      handleImageFileSelect(e.target.files?.[0], 'subcategory');
-                      e.target.value = '';
-                    }}
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => subFileInputRef.current?.click()}
-                    className="rounded-full gf-tactile-light px-4 py-1.5 text-xs text-[#18181B] cursor-pointer whitespace-nowrap"
-                  >
-                    {lang === 'th'
-                      ? '+ อัปโหลดรูปไอคอนเอง'
-                      : '+ Upload Custom Icon'}
-                  </button>
-                </div>
-
                 {subCreateError && (
-                  <p className="text-xs text-[#E11D48]">{subCreateError}</p>
+                  <p className="text-[11px] text-[#E11D48]">{subCreateError}</p>
                 )}
               </div>
-
-              <div className="rounded-3xl bg-white p-4 sm:p-5 ring-1 ring-[#18181B]/8 space-y-4">
-                {CUSTOM_ICON_GROUPS.map((group) => (
-                  <div key={group.id} className="space-y-2">
-                    <p className="text-xs text-[#71717A]">
-                      {lang === 'th' ? group.labelTh : group.labelEn}
-                    </p>
-                    <div className="grid grid-cols-5 gap-2">
-                      {group.icons.map((ic) => {
-                        const selected =
-                          newSubIconType === 'preset' && newSubIconValue === ic;
-                        return (
-                          <button
-                            key={ic}
-                            type="button"
-                            onClick={() => {
-                              setNewSubIconType('preset');
-                              setNewSubIconValue(ic);
-                            }}
-                            className={`h-11 rounded-2xl bg-[#F7F7F6] hover:bg-[#EFEFEE] flex items-center justify-center text-lg transition cursor-pointer ${
-                              selected
-                                ? 'border-2 border-[#18181B] bg-white'
-                                : 'border border-[#18181B]/8'
-                            }`}
-                          >
-                            {ic}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
             </div>
+
+            <div>
+              <label className="inline-flex items-center gap-2 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] px-3.5 py-1.5 text-xs text-[#18181B] ring-1 ring-[#18181B]/10 cursor-pointer">
+                <span>🖼</span>
+                <span>
+                  {lang === 'th'
+                    ? 'อัปโหลดรูปไอคอนเอง'
+                    : 'Upload Custom Icon'}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) =>
+                    handleImageFileSelect(e.target.files?.[0], 'subcategory')
+                  }
+                  className="hidden"
+                />
+              </label>
+            </div>
+
+            <div className="space-y-3 max-h-56 overflow-y-auto pr-1">
+              {CUSTOM_ICON_GROUPS.map((grp) => (
+                <div key={grp.id} className="space-y-1.5">
+                  <p className="text-[11px] text-[#71717A]">
+                    {lang === 'th' ? grp.labelTh : grp.labelEn}
+                  </p>
+                  <div className="grid grid-cols-5 sm:grid-cols-10 gap-1.5">
+                    {grp.icons.map((ico) => {
+                      const active =
+                        newSubIconType === 'preset' && newSubIconValue === ico;
+                      return (
+                        <button
+                          key={ico}
+                          type="button"
+                          onClick={() => {
+                            setNewSubIconType('preset');
+                            setNewSubIconValue(ico);
+                          }}
+                          className={`h-9 w-9 rounded-xl flex items-center justify-center text-lg cursor-pointer transition ${
+                            active
+                              ? 'bg-white ring-2 ring-[#18181B] shadow-2xs'
+                              : 'bg-[#F7F7F6] hover:bg-[#EFEFEE]'
+                          }`}
+                        >
+                          {ico}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <button
+              type="submit"
+              className="w-full rounded-2xl gf-tactile-dark py-3 text-xs sm:text-sm text-white cursor-pointer"
+            >
+              {lang === 'th' ? 'บันทึกหมวดหมู่ย่อย' : 'Save Subcategory'}
+            </button>
           </form>
         )}
       </div>
+
+      <style>{`
+        @keyframes catModalPop {
+          0% {
+            opacity: 0;
+            transform: translate3d(0, 12px, 0) scale(0.98);
+          }
+          100% {
+            opacity: 1;
+            transform: translate3d(0, 0, 0) scale(1);
+          }
+        }
+      `}</style>
     </div>,
     document.body
   );
