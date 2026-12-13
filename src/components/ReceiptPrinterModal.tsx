@@ -579,7 +579,6 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [exportNotice, setExportNotice] = useState<string>('');
 
-  // Full View Overlay (เฉพาะบิลเต็มจอ + ปุ่มปิด ✕ + ปัดซ้าย-ขวาได้เหมือนเดิม)
   const [fullViewOpen, setFullViewOpen] = useState<boolean>(false);
 
   const [activeTornPageIdx, setActiveTornPageIdx] = useState<number>(0);
@@ -746,9 +745,10 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
     ]
   );
 
+  // ชะลอจังหวะการไหลของกระดาษให้ช้าและสมูทขึ้น (~3.0 - 5.2 วินาที)
   const feedDurationMs = useMemo(() => {
     const count = Math.min(28, builtReceipt.allItems.length);
-    return Math.min(2400, Math.max(1250, 1100 + count * 42));
+    return Math.min(5200, Math.max(3000, 2800 + count * 90));
   }, [builtReceipt.allItems.length]);
 
   if (!open || typeof document === 'undefined') return null;
@@ -856,8 +856,12 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
         setPullUpPx(0);
         setPrinterPhase('torn');
         setActiveTornPageIdx(0);
-        const defaultExportPage: number | 'all' = totalPages > 1 ? 0 : 'all';
-        void handleSavePng(defaultExportPage);
+        // ไม่สั่งดาวน์โหลดอัตโนมัติ (ไม่เด้ง pop-up ดาวน์โหลดทันที) ให้ผู้ใช้กดปุ่มบันทึกเองเมื่อต้องการ
+        setExportNotice(
+          lang === 'th'
+            ? '✓ ฉีกใบเสร็จเรียบร้อยแล้ว กดปุ่มด้านล่างเพื่อบันทึก PNG'
+            : '✓ Receipt torn off — tap below to save PNG'
+        );
       }
     };
 
@@ -1225,8 +1229,8 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
               </div>
               <p className="text-[11px] text-[#71717A] truncate mt-0.5">
                 {lang === 'th'
-                  ? 'เลือกเงื่อนไข สั่งปริ้นท์ แล้วลากบิลขึ้นเพื่อฉีกเป็นรูป PNG พื้นหลังใส'
-                  : 'Filter summary, print smoothly, then pull up to rip & save transparent PNG'}
+                  ? 'เลือกเงื่อนไข สั่งปริ้นท์ แล้วลากบิลขึ้นเพื่อฉีกเป็นใบเสร็จ'
+                  : 'Filter summary, print smoothly, then pull up to rip receipt'}
               </p>
             </div>
 
@@ -1650,8 +1654,8 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                             ? 'กำลังฉีกใบเสร็จออกจากเครื่อง...'
                             : 'Tearing receipt along cutter...'
                           : lang === 'th'
-                            ? 'ลากบิลขึ้น เพื่อฉีกและบันทึก PNG'
-                            : 'Pull UP on receipt to tear & save PNG'}
+                            ? 'ลากบิลขึ้น เพื่อฉีกใบเสร็จออกจากเครื่อง'
+                            : 'Pull UP on receipt to tear off'}
                       </span>
                     </span>
                   )}
@@ -1681,7 +1685,7 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                       disabled={isExporting}
                       className="rounded-full gf-tactile-dark px-3.5 py-1.5 text-[11px] text-white cursor-pointer whitespace-nowrap disabled:opacity-60"
                     >
-                      ✂ {lang === 'th' ? 'ฉีกและบันทึก PNG' : 'Tear & Save PNG'}
+                      ✂ {lang === 'th' ? 'ฉีกใบเสร็จ' : 'Tear Receipt'}
                     </button>
                   )}
 
@@ -1914,7 +1918,7 @@ export const ReceiptPrinterModal: React.FC<ReceiptPrinterModalProps> = ({
                             ? `บันทึกแผ่นที่ ${displayedPageNumber} (PNG ใส)`
                             : `Save Page ${displayedPageNumber} (PNG)`
                           : lang === 'th'
-                            ? 'บันทึก PNG พื้นหลังใสอีกครั้ง'
+                            ? 'บันทึก PNG พื้นหลังใส'
                             : 'Save Transparent PNG'}
                       </button>
 

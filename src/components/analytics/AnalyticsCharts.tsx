@@ -13,7 +13,6 @@ import {
 } from '../../utils/chartColors';
 import { formatMoney } from '../../utils/financeCalc';
 import { CategoryIconBadge } from '../CategoryIconBadge';
-import { ChartFullViewModal, ChartInspectItem } from '../charts/ChartFullViewModal';
 
 interface AnalyticsChartsProps {
   lang: LanguageCode;
@@ -52,40 +51,11 @@ interface AnalyticsChartsProps {
   }>;
   drillCategoryId: string | null;
   onSelectDrillCategory: (catId: string | null) => void;
-  currentWindowTx?: FinanceTransaction[];
-  categories?: FinanceCategory[];
-  accounts?: FinanceAccount[];
-  topSpendingItems?: Array<{
-    categoryId?: string;
-    id?: string;
-    label?: string;
-    name?: string;
-    icon?: string;
-    color?: string;
-    amount: number;
-    percentage?: number;
-    sharePct?: number;
-    txCount?: number;
-    count?: number;
-  }>;
-  topTransactions?: Array<{
-    tx: FinanceTransaction;
-    categoryName?: string;
-    categoryIcon?: string;
-    categoryColor?: string;
-    accountName?: string;
-  }>;
+  currentWindowTx: FinanceTransaction[];
+  categories: FinanceCategory[];
+  accounts: FinanceAccount[];
   onSelectTransaction?: (tx: FinanceTransaction) => void;
 }
-
-const TREND_COLOR_SWATCHES = [
-  '#18181B',
-  '#16A34A',
-  '#2563EB',
-  '#F27824',
-  '#EC4899',
-  '#8B5CF6',
-];
 
 function formatCompactAxis(val: number, currency: string): string {
   const sym = currency.toUpperCase() === 'THB' ? '฿' : '';
@@ -211,53 +181,37 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
   categorySlices,
   drillCategoryId,
   onSelectDrillCategory,
-  currentWindowTx = [],
-  categories = [],
-  accounts = [],
-  topTransactions = [],
+  currentWindowTx,
+  categories,
+  accounts,
   onSelectTransaction,
 }) => {
   const locale = lang === 'th' ? 'th-TH' : 'en-US';
 
-  const [activeBarIdx, setActiveBarIdx] = useState<number | null>(null);
+  const [hoveredBarIdx, setHoveredBarIdx] = useState<number | null>(null);
   const [hoveredTrendIdx, setHoveredTrendIdx] = useState<number | null>(null);
-  const [hoveredSliceKey, setHoveredSliceKey] = useState<string | null>(null);
-  const [rankingType, setRankingType] = useState<'expense' | 'income'>(
-    'expense'
-  );
-
-  const [barFullViewOpen, setBarFullViewOpen] = useState<boolean>(false);
-  const [trendFullViewOpen, setTrendFullViewOpen] = useState<boolean>(false);
-  const [donutFullViewOpen, setDonutFullViewOpen] = useState<boolean>(false);
+  const [hoveredSliceId, setHoveredSliceId] = useState<string | null>(null);
 
   const [barPickerOpen, setBarPickerOpen] = useState<boolean>(false);
   const [trendPickerOpen, setTrendPickerOpen] = useState<boolean>(false);
   const [donutPickerOpen, setDonutPickerOpen] = useState<boolean>(false);
 
-  const [barColors, setBarColors] = useState<{
-    income: string;
-    expense: string;
-  }>(() => loadCustomChartColors().incomeVsExpense);
-
-  const [trendLineColor, setTrendLineColor] = useState<string>(
-    () =>
-      loadCustomChartColors().cumulativeTrend?.line ||
-      DEFAULT_CHART_COLORS.cumulativeTrend.line
+  const [barColors, setBarColors] = useState<{ income: string; expense: string }>(
+    () => loadCustomChartColors().incomeVsExpense
   );
-
+  const [trendLineColor, setTrendLineColor] = useState<string>(
+    () => loadCustomChartColors().cumulativeTrend.line
+  );
   const [customByCat, setCustomByCat] = useState<Record<string, string>>(
     () => loadCustomChartColors().whereSpendingByCategory
   );
 
   useEffect(() => {
     const syncColors = () => {
-      const loaded = loadCustomChartColors();
-      setBarColors(loaded.incomeVsExpense);
-      setTrendLineColor(
-        loaded.cumulativeTrend?.line ||
-          DEFAULT_CHART_COLORS.cumulativeTrend.line
-      );
-      setCustomByCat(loaded.whereSpendingByCategory);
+      const cfg = loadCustomChartColors();
+      setBarColors(cfg.incomeVsExpense);
+      setTrendLineColor(cfg.cumulativeTrend.line);
+      setCustomByCat(cfg.whereSpendingByCategory);
     };
     window.addEventListener('gf-chart-colors-updated', syncColors);
     window.addEventListener('storage', syncColors);
@@ -322,74 +276,87 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
     return maxVal > 0 ? maxVal : 1;
   }, [monthlyBars]);
 
-  const activeBarTooltipMeta = useMemo(() => {
-    if (activeBarIdx === null || !monthlyBars[activeBarIdx]) return null;
-    const item = monthlyBars[activeBarIdx];
+  const hoveredBarTooltipMeta = useMemo(() => {
+    if (hoveredBarIdx === null || !monthlyBars[hoveredBarIdx]) return null;
+    const item = monthlyBars[hoveredBarIdx];
     const totalCols = Math.max(1, monthlyBars.length);
-    const rawCenterPct = ((activeBarIdx + 0.5) / totalCols) * 100;
+    const rawCenterPct = ((hoveredBarIdx + 0.5) / totalCols) * 100;
     const clampedLeftPct = Math.max(18, Math.min(82, rawCenterPct));
     const netVal =
       typeof item.net === 'number' ? item.net : item.income - item.expense;
-    return { item, netVal, leftPct: clampedLeftPct };
-  }, [activeBarIdx, monthlyBars]);
+    return {
+      item,
+      netVal,
+      leftPct: clampedLeftPct,
+    };
+  }, [hoveredBarIdx, monthlyBars]);
 
   const trendSvg = useMemo(() => {
-    const width = 680;
-    const height = 250;
-    const padLeft = 58;
-    const padRight = 22;
-    const padTop = 24;
-    const padBottom = 34;
+    const width = 640;
+    const height = 210;
+    const padLeft = 48;
+    const padRight = 16;
+    const padTop = 18;
+    const padBottom = 28;
     const innerW = width - padLeft - padRight;
     const innerH = height - padTop - padBottom;
 
-    const safePoints =
-      trendPoints.length > 0 ? trendPoints : [{ label: '1', value: 0 }];
-
-    let minVal = Math.min(0, ...safePoints.map((p) => p.value));
-    let maxVal = Math.max(0, ...safePoints.map((p) => p.value));
-    if (maxVal === minVal) {
-      maxVal += 100;
-      minVal -= 100;
+    if (trendPoints.length === 0) {
+      return {
+        width,
+        height,
+        padLeft,
+        padRight,
+        padTop,
+        padBottom,
+        innerW,
+        innerH,
+        linePath: '',
+        areaPath: '',
+        pts: [] as Array<{ x: number; y: number; label: string; value: number }>,
+        yTicks: [] as Array<{ y: number; val: number }>,
+        zeroY: padTop + innerH,
+      };
     }
-    const span = maxVal - minVal;
 
-    const coords = safePoints.map((p, idx) => {
-      const x =
-        padLeft +
-        (safePoints.length <= 1
-          ? innerW / 2
-          : (idx / (safePoints.length - 1)) * innerW);
-      const y = padTop + innerH - ((p.value - minVal) / span) * innerH;
-      return { ...p, idx, x, y };
-    });
+    const vals = trendPoints.map((p) => p.value);
+    const rawMin = Math.min(0, ...vals);
+    const rawMax = Math.max(0, ...vals);
+    const span = rawMax - rawMin || 1;
+    const minV = rawMin - span * 0.08;
+    const maxV = rawMax + span * 0.1;
+    const range = maxV - minV || 1;
 
-    const linePath = coords
-      .map(
-        (c, idx) =>
-          `${idx === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`
-      )
-      .join(' ');
+    const getX = (idx: number) =>
+      trendPoints.length === 1
+        ? padLeft + innerW / 2
+        : padLeft + (idx / (trendPoints.length - 1)) * innerW;
+    const getY = (val: number) => padTop + ((maxV - val) / range) * innerH;
 
-    const zeroY = padTop + innerH - ((0 - minVal) / span) * innerH;
-    const areaPath =
-      coords.length > 0
-        ? `${linePath} L ${coords[coords.length - 1].x.toFixed(
-            1
-          )} ${zeroY.toFixed(1)} L ${coords[0].x.toFixed(1)} ${zeroY.toFixed(
-            1
-          )} Z`
-        : '';
-
-    const yTicks = [maxVal, minVal + span * 0.5, minVal].map((val) => ({
-      val,
-      y: padTop + innerH - ((val - minVal) / span) * innerH,
+    const pts = trendPoints.map((p, idx) => ({
+      x: getX(idx),
+      y: getY(p.value),
+      label: p.label,
+      value: p.value,
     }));
 
-    const xTickStep = Math.max(1, Math.ceil(coords.length / 10));
-    const xTicks = coords.filter(
-      (_, idx) => idx === 0 || idx === coords.length - 1 || idx % xTickStep === 0
-    );
+    let linePath = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+    for (let i = 0; i < pts.length - 1; i += 1) {
+      const p0 = pts[i];
+      const p1 = pts[i + 1];
+      const cx = ((p0.x + p1.x) / 2).toFixed(1);
+      linePath += ` C ${cx} ${p0.y.toFixed(1)}, ${cx} ${p1.y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+    }
+
+    const zeroY = Math.max(padTop, Math.min(padTop + innerH, getY(0)));
+    const areaPath = `${linePath} L ${pts[pts.length - 1].x.toFixed(
+      1
+    )} ${zeroY.toFixed(1)} L ${pts[0].x.toFixed(1)} ${zeroY.toFixed(1)} Z`;
+
+    const yTicks = [0, 0.5, 1].map((frac) => {
+      const val = minV + (1 - frac) * range;
+      return { y: padTop + frac * innerH, val };
+    });
 
     return {
       width,
@@ -397,19 +364,20 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
       padLeft,
       padRight,
       padTop,
+      padBottom,
+      innerW,
       innerH,
-      zeroY,
-      coords,
       linePath,
       areaPath,
+      pts,
       yTicks,
-      xTicks,
+      zeroY,
     };
   }, [trendPoints]);
 
-  const donutMeta = useMemo(() => {
-    const total = categorySlices.reduce(
-      (sum, s) => sum + Math.max(0, s.amount),
+  const { donutTotal, donutSegments } = useMemo(() => {
+    const sum = categorySlices.reduce(
+      (acc, item) => acc + Math.max(0, item.amount),
       0
     );
     const cx = 100;
@@ -419,17 +387,17 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
     const labelR = (outerR + innerR) / 2;
     let currentAngle = 0;
 
-    const segments = categorySlices.map((s, idx) => {
-      const key = s.categoryId || s.id || `slice-${idx}`;
-      const label = s.label || s.name || key;
-      const safeVal = Math.max(0, s.amount);
-      const fraction = total > 0 ? safeVal / total : 0;
+    const computed = categorySlices.map((item, idx) => {
+      const id = item.categoryId || item.id || `cat-${idx}`;
+      const label = item.label || item.name || id;
+      const safeVal = Math.max(0, item.amount);
+      const fraction = sum > 0 ? safeVal / sum : 0;
       const pct =
-        typeof s.percentage === 'number'
-          ? Math.round(s.percentage)
-          : typeof s.sharePct === 'number'
-            ? Math.round(s.sharePct)
-            : total > 0
+        typeof item.percentage === 'number'
+          ? Math.round(item.percentage)
+          : typeof item.sharePct === 'number'
+            ? Math.round(item.sharePct)
+            : sum > 0
               ? Math.round(fraction * 100)
               : 0;
       const sweepDeg = fraction * 360;
@@ -439,8 +407,8 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
       currentAngle = endDeg;
 
       const resolvedColor =
-        customByCat[key] ||
-        s.color ||
+        customByCat[id] ||
+        item.color ||
         DEFAULT_DONUT_PALETTE[idx % DEFAULT_DONUT_PALETTE.length];
 
       const pathD = buildRoundedDonutSlicePath(
@@ -455,9 +423,9 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
       const labelPos = polarToCartesian(cx, cy, labelR, midDeg);
 
       return {
-        key,
+        id,
         label,
-        icon: s.icon,
+        icon: item.icon,
         amount: safeVal,
         color: resolvedColor,
         pct,
@@ -468,693 +436,488 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
       };
     });
 
-    return { total, segments };
+    return { donutTotal: sum, donutSegments: computed };
   }, [categorySlices, customByCat]);
 
-  const rankingList = useMemo(() => {
-    if (currentWindowTx.length > 0) {
-      const catMap = new Map<
-        string,
-        { name: string; iconValue?: string; color?: string }
-      >();
-      categories.forEach((c) => {
-        catMap.set(c.id, {
-          name: (lang === 'en' && c.nameEn ? c.nameEn : c.name) || c.id,
-          iconValue: (c as any).iconValue,
-          color: c.color,
-        });
-      });
+  const activeDonutSlice = useMemo(() => {
+    const targetId = hoveredSliceId || drillCategoryId;
+    if (!targetId) return null;
+    return donutSegments.find((s) => s.id === targetId) || null;
+  }, [donutSegments, hoveredSliceId, drillCategoryId]);
 
-      const accMap = new Map<string, string>();
-      accounts.forEach((a) => accMap.set(a.id, a.name));
+  const categoryById = useMemo(() => {
+    const map = new Map<string, FinanceCategory>();
+    for (const c of categories) map.set(c.id, c);
+    return map;
+  }, [categories]);
 
-      return currentWindowTx
-        .filter((tx) => {
-          if (tx.type !== rankingType) return false;
-          if (drillCategoryId && tx.categoryId !== drillCategoryId) return false;
-          return true;
-        })
-        .sort((a, b) => b.baseAmount - a.baseAmount)
-        .slice(0, 10)
-        .map((tx) => {
-          const cat = catMap.get(tx.categoryId);
-          return {
-            tx,
-            categoryName:
-              cat?.name ||
-              (lang === 'th' ? 'ไม่ระบุหมวดหมู่' : 'Uncategorized'),
-            categoryIcon: cat?.iconValue,
-            categoryColor: customByCat[tx.categoryId] || cat?.color,
-            accountName: accMap.get(tx.accountId) || '',
-          };
-        });
-    }
+  const accountNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const a of accounts) map.set(a.id, a.name);
+    return map;
+  }, [accounts]);
 
-    return topTransactions
-      .filter((item) => {
-        if (item.tx.type !== rankingType) return false;
-        if (drillCategoryId && item.tx.categoryId !== drillCategoryId) {
-          return false;
+  const drillTransactions = useMemo(() => {
+    return currentWindowTx
+      .filter((tx) => {
+        if (tx.type !== donutFocusType) return false;
+        if (drillCategoryId) {
+          return (tx.categoryId || 'uncategorized') === drillCategoryId;
         }
         return true;
       })
-      .slice(0, 10);
-  }, [
-    currentWindowTx,
-    topTransactions,
-    rankingType,
-    drillCategoryId,
-    categories,
-    accounts,
-    lang,
-    customByCat,
-  ]);
-
-  const barInspectItems = useMemo<ChartInspectItem[]>(() => {
-    return monthlyBars.map((b, idx) => ({
-      id: String(idx),
-      label: b.label,
-      valueText: `${formatMoney(b.income - b.expense, currency, locale)}`,
-      subText: `+${formatMoney(b.income, currency, locale)} / -${formatMoney(
-        b.expense,
-        currency,
-        locale
-      )}`,
-      color: b.income >= b.expense ? barColors.income : barColors.expense,
-    }));
-  }, [monthlyBars, currency, locale, barColors]);
-
-  const trendInspectItems = useMemo<ChartInspectItem[]>(() => {
-    return trendSvg.coords.map((pt) => ({
-      id: String(pt.idx),
-      label: pt.label,
-      valueText: formatMoney(pt.value, currency, locale),
-      color: trendLineColor,
-    }));
-  }, [trendSvg.coords, currency, locale, trendLineColor]);
-
-  const donutInspectItems = useMemo<ChartInspectItem[]>(() => {
-    return donutMeta.segments.map((seg) => ({
-      id: seg.key,
-      label: seg.label,
-      valueText: `${formatMoney(seg.amount, currency, locale)} (${seg.pct}%)`,
-      color: seg.color,
-    }));
-  }, [donutMeta.segments, currency, locale]);
-
-  const renderGroupedBarPlot = (inFullView = false) => (
-    <div className="relative pt-9 pb-2">
-      {activeBarTooltipMeta && (
-        <div
-          style={{ left: `${activeBarTooltipMeta.leftPct}%` }}
-          className="pointer-events-none absolute top-0 -translate-x-1/2 z-20 rounded-2xl bg-[#18181B] text-white px-3 py-1.5 text-[11px] shadow-lg whitespace-nowrap tabular-nums"
-        >
-          <span className="font-medium mr-2">
-            {activeBarTooltipMeta.item.label}
-          </span>
-          <span className="text-emerald-300 mr-2">
-            +{formatMoney(activeBarTooltipMeta.item.income, currency, locale)}
-          </span>
-          <span className="text-rose-300">
-            -{formatMoney(activeBarTooltipMeta.item.expense, currency, locale)}
-          </span>
-        </div>
-      )}
-
-      <div
-        className={`grid gap-2.5 sm:gap-3.5 items-end ${
-          inFullView ? 'h-[260px]' : 'h-[205px] sm:h-[220px]'
-        }`}
-        style={{
-          gridTemplateColumns: `repeat(${Math.max(
-            1,
-            monthlyBars.length
-          )}, minmax(0, 1fr))`,
-        }}
-      >
-        {monthlyBars.map((bar, idx) => {
-          const incPct = Math.max(
-            bar.income > 0 ? 6 : 0,
-            Math.round((bar.income / maxBarValue) * 100)
-          );
-          const expPct = Math.max(
-            bar.expense > 0 ? 6 : 0,
-            Math.round((bar.expense / maxBarValue) * 100)
-          );
-          const isActive = activeBarIdx === idx;
-          const shortMonth = bar.shortLabel || bar.label.slice(0, 3);
-
-          return (
-            <button
-              key={`${bar.yearMonth || bar.label}-${idx}`}
-              type="button"
-              onPointerEnter={(e) => {
-                if (e.pointerType === 'mouse') setActiveBarIdx(idx);
-              }}
-              onPointerLeave={(e) => {
-                if (e.pointerType === 'mouse') setActiveBarIdx(null);
-              }}
-              onClick={() =>
-                setActiveBarIdx((prev) => (prev === idx ? null : idx))
-              }
-              className={`h-full flex flex-col justify-end items-center gap-2 rounded-xl px-1.5 pt-2 transition cursor-pointer touch-manipulation ${
-                isActive ? 'bg-[#F7F7F6] ring-1 ring-[#18181B]/10' : 'hover:bg-[#F7F7F6]/70'
-              }`}
-            >
-              <div className="flex-1 w-full flex items-end justify-center gap-1.5">
-                <div
-                  style={{
-                    height: `${incPct}%`,
-                    backgroundColor: barColors.income,
-                  }}
-                  className="w-4 sm:w-5 rounded-t-lg transition-all duration-300"
-                />
-                <div
-                  style={{
-                    height: `${expPct}%`,
-                    backgroundColor: barColors.expense,
-                  }}
-                  className="w-4 sm:w-5 rounded-t-lg transition-all duration-300"
-                />
-              </div>
-              <span
-                className={`text-[11px] whitespace-nowrap ${
-                  isActive ? 'text-[#18181B] font-medium' : 'text-[#52525B]'
-                }`}
-              >
-                {shortMonth}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-
-  const renderTrendPlot = (inFullView = false) => {
-    const activePt =
-      hoveredTrendIdx !== null ? trendSvg.coords[hoveredTrendIdx] : null;
-
-    return (
-      <div className="space-y-1">
-        {activePt && (
-          <div className="flex items-center justify-between text-xs bg-[#F7F7F6] rounded-xl px-3 py-1.5 tabular-nums">
-            <span className="text-[#52525B]">{activePt.label}</span>
-            <span className="text-[#18181B] font-medium">
-              {formatMoney(activePt.value, currency, locale)}
-            </span>
-          </div>
-        )}
-
-        <svg
-          viewBox={`0 0 ${trendSvg.width} ${trendSvg.height}`}
-          className={`w-full overflow-visible ${
-            inFullView ? 'h-[310px] sm:h-[360px]' : 'h-[230px] sm:h-[245px]'
-          }`}
-        >
-          <defs>
-            <linearGradient
-              id={inFullView ? 'analyticsTrendGradFull' : 'analyticsTrendGrad'}
-              x1="0"
-              y1="0"
-              x2="0"
-              y2="1"
-            >
-              <stop
-                offset="0%"
-                stopColor={trendLineColor}
-                stopOpacity="0.22"
-              />
-              <stop
-                offset="100%"
-                stopColor={trendLineColor}
-                stopOpacity="0.02"
-              />
-            </linearGradient>
-          </defs>
-
-          {trendSvg.yTicks.map((tick, idx) => (
-            <g key={idx}>
-              <line
-                x1={trendSvg.padLeft}
-                x2={trendSvg.width - trendSvg.padRight}
-                y1={tick.y}
-                y2={tick.y}
-                stroke="#18181B"
-                strokeOpacity="0.07"
-                strokeWidth="1"
-              />
-              <text
-                x={trendSvg.padLeft - 8}
-                y={tick.y + 4}
-                textAnchor="end"
-                fill="#52525B"
-                fontSize="12"
-                className="tabular-nums"
-              >
-                {formatCompactAxis(tick.val, currency)}
-              </text>
-            </g>
-          ))}
-
-          <line
-            x1={trendSvg.padLeft}
-            x2={trendSvg.width - trendSvg.padRight}
-            y1={trendSvg.zeroY}
-            y2={trendSvg.zeroY}
-            stroke="#18181B"
-            strokeOpacity="0.18"
-            strokeDasharray="4 4"
-            strokeWidth="1"
-          />
-
-          {trendSvg.areaPath && (
-            <path
-              d={trendSvg.areaPath}
-              fill={`url(#${
-                inFullView ? 'analyticsTrendGradFull' : 'analyticsTrendGrad'
-              })`}
-            />
-          )}
-
-          {trendSvg.linePath && (
-            <path
-              d={trendSvg.linePath}
-              fill="none"
-              stroke={trendLineColor}
-              strokeWidth="2.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          )}
-
-          {trendSvg.coords.map((pt) => {
-            const isActive = hoveredTrendIdx === pt.idx;
-            return (
-              <g key={pt.idx}>
-                <circle
-                  cx={pt.x}
-                  cy={pt.y}
-                  r={isActive ? 5.5 : 3.5}
-                  fill={isActive ? trendLineColor : '#FFFFFF'}
-                  stroke={trendLineColor}
-                  strokeWidth={isActive ? 2.5 : 1.8}
-                  onPointerEnter={(e) => {
-                    if (e.pointerType === 'mouse') setHoveredTrendIdx(pt.idx);
-                  }}
-                  onPointerLeave={(e) => {
-                    if (e.pointerType === 'mouse') setHoveredTrendIdx(null);
-                  }}
-                  onClick={() =>
-                    setHoveredTrendIdx((prev) =>
-                      prev === pt.idx ? null : pt.idx
-                    )
-                  }
-                  className="cursor-pointer"
-                />
-              </g>
-            );
-          })}
-
-          {trendSvg.xTicks.map((pt) => (
-            <text
-              key={`xt-${pt.idx}`}
-              x={pt.x}
-              y={trendSvg.padTop + trendSvg.innerH + 22}
-              textAnchor="middle"
-              fill="#52525B"
-              fontSize="12"
-              className="tabular-nums"
-            >
-              {pt.label}
-            </text>
-          ))}
-        </svg>
-      </div>
-    );
-  };
-
-  const renderDonutSvg = (sizeClass: string) => {
-    const activeKey = hoveredSliceKey ?? drillCategoryId;
-    const activeSeg =
-      donutMeta.segments.find((s) => s.key === activeKey) || null;
-
-    return (
-      <div className={`relative ${sizeClass} flex items-center justify-center`}>
-        <svg viewBox="0 0 200 200" className="h-full w-full overflow-visible">
-          {donutMeta.segments.map((seg) => {
-            const isHighlighted = activeKey === seg.key;
-            return (
-              <g
-                key={seg.key}
-                onPointerEnter={(e) => {
-                  if (e.pointerType === 'mouse') setHoveredSliceKey(seg.key);
-                }}
-                onPointerLeave={(e) => {
-                  if (e.pointerType === 'mouse') setHoveredSliceKey(null);
-                }}
-                onClick={() => {
-                  setHoveredSliceKey(null);
-                  onSelectDrillCategory(
-                    drillCategoryId === seg.key ? null : seg.key
-                  );
-                }}
-                style={{
-                  transform: isHighlighted ? 'scale(1.04)' : 'scale(1)',
-                  transformOrigin: '100px 100px',
-                  transition: 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
-                }}
-                className="cursor-pointer touch-manipulation"
-              >
-                <path
-                  d={seg.pathD}
-                  fill={seg.color}
-                  opacity={activeKey && !isHighlighted ? 0.55 : 1}
-                />
-                {seg.showInsidePct && (
-                  <text
-                    x={seg.labelPos.x}
-                    y={seg.labelPos.y}
-                    textAnchor="middle"
-                    dominantBaseline="central"
-                    fill={seg.insideTextColor}
-                    style={{ fontSize: '12px' }}
-                    className="pointer-events-none select-none tabular-nums"
-                  >
-                    {seg.pct}%
-                  </text>
-                )}
-              </g>
-            );
-          })}
-        </svg>
-
-        <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6 pointer-events-none">
-          <span className="text-[11px] text-[#71717A] truncate max-w-[100px]">
-            {activeSeg
-              ? activeSeg.label
-              : lang === 'th'
-                ? 'รวมทั้งหมด'
-                : 'Total'}
-          </span>
-          <span className="text-sm sm:text-base font-medium text-[#18181B] tabular-nums leading-tight mt-0.5 truncate max-w-[115px]">
-            {formatMoney(
-              activeSeg ? activeSeg.amount : donutMeta.total,
-              currency,
-              locale
-            )}
-          </span>
-        </div>
-      </div>
-    );
-  };
+      .sort((a, b) => b.baseAmount - a.baseAmount)
+      .slice(0, 12);
+  }, [currentWindowTx, donutFocusType, drillCategoryId]);
 
   return (
-    <div className="space-y-5">
-      {/* แถวที่ 1: Income vs Expense + Cumulative Net Trend */}
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-stretch">
-        {/* 1. Grouped Bar Chart: Income vs Expense */}
-        <section className="md:col-span-6 rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 flex flex-col justify-between space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-2.5">
-            <div>
-              <h2 className="text-base sm:text-lg text-[#18181B]">
-                {lang === 'th'
-                  ? 'รายรับเทียบรายจ่ายรายเดือน'
-                  : 'Income vs Expense'}
-              </h2>
-              <p className="text-xs text-[#71717A]">
-                {lang === 'th'
-                  ? 'เปรียบเทียบกระแสเงินสดเข้า-ออก (เลื่อนดูแนวนอนได้)'
-                  : 'Monthly cash inflow vs outflow (slide horizontally)'}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5 py-0.5">
-              <button
-                type="button"
-                onClick={() => setBarFullViewOpen(true)}
-                className="rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10 px-2.5 py-1 text-xs transition cursor-pointer whitespace-nowrap"
-              >
-                ⛶ {lang === 'th' ? 'เต็มจอ' : 'Full View'}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setBarPickerOpen((prev) => !prev)}
-                className={`rounded-full px-2.5 py-1 text-xs transition cursor-pointer whitespace-nowrap ${
-                  barPickerOpen
-                    ? 'bg-[#18181B] text-white'
-                    : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10'
-                }`}
-              >
-                🎨 {lang === 'th' ? 'สีกราฟ' : 'Colors'}
-              </button>
-
-              <div className="inline-flex rounded-full bg-[#F7F7F6] p-0.5 ring-1 ring-[#18181B]/8 text-xs">
-                {([6, 12] as const).map((mCount) => (
-                  <button
-                    key={mCount}
-                    type="button"
-                    onClick={() => onChangeBarMonthsCount(mCount)}
-                    className={`rounded-full px-3 py-1 transition cursor-pointer ${
-                      barMonthsCount === mCount
-                        ? 'bg-[#18181B] text-white shadow-2xs'
-                        : 'text-[#71717A] hover:text-[#18181B]'
-                    }`}
-                  >
-                    {mCount}M
-                  </button>
-                ))}
-              </div>
-            </div>
+    <div className="space-y-6">
+      {/* 1. Income vs Expense Monthly Bar Chart */}
+      <section className="rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base sm:text-lg font-medium text-[#18181B]">
+              {lang === 'th'
+                ? 'รายรับเทียบรายจ่ายรายเดือน'
+                : 'Income vs Expense'}
+            </h3>
+            <p className="text-xs text-[#71717A] mt-0.5">
+              {lang === 'th'
+                ? 'ชี้หรือแตะแท่งกราฟเพื่อดูยอดรายรับ รายจ่าย และคงเหลือสุทธิ'
+                : 'Hover or tap any month column to inspect income, expense & net'}
+            </p>
           </div>
 
-          {barPickerOpen && (
-            <div className="rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/8 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <label className="inline-flex items-center gap-1.5 rounded-xl bg-white px-2.5 py-1 ring-1 ring-[#18181B]/8 cursor-pointer">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl bg-[#F7F7F6] p-0.5 ring-1 ring-[#18181B]/8 text-xs">
+              {([6, 12] as const).map((mCount) => (
+                <button
+                  key={mCount}
+                  type="button"
+                  onClick={() => onChangeBarMonthsCount(mCount)}
+                  className={`rounded-lg px-2.5 py-1 transition cursor-pointer ${
+                    barMonthsCount === mCount
+                      ? 'bg-[#18181B] text-white shadow-2xs'
+                      : 'text-[#71717A] hover:text-[#18181B]'
+                  }`}
+                >
+                  {mCount}M
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setBarPickerOpen((prev) => !prev)}
+              className={`rounded-xl px-2.5 py-1 text-xs transition cursor-pointer ring-1 ${
+                barPickerOpen
+                  ? 'bg-[#18181B] text-white ring-[#18181B]'
+                  : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-[#18181B]/10'
+              }`}
+            >
+              🎨 {lang === 'th' ? 'สีกราฟ' : 'Colors'}
+            </button>
+          </div>
+        </div>
+
+        {barPickerOpen && (
+          <div className="rounded-2xl bg-[#F7F7F6] p-3 ring-1 ring-[#18181B]/8 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="inline-flex items-center gap-2 rounded-xl bg-white px-2.5 py-1.5 ring-1 ring-[#18181B]/8 cursor-pointer">
+                <span
+                  style={{ backgroundColor: barColors.income }}
+                  className="relative h-5 w-5 rounded-full ring-1 ring-black/15 overflow-hidden shrink-0"
+                >
                   <input
                     type="color"
                     value={barColors.income}
                     onChange={(e) =>
                       handleUpdateBarColor('income', e.target.value)
                     }
-                    className="h-4 w-4 border-0 bg-transparent cursor-pointer p-0"
+                    className="absolute inset-0 h-full w-full opacity-0 cursor-pointer"
                   />
-                  <span>{lang === 'th' ? 'รายรับ' : 'Income'}</span>
-                </label>
-                <label className="inline-flex items-center gap-1.5 rounded-xl bg-white px-2.5 py-1 ring-1 ring-[#18181B]/8 cursor-pointer">
+                </span>
+                <span className="text-[#18181B]">
+                  {lang === 'th' ? 'รายรับ' : 'Income'}
+                </span>
+              </label>
+
+              <label className="inline-flex items-center gap-2 rounded-xl bg-white px-2.5 py-1.5 ring-1 ring-[#18181B]/8 cursor-pointer">
+                <span
+                  style={{ backgroundColor: barColors.expense }}
+                  className="relative h-5 w-5 rounded-full ring-1 ring-black/15 overflow-hidden shrink-0"
+                >
                   <input
                     type="color"
                     value={barColors.expense}
                     onChange={(e) =>
                       handleUpdateBarColor('expense', e.target.value)
                     }
-                    className="h-4 w-4 border-0 bg-transparent cursor-pointer p-0"
+                    className="absolute inset-0 h-full w-full opacity-0 cursor-pointer"
                   />
-                  <span>{lang === 'th' ? 'รายจ่าย' : 'Expense'}</span>
-                </label>
+                </span>
+                <span className="text-[#18181B]">
+                  {lang === 'th' ? 'รายจ่าย' : 'Expense'}
+                </span>
+              </label>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleResetBarColors}
+              className="text-[11px] text-[#71717A] hover:text-[#18181B] underline cursor-pointer"
+            >
+              {lang === 'th' ? 'รีเซ็ตสีเริ่มต้น' : 'Reset'}
+            </button>
+          </div>
+        )}
+
+        <div className="relative pt-10 pb-1">
+          {hoveredBarTooltipMeta && (
+            <div
+              style={{ left: `${hoveredBarTooltipMeta.leftPct}%` }}
+              className="pointer-events-none absolute top-0 -translate-x-1/2 z-20 rounded-2xl bg-[#18181B] text-white px-3 py-2 text-[11px] shadow-lg whitespace-nowrap tabular-nums"
+            >
+              <div className="font-medium text-white/80 mb-0.5">
+                {hoveredBarTooltipMeta.item.label}
               </div>
-              <button
-                type="button"
-                onClick={handleResetBarColors}
-                className="text-[11px] text-[#71717A] hover:text-[#18181B] underline cursor-pointer"
-              >
-                {lang === 'th' ? 'รีเซ็ต' : 'Reset'}
-              </button>
+              <div className="flex items-center gap-3">
+                <span style={{ color: '#86EFAC' }}>
+                  +
+                  {formatMoney(
+                    hoveredBarTooltipMeta.item.income,
+                    currency,
+                    locale
+                  )}
+                </span>
+                <span style={{ color: '#FDA4AF' }}>
+                  -
+                  {formatMoney(
+                    hoveredBarTooltipMeta.item.expense,
+                    currency,
+                    locale
+                  )}
+                </span>
+                <span className="text-white/90">
+                  Net:{' '}
+                  {hoveredBarTooltipMeta.netVal >= 0 ? '+' : '-'}
+                  {formatMoney(
+                    Math.abs(hoveredBarTooltipMeta.netVal),
+                    currency,
+                    locale
+                  )}
+                </span>
+              </div>
             </div>
           )}
 
-          <div className="flex items-center gap-4 text-xs text-[#52525B]">
-            <span className="inline-flex items-center gap-1.5">
-              <span
-                style={{ backgroundColor: barColors.income }}
-                className="h-2.5 w-2.5 rounded-full"
-              />
-              {lang === 'th' ? 'รายรับ' : 'Income'}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span
-                style={{ backgroundColor: barColors.expense }}
-                className="h-2.5 w-2.5 rounded-full"
-              />
-              {lang === 'th' ? 'รายจ่าย' : 'Expense'}
-            </span>
+          <div
+            className="grid gap-1.5 sm:gap-2.5 items-end h-48 border-b border-[#18181B]/8 pb-2"
+            style={{
+              gridTemplateColumns: `repeat(${Math.max(
+                1,
+                monthlyBars.length
+              )}, minmax(0, 1fr))`,
+            }}
+          >
+            {monthlyBars.map((bar, idx) => {
+              const incPct = Math.max(
+                bar.income > 0 ? 4 : 0,
+                Math.round((bar.income / maxBarValue) * 100)
+              );
+              const expPct = Math.max(
+                bar.expense > 0 ? 4 : 0,
+                Math.round((bar.expense / maxBarValue) * 100)
+              );
+              const isHovered = hoveredBarIdx === idx;
+
+              return (
+                <button
+                  key={bar.yearMonth || bar.month || `${bar.label}-${idx}`}
+                  type="button"
+                  onMouseEnter={() => setHoveredBarIdx(idx)}
+                  onMouseLeave={() => setHoveredBarIdx(null)}
+                  onClick={() =>
+                    setHoveredBarIdx((prev) => (prev === idx ? null : idx))
+                  }
+                  className={`h-full flex flex-col justify-end items-center gap-1.5 rounded-xl px-0.5 pt-1 transition cursor-pointer ${
+                    isHovered ? 'bg-[#F7F7F6]' : 'hover:bg-[#F7F7F6]/60'
+                  }`}
+                >
+                  <div className="w-full flex-1 flex items-end justify-center gap-1 px-0.5">
+                    <div
+                      style={{
+                        height: `${incPct}%`,
+                        backgroundColor: barColors.income,
+                      }}
+                      className="w-1/2 max-w-[14px] rounded-t-md transition-all duration-300"
+                    />
+                    <div
+                      style={{
+                        height: `${expPct}%`,
+                        backgroundColor: barColors.expense,
+                      }}
+                      className="w-1/2 max-w-[14px] rounded-t-md transition-all duration-300"
+                    />
+                  </div>
+                  <span className="text-[10px] text-[#71717A] truncate w-full text-center tabular-nums">
+                    {bar.shortLabel || bar.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* 2. Cumulative Net Trend / Daily Expense Curve (Color Picker แทน Preset) */}
+      <section className="rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base sm:text-lg font-medium text-[#18181B]">
+              {trendMode === 'cumulative_savings'
+                ? lang === 'th'
+                  ? 'แนวโน้มเงินคงเหลือสะสม (Cumulative Net Trend)'
+                  : 'Cumulative Net Trend'
+                : lang === 'th'
+                  ? 'กราฟรายจ่ายรายวัน'
+                  : 'Daily Expense Curve'}
+            </h3>
+            <p className="text-xs text-[#71717A] mt-0.5">
+              {hoveredTrendIdx !== null && trendSvg.pts[hoveredTrendIdx]
+                ? `${trendSvg.pts[hoveredTrendIdx].label}: ${formatMoney(
+                    trendSvg.pts[hoveredTrendIdx].value,
+                    currency,
+                    locale
+                  )}`
+                : lang === 'th'
+                  ? 'ชี้หรือแตะบนกราฟเพื่อดูยอดสะสมแต่ละวัน'
+                  : 'Hover or tap points to inspect daily values'}
+            </p>
           </div>
 
-          <div className="w-full overflow-x-auto pb-1">
-            <div
-              className={
-                barMonthsCount === 12
-                  ? 'min-w-[680px] w-full'
-                  : 'min-w-[380px] w-full'
-              }
-            >
-              {renderGroupedBarPlot(false)}
-            </div>
-          </div>
-        </section>
-
-        {/* 2. Smooth Trend Line Chart: Cumulative Net Trend */}
-        <section className="md:col-span-6 rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 flex flex-col justify-between space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-2.5">
-            <div>
-              <h2 className="text-base sm:text-lg text-[#18181B]">
-                {trendMode === 'cumulative_savings'
-                  ? lang === 'th'
-                    ? 'แนวโน้มเงินสุทธิสะสม'
-                    : 'Cumulative Net Trend'
-                  : lang === 'th'
-                    ? 'รายจ่ายรายวัน'
-                    : 'Daily Expense Trend'}
-              </h2>
-              <p className="text-xs text-[#71717A]">
-                {lang === 'th'
-                  ? 'แตะจุดข้อมูลเพื่อดูยอดจริง · เลื่อนซ้าย-ขวาได้'
-                  : 'Tap points for exact values · Slide horizontally'}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5 py-0.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl bg-[#F7F7F6] p-0.5 ring-1 ring-[#18181B]/8 text-xs">
               <button
                 type="button"
-                onClick={() => setTrendFullViewOpen(true)}
-                className="rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10 px-2.5 py-1 text-xs transition cursor-pointer whitespace-nowrap"
-              >
-                ⛶ {lang === 'th' ? 'เต็มจอ' : 'Full View'}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setTrendPickerOpen((prev) => !prev)}
-                className={`rounded-full px-2.5 py-1 text-xs transition cursor-pointer whitespace-nowrap ${
-                  trendPickerOpen
-                    ? 'bg-[#18181B] text-white'
-                    : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10'
+                onClick={() => onChangeTrendMode('cumulative_savings')}
+                className={`rounded-lg px-2.5 py-1 transition cursor-pointer ${
+                  trendMode === 'cumulative_savings'
+                    ? 'bg-[#18181B] text-white shadow-2xs'
+                    : 'text-[#71717A] hover:text-[#18181B]'
                 }`}
               >
-                🎨 {lang === 'th' ? 'สีกราฟ' : 'Colors'}
+                {lang === 'th' ? 'สะสมสุทธิ' : 'Net Trend'}
               </button>
-
-              <div className="inline-flex rounded-full bg-[#F7F7F6] p-0.5 ring-1 ring-[#18181B]/8 text-xs">
-                <button
-                  type="button"
-                  onClick={() => onChangeTrendMode('cumulative_savings')}
-                  className={`rounded-full px-3 py-1 transition cursor-pointer ${
-                    trendMode === 'cumulative_savings'
-                      ? 'bg-[#18181B] text-white shadow-2xs'
-                      : 'text-[#71717A] hover:text-[#18181B]'
-                  }`}
-                >
-                  {lang === 'th' ? 'สุทธิ' : 'Net'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onChangeTrendMode('daily_expense')}
-                  className={`rounded-full px-3 py-1 transition cursor-pointer ${
-                    trendMode === 'daily_expense'
-                      ? 'bg-[#18181B] text-white shadow-2xs'
-                      : 'text-[#71717A] hover:text-[#18181B]'
-                  }`}
-                >
-                  {lang === 'th' ? 'รายวัน' : 'Daily'}
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => onChangeTrendMode('daily_expense')}
+                className={`rounded-lg px-2.5 py-1 transition cursor-pointer ${
+                  trendMode === 'daily_expense'
+                    ? 'bg-[#18181B] text-white shadow-2xs'
+                    : 'text-[#71717A] hover:text-[#18181B]'
+                }`}
+              >
+                {lang === 'th' ? 'จ่ายรายวัน' : 'Daily Spend'}
+              </button>
             </div>
-          </div>
 
-          {trendPickerOpen && (
-            <div className="rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/8 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex flex-wrap items-center gap-2">
-                {TREND_COLOR_SWATCHES.map((swatch) => (
-                  <button
-                    key={swatch}
-                    type="button"
-                    onClick={() => handleUpdateTrendColor(swatch)}
-                    style={{ backgroundColor: swatch }}
-                    className={`h-6 w-6 rounded-full cursor-pointer transition ${
-                      trendLineColor.toLowerCase() === swatch.toLowerCase()
-                        ? 'ring-2 ring-offset-2 ring-[#18181B]'
-                        : 'ring-1 ring-black/15'
-                    }`}
-                  />
-                ))}
+            <button
+              type="button"
+              onClick={() => setTrendPickerOpen((prev) => !prev)}
+              className={`rounded-xl px-2.5 py-1 text-xs transition cursor-pointer ring-1 ${
+                trendPickerOpen
+                  ? 'bg-[#18181B] text-white ring-[#18181B]'
+                  : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-[#18181B]/10'
+              }`}
+            >
+              🎨 {lang === 'th' ? 'สีเส้นกราฟ' : 'Line Color'}
+            </button>
+          </div>
+        </div>
+
+        {/* Color Picker สำหรับ Cumulative Net Trend (ไม่ใช้ Preset Swatches) */}
+        {trendPickerOpen && (
+          <div className="rounded-2xl bg-[#F7F7F6] p-3 ring-1 ring-[#18181B]/8 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <label className="inline-flex items-center gap-2.5 rounded-xl bg-white px-3 py-1.5 ring-1 ring-[#18181B]/8 cursor-pointer">
+              <span
+                style={{ backgroundColor: trendLineColor }}
+                className="relative h-5 w-5 rounded-full ring-1 ring-black/15 overflow-hidden shrink-0"
+              >
                 <input
                   type="color"
                   value={trendLineColor}
                   onChange={(e) => handleUpdateTrendColor(e.target.value)}
-                  className="h-6 w-6 border-0 bg-transparent cursor-pointer p-0"
+                  className="absolute inset-0 h-full w-full opacity-0 cursor-pointer"
                 />
-              </div>
-              <button
-                type="button"
-                onClick={handleResetTrendColor}
-                className="text-[11px] text-[#71717A] hover:text-[#18181B] underline cursor-pointer"
-              >
-                {lang === 'th' ? 'รีเซ็ต' : 'Reset'}
-              </button>
-            </div>
-          )}
+              </span>
+              <span className="text-[#18181B]">
+                {lang === 'th' ? 'เลือกสีเส้นกราฟ' : 'Pick line color'}
+              </span>
+              <span className="font-mono text-[11px] text-[#71717A] uppercase">
+                {trendLineColor}
+              </span>
+            </label>
 
-          <div className="w-full overflow-x-auto pb-1">
-            <div className="min-w-[540px] w-full">{renderTrendPlot(false)}</div>
+            <button
+              type="button"
+              onClick={handleResetTrendColor}
+              className="text-[11px] text-[#71717A] hover:text-[#18181B] underline cursor-pointer"
+            >
+              {lang === 'th' ? 'รีเซ็ตสีเริ่มต้น' : 'Reset'}
+            </button>
           </div>
-        </section>
-      </div>
+        )}
 
-      {/* แถวที่ 2: Category Breakdown (Donut) + Bill Amount Ranking TOP 10 */}
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-stretch">
-        {/* 3. Category Breakdown */}
-        <section className="md:col-span-5 rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 flex flex-col justify-between space-y-4">
-          <div className="space-y-2.5">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <h2 className="text-base sm:text-lg text-[#18181B]">
-                  {lang === 'th' ? 'สัดส่วนตามหมวดหมู่' : 'Category Breakdown'}
-                </h2>
-                <p className="text-xs text-[#71717A]">
-                  {lang === 'th'
-                    ? 'แตะชิ้นกราฟเพื่อดูหรือกรองรายการอันดับ'
-                    : 'Tap a slice to inspect or filter ranking'}
-                </p>
-              </div>
-              {drillCategoryId && (
-                <button
-                  type="button"
-                  onClick={() => onSelectDrillCategory(null)}
-                  className="rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] px-2.5 py-1 text-[11px] text-[#18181B] ring-1 ring-[#18181B]/10 cursor-pointer shrink-0"
+        {trendSvg.pts.length === 0 ? (
+          <div className="rounded-2xl bg-[#F7F7F6] p-8 text-center text-xs text-[#71717A]">
+            {lang === 'th'
+              ? 'ยังไม่มีข้อมูลในช่วงเวลานี้'
+              : 'No data available for this period'}
+          </div>
+        ) : (
+          <div className="w-full overflow-hidden">
+            <svg
+              viewBox={`0 0 ${trendSvg.width} ${trendSvg.height}`}
+              className="w-full h-52 overflow-visible"
+            >
+              <defs>
+                <linearGradient
+                  id="analyticsTrendFillGrad"
+                  x1="0"
+                  y1="0"
+                  x2="0"
+                  y2="1"
                 >
-                  {lang === 'th' ? 'ล้างตัวกรอง' : 'Clear'}
-                </button>
+                  <stop
+                    offset="0%"
+                    stopColor={trendLineColor}
+                    stopOpacity="0.22"
+                  />
+                  <stop
+                    offset="100%"
+                    stopColor={trendLineColor}
+                    stopOpacity="0.01"
+                  />
+                </linearGradient>
+              </defs>
+
+              {trendSvg.yTicks.map((tick, idx) => (
+                <g key={idx}>
+                  <line
+                    x1={trendSvg.padLeft}
+                    x2={trendSvg.width - trendSvg.padRight}
+                    y1={tick.y}
+                    y2={tick.y}
+                    stroke="#18181B"
+                    strokeOpacity="0.06"
+                    strokeWidth="1"
+                  />
+                  <text
+                    x={trendSvg.padLeft - 8}
+                    y={tick.y + 3}
+                    textAnchor="end"
+                    fill="#71717A"
+                    fontSize="10"
+                    className="tabular-nums"
+                  >
+                    {formatCompactAxis(tick.val, currency)}
+                  </text>
+                </g>
+              ))}
+
+              {trendSvg.areaPath && (
+                <path
+                  d={trendSvg.areaPath}
+                  fill="url(#analyticsTrendFillGrad)"
+                />
               )}
+
+              {trendSvg.linePath && (
+                <path
+                  d={trendSvg.linePath}
+                  fill="none"
+                  stroke={trendLineColor}
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              )}
+
+              {trendSvg.pts.map((pt, idx) => {
+                const isActive = hoveredTrendIdx === idx;
+                const step = Math.max(1, Math.ceil(trendSvg.pts.length / 7));
+                const showXLabel =
+                  idx === 0 ||
+                  idx === trendSvg.pts.length - 1 ||
+                  idx % step === 0;
+                return (
+                  <g
+                    key={idx}
+                    onMouseEnter={() => setHoveredTrendIdx(idx)}
+                    onMouseLeave={() => setHoveredTrendIdx(null)}
+                    onClick={() =>
+                      setHoveredTrendIdx((prev) => (prev === idx ? null : idx))
+                    }
+                    className="cursor-pointer"
+                  >
+                    <circle
+                      cx={pt.x}
+                      cy={pt.y}
+                      r={10}
+                      fill="transparent"
+                    />
+                    <circle
+                      cx={pt.x}
+                      cy={pt.y}
+                      r={isActive ? 4.5 : 2.2}
+                      fill={isActive ? '#FFFFFF' : trendLineColor}
+                      stroke={trendLineColor}
+                      strokeWidth={isActive ? 2.5 : 0}
+                    />
+                    {showXLabel && (
+                      <text
+                        x={pt.x}
+                        y={trendSvg.height - 6}
+                        textAnchor="middle"
+                        fill="#71717A"
+                        fontSize="10"
+                        className="tabular-nums"
+                      >
+                        {pt.label}
+                      </text>
+                    )}
+                  </g>
+                );
+              })}
+            </svg>
+          </div>
+        )}
+      </section>
+
+      {/* 3. Category Breakdown Donut (มี Color Picker ครบทุกชิ้น) + Drill-down Transactions */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <div className="lg:col-span-7 rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div>
+              <h3 className="text-base sm:text-lg font-medium text-[#18181B]">
+                {lang === 'th'
+                  ? 'สัดส่วนตามหมวดหมู่ (Donut)'
+                  : 'Category Breakdown'}
+              </h3>
+              <p className="text-xs text-[#71717A] mt-0.5">
+                {lang === 'th'
+                  ? 'คลิกชิ้นกราฟเพื่อกรองดูรายการเฉพาะหมวดนั้น'
+                  : 'Tap any slice to drill down into transactions'}
+              </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 py-0.5">
-              <button
-                type="button"
-                onClick={() => setDonutFullViewOpen(true)}
-                className="rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10 px-2.5 py-1 text-xs transition cursor-pointer whitespace-nowrap"
-              >
-                ⛶ {lang === 'th' ? 'เต็มจอ' : 'Full View'}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setDonutPickerOpen((prev) => !prev)}
-                className={`rounded-full px-2.5 py-1 text-xs transition cursor-pointer whitespace-nowrap ${
-                  donutPickerOpen
-                    ? 'bg-[#18181B] text-white'
-                    : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10'
-                }`}
-              >
-                🎨 {lang === 'th' ? 'สีกราฟ' : 'Colors'}
-              </button>
-
-              <div className="inline-flex rounded-full bg-[#F7F7F6] p-0.5 ring-1 ring-[#18181B]/8 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-xl bg-[#F7F7F6] p-0.5 ring-1 ring-[#18181B]/8 text-xs">
                 <button
                   type="button"
                   onClick={() => onChangeDonutFocusType('expense')}
-                  className={`rounded-full px-3 py-1 transition cursor-pointer ${
+                  className={`rounded-lg px-2.5 py-1 transition cursor-pointer ${
                     donutFocusType === 'expense'
                       ? 'bg-[#18181B] text-white shadow-2xs'
                       : 'text-[#71717A] hover:text-[#18181B]'
@@ -1165,7 +928,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                 <button
                   type="button"
                   onClick={() => onChangeDonutFocusType('income')}
-                  className={`rounded-full px-3 py-1 transition cursor-pointer ${
+                  className={`rounded-lg px-2.5 py-1 transition cursor-pointer ${
                     donutFocusType === 'income'
                       ? 'bg-[#18181B] text-white shadow-2xs'
                       : 'text-[#71717A] hover:text-[#18181B]'
@@ -1174,83 +937,187 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                   {lang === 'th' ? 'รายรับ' : 'Income'}
                 </button>
               </div>
+
+              {donutSegments.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setDonutPickerOpen((prev) => !prev)}
+                  className={`rounded-xl px-2.5 py-1 text-xs transition cursor-pointer ring-1 ${
+                    donutPickerOpen
+                      ? 'bg-[#18181B] text-white ring-[#18181B]'
+                      : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-[#18181B]/10'
+                  }`}
+                >
+                  🎨 {lang === 'th' ? 'สีกราฟ' : 'Colors'}
+                </button>
+              )}
             </div>
           </div>
 
-          {donutPickerOpen && donutMeta.segments.length > 0 && (
-            <div className="rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/8 p-3 space-y-2 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-[#52525B]">
-                  {lang === 'th' ? 'เลือกสีแต่ละหมวด' : 'Slice colors'}
+          {/* Color Picker ครบทุกชิ้นของ Donut หน้า Analytics */}
+          {donutPickerOpen && donutSegments.length > 0 && (
+            <div className="rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/8 p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-[#18181B]">
+                  {lang === 'th'
+                    ? `เลือกสีครบทุกชิ้น (${donutSegments.length} หมวดหมู่)`
+                    : `Customize all slice colors (${donutSegments.length})`}
                 </span>
                 <button
                   type="button"
                   onClick={handleResetSliceColors}
                   className="text-[11px] text-[#71717A] hover:text-[#18181B] underline cursor-pointer"
                 >
-                  {lang === 'th' ? 'รีเซ็ต' : 'Reset'}
+                  {lang === 'th' ? 'รีเซ็ตสีเริ่มต้น' : 'Reset'}
                 </button>
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {donutMeta.segments.slice(0, 8).map((seg) => (
+
+              <div className="max-h-40 overflow-y-auto pr-1 flex flex-wrap gap-2">
+                {donutSegments.map((seg) => (
                   <label
-                    key={seg.key}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-white px-2 py-1 ring-1 ring-[#18181B]/8 cursor-pointer"
+                    key={seg.id}
+                    className="inline-flex items-center gap-2 rounded-xl bg-white px-2.5 py-1.5 text-xs ring-1 ring-[#18181B]/8 cursor-pointer"
                   >
-                    <input
-                      type="color"
-                      value={seg.color}
-                      onChange={(e) =>
-                        handleUpdateSliceColor(seg.key, e.target.value)
-                      }
-                      className="h-4 w-4 border-0 bg-transparent cursor-pointer p-0"
-                    />
-                    <span className="truncate max-w-[90px]">{seg.label}</span>
+                    <span
+                      style={{ backgroundColor: seg.color }}
+                      className="relative h-5 w-5 rounded-full ring-1 ring-black/15 overflow-hidden shrink-0"
+                    >
+                      <input
+                        type="color"
+                        value={seg.color}
+                        onChange={(e) =>
+                          handleUpdateSliceColor(seg.id, e.target.value)
+                        }
+                        className="absolute inset-0 h-full w-full opacity-0 cursor-pointer"
+                      />
+                    </span>
+                    <span className="truncate max-w-[120px] text-[#18181B]">
+                      {seg.label}
+                    </span>
                   </label>
                 ))}
               </div>
             </div>
           )}
 
-          {donutMeta.total <= 0 || donutMeta.segments.length === 0 ? (
+          {donutTotal <= 0 || donutSegments.length === 0 ? (
             <div className="rounded-2xl bg-[#F7F7F6] p-8 text-center text-xs text-[#71717A]">
-              {lang === 'th' ? 'ไม่มีข้อมูลในช่วงเวลานี้' : 'No data in this period'}
+              {lang === 'th'
+                ? 'ไม่มีข้อมูลหมวดหมู่ในช่วงเวลานี้'
+                : 'No category data in this period'}
             </div>
           ) : (
-            <div className="space-y-4">
-              <div className="flex items-center justify-center py-1">
-                {renderDonutSvg('h-52 w-52 sm:h-56 sm:w-56')}
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 items-center">
+              <div className="sm:col-span-5 flex items-center justify-center">
+                <div className="relative h-52 w-52 flex items-center justify-center">
+                  <svg
+                    viewBox="0 0 200 200"
+                    className="h-full w-full overflow-visible"
+                  >
+                    {donutSegments.map((seg) => {
+                      const isActive =
+                        hoveredSliceId === seg.id || drillCategoryId === seg.id;
+                      const dimmed =
+                        Boolean(hoveredSliceId || drillCategoryId) && !isActive;
+
+                      return (
+                        <g
+                          key={seg.id}
+                          onMouseEnter={() => setHoveredSliceId(seg.id)}
+                          onMouseLeave={() => setHoveredSliceId(null)}
+                          onClick={() =>
+                            onSelectDrillCategory(
+                              drillCategoryId === seg.id ? null : seg.id
+                            )
+                          }
+                          style={{
+                            transform: isActive ? 'scale(1.04)' : 'scale(1)',
+                            transformOrigin: '100px 100px',
+                            transition:
+                              'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+                          }}
+                          className="cursor-pointer"
+                        >
+                          <path
+                            d={seg.pathD}
+                            fill={seg.color}
+                            opacity={dimmed ? 0.55 : 1}
+                          />
+                          {seg.showInsidePct && (
+                            <text
+                              x={seg.labelPos.x}
+                              y={seg.labelPos.y}
+                              textAnchor="middle"
+                              dominantBaseline="central"
+                              fill={seg.insideTextColor}
+                              style={{ fontSize: '11.5px' }}
+                              className="pointer-events-none select-none tabular-nums"
+                            >
+                              {seg.pct}%
+                            </text>
+                          )}
+                        </g>
+                      );
+                    })}
+                  </svg>
+
+                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6 pointer-events-none">
+                    <span className="text-sm font-medium text-[#18181B] tabular-nums leading-tight truncate max-w-[96px]">
+                      {formatMoney(
+                        activeDonutSlice ? activeDonutSlice.amount : donutTotal,
+                        currency,
+                        locale
+                      )}
+                    </span>
+                    <span className="text-[11px] text-[#71717A] mt-0.5 truncate max-w-[90px]">
+                      {activeDonutSlice
+                        ? activeDonutSlice.label
+                        : donutFocusType === 'expense'
+                          ? lang === 'th'
+                            ? 'รายจ่ายรวม'
+                            : 'Total Expense'
+                          : lang === 'th'
+                            ? 'รายรับรวม'
+                            : 'Total Income'}
+                    </span>
+                  </div>
+                </div>
               </div>
 
-              {/* เพิ่ม p-1.5 และใช้ ring-inset เพื่อไม่ให้ขอบปุ่มสีดำโดนกินขอบทั้งบนมือถือและ iPad */}
-              <div className="space-y-1.5 max-h-[200px] overflow-y-auto p-1.5 -mx-1.5 tabular-nums">
-                {donutMeta.segments.map((seg) => {
-                  const isSel = drillCategoryId === seg.key;
+              <div className="sm:col-span-7 max-h-60 overflow-y-auto pr-1 space-y-1.5 tabular-nums">
+                {donutSegments.map((seg) => {
+                  const isSelected = drillCategoryId === seg.id;
                   return (
                     <button
-                      key={seg.key}
+                      key={seg.id}
                       type="button"
+                      onMouseEnter={() => setHoveredSliceId(seg.id)}
+                      onMouseLeave={() => setHoveredSliceId(null)}
                       onClick={() =>
-                        onSelectDrillCategory(isSel ? null : seg.key)
+                        onSelectDrillCategory(isSelected ? null : seg.id)
                       }
-                      className={`w-full rounded-2xl px-3.5 py-2.5 text-xs flex items-center justify-between gap-2 transition cursor-pointer ${
-                        isSel
-                          ? 'bg-white text-[#18181B] ring-2 ring-inset ring-[#18181B] font-medium'
-                          : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B]'
+                      className={`w-full flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-xs transition cursor-pointer ${
+                        isSelected
+                          ? 'bg-[#F7F7F6] ring-1 ring-[#18181B] font-medium'
+                          : 'hover:bg-[#F7F7F6]/80'
                       }`}
                     >
-                      <div className="flex items-center gap-2 min-w-0">
+                      <span className="flex items-center gap-2 min-w-0">
                         <span
                           style={{ backgroundColor: seg.color }}
-                          className="h-2.5 w-2.5 rounded-full shrink-0"
+                          className="h-3 w-3 rounded-full shrink-0 ring-1 ring-black/10"
                         />
-                        <span className="truncate">{seg.label}</span>
-                        <span className="text-[11px] text-[#71717A] shrink-0">
+                        <span className="truncate text-[#18181B]">
+                          {seg.label}
+                        </span>
+                      </span>
+                      <span className="flex items-center gap-2.5 shrink-0">
+                        <span className="text-[#18181B]">
+                          {formatMoney(seg.amount, currency, locale)}
+                        </span>
+                        <span className="w-9 text-right text-[#71717A]">
                           {seg.pct}%
                         </span>
-                      </div>
-                      <span className="shrink-0">
-                        {formatMoney(seg.amount, currency, locale)}
                       </span>
                     </button>
                   );
@@ -1258,184 +1125,93 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
               </div>
             </div>
           )}
-        </section>
+        </div>
 
-        {/* 4. Bill Amount Ranking TOP 10 */}
-        <section className="md:col-span-7 rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 flex flex-col space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <h2 className="text-base sm:text-lg text-[#18181B]">
-                {lang === 'th'
-                  ? 'อันดับยอดรายการสูงสุด TOP 10'
-                  : 'Bill Amount Ranking TOP 10'}
-              </h2>
-              <p className="text-xs text-[#71717A]">
-                {lang === 'th'
-                  ? 'แสดงอันดับสูงสุด เลื่อนลงดูเพิ่มได้ · แตะเพื่อแก้ไขหรือลบ'
-                  : 'Top bills · Scroll for more · Tap to edit or delete'}
+        {/* Drill-down Top Transactions Panel */}
+        <div className="lg:col-span-5 rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 space-y-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h3 className="text-base font-medium text-[#18181B] truncate">
+                {drillCategoryId
+                  ? donutSegments.find((s) => s.id === drillCategoryId)
+                      ?.label || (lang === 'th' ? 'รายการในหมวด' : 'Category Items')
+                  : lang === 'th'
+                    ? 'รายการยอดสูงสุด'
+                    : 'Top Transactions'}
+              </h3>
+              <p className="text-xs text-[#71717A] mt-0.5">
+                {drillTransactions.length}{' '}
+                {lang === 'th' ? 'รายการล่าสุด' : 'items shown'}
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={() =>
-                setRankingType((prev) =>
-                  prev === 'expense' ? 'income' : 'expense'
-                )
-              }
-              className="rounded-full gf-tactile-dark px-4 py-1.5 text-xs text-white inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-            >
-              <span>
-                {rankingType === 'expense'
-                  ? lang === 'th'
-                    ? 'รายจ่าย'
-                    : 'Expenses'
-                  : lang === 'th'
-                    ? 'รายรับ'
-                    : 'Income'}
-              </span>
-              <span>⇄</span>
-            </button>
+            {drillCategoryId && (
+              <button
+                type="button"
+                onClick={() => onSelectDrillCategory(null)}
+                className="rounded-xl bg-[#F7F7F6] hover:bg-[#EFEFEE] px-2.5 py-1 text-xs text-[#52525B] ring-1 ring-[#18181B]/10 cursor-pointer shrink-0"
+              >
+                {lang === 'th' ? 'ดูทุกหมวด' : 'All'}
+              </button>
+            )}
           </div>
 
-          {rankingList.length === 0 ? (
-            <div className="flex-1 rounded-2xl bg-[#F7F7F6] p-8 flex items-center justify-center text-xs text-[#71717A]">
+          {drillTransactions.length === 0 ? (
+            <div className="rounded-2xl bg-[#F7F7F6] p-6 text-center text-xs text-[#71717A]">
               {lang === 'th'
-                ? 'ไม่มีรายการในหมวดหรือช่วงเวลานี้'
-                : 'No transactions in this view'}
+                ? 'ไม่มีรายการธุรกรรมที่ตรงกับเงื่อนไข'
+                : 'No matching transactions'}
             </div>
           ) : (
-            <div className="flex-1 max-h-[470px] overflow-y-auto overscroll-contain divide-y divide-[#18181B]/6 pr-1 tabular-nums">
-              {rankingList.map((item, idx) => {
-                const { tx, categoryName, categoryIcon, categoryColor, accountName } =
-                  item;
-                const titleText = tx.note?.trim()
-                  ? tx.note.trim()
-                  : categoryName || tx.categoryId;
-                const subText = [
-                  accountName ||
-                    (lang === 'th' ? 'ไม่ผูกบัญชีส่วนตัว' : 'Unbound account'),
-                  tx.note?.trim() ? categoryName : '',
-                ]
-                  .filter(Boolean)
-                  .join(' · ');
+            <div className="divide-y divide-[#18181B]/6 max-h-[280px] overflow-y-auto pr-1 tabular-nums">
+              {drillTransactions.map((tx) => {
+                const cat = categoryById.get(tx.categoryId);
+                const catLabel =
+                  (lang === 'en' && cat?.nameEn ? cat.nameEn : cat?.name) ||
+                  tx.categoryId;
+                const accName = accountNameById.get(tx.accountId) || '';
 
                 return (
                   <button
                     key={tx.id}
                     type="button"
                     onClick={() => onSelectTransaction?.(tx)}
-                    className="w-full py-2.5 px-2 rounded-2xl hover:bg-[#F7F7F6] transition cursor-pointer flex items-center justify-between gap-3 text-left"
+                    className="w-full py-2.5 px-1.5 rounded-xl hover:bg-[#F7F7F6] transition cursor-pointer flex items-center justify-between gap-2.5 text-left"
                   >
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
-                      <div className="relative shrink-0">
-                        <CategoryIconBadge
-                          iconValue={categoryIcon}
-                          color={categoryColor}
-                          label={categoryName || tx.categoryId}
-                          size="sm"
-                        />
-                        <span className="absolute -bottom-1 -right-1 h-4 w-4 rounded-full bg-[#18181B] text-white text-[9px] flex items-center justify-center ring-2 ring-white">
-                          {idx + 1}
-                        </span>
-                      </div>
-
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                      <CategoryIconBadge
+                        iconValue={cat?.iconValue}
+                        color={cat?.color}
+                        label={catLabel}
+                        size="sm"
+                      />
                       <div className="min-w-0 flex-1">
-                        <p className="text-sm text-[#18181B] truncate">
-                          {titleText}
+                        <p className="text-xs sm:text-sm text-[#18181B] truncate">
+                          {tx.note?.trim() || catLabel}
                         </p>
-                        <p className="text-xs text-[#71717A] truncate mt-0.5">
-                          {subText}
+                        <p className="text-[11px] text-[#71717A] truncate mt-0.5">
+                          {[tx.date, accName].filter(Boolean).join(' · ')}
                         </p>
                       </div>
                     </div>
 
-                    <div className="text-right shrink-0">
-                      <p
-                        className={`text-sm font-medium ${
-                          tx.type === 'income'
-                            ? 'text-[#16A34A]'
-                            : 'text-[#E11D48]'
-                        }`}
-                      >
-                        {tx.type === 'income' ? '+' : '-'}
-                        {formatMoney(tx.baseAmount, currency, locale)}
-                      </p>
-                      <p className="text-[11px] text-[#71717A] mt-0.5">
-                        {tx.date}
-                      </p>
-                    </div>
+                    <span
+                      className={`text-xs sm:text-sm font-medium shrink-0 ${
+                        tx.type === 'income'
+                          ? 'text-[#16A34A]'
+                          : 'text-[#E11D48]'
+                      }`}
+                    >
+                      {tx.type === 'income' ? '+' : '-'}
+                      {formatMoney(tx.amount, tx.currency, locale)}
+                    </span>
                   </button>
                 );
               })}
             </div>
           )}
-        </section>
-      </div>
-
-      {/* Full View Modals */}
-      <ChartFullViewModal
-        open={barFullViewOpen}
-        title={lang === 'th' ? 'รายรับเทียบรายจ่ายรายเดือน' : 'Income vs Expense'}
-        subtitle={
-          lang === 'th'
-            ? `เปรียบเทียบย้อนหลัง ${barMonthsCount} เดือน`
-            : `Last ${barMonthsCount} months comparison`
-        }
-        lang={lang}
-        inspectItems={barInspectItems}
-        selectedInspectId={
-          activeBarIdx !== null ? String(activeBarIdx) : null
-        }
-        onSelectInspectId={(id) =>
-          setActiveBarIdx(id !== null ? Number(id) : null)
-        }
-        onClose={() => setBarFullViewOpen(false)}
-      >
-        <div className="rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8">
-          {renderGroupedBarPlot(true)}
         </div>
-      </ChartFullViewModal>
-
-      <ChartFullViewModal
-        open={trendFullViewOpen}
-        title={
-          trendMode === 'cumulative_savings'
-            ? lang === 'th'
-              ? 'แนวโน้มเงินสุทธิสะสม'
-              : 'Cumulative Net Trend'
-            : lang === 'th'
-              ? 'รายจ่ายรายวัน'
-              : 'Daily Expense Trend'
-        }
-        lang={lang}
-        inspectItems={trendInspectItems}
-        selectedInspectId={
-          hoveredTrendIdx !== null ? String(hoveredTrendIdx) : null
-        }
-        onSelectInspectId={(id) =>
-          setHoveredTrendIdx(id !== null ? Number(id) : null)
-        }
-        onClose={() => setTrendFullViewOpen(false)}
-      >
-        <div className="rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8">
-          {renderTrendPlot(true)}
-        </div>
-      </ChartFullViewModal>
-
-      <ChartFullViewModal
-        open={donutFullViewOpen}
-        title={lang === 'th' ? 'สัดส่วนตามหมวดหมู่' : 'Category Breakdown'}
-        lang={lang}
-        inspectItems={donutInspectItems}
-        selectedInspectId={hoveredSliceKey || drillCategoryId}
-        onSelectInspectId={(id) => setHoveredSliceKey(id)}
-        onClose={() => setDonutFullViewOpen(false)}
-      >
-        <div className="rounded-3xl bg-white p-6 ring-1 ring-[#18181B]/8 flex items-center justify-center">
-          {renderDonutSvg('h-72 w-72 sm:h-80 sm:w-80')}
-        </div>
-      </ChartFullViewModal>
+      </section>
     </div>
   );
 };

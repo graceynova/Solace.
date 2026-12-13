@@ -46,6 +46,7 @@ function buildRoundedDonutSlicePath(
   const span = endDeg - startDeg;
   if (span <= 0.4) return '';
 
+  // กรณีมีหมวดเดียวเต็ม 360 องศา
   if (span >= 359.5) {
     const p1 = polarToCartesian(cx, cy, outerR, 0);
     const p2 = polarToCartesian(cx, cy, outerR, 180);
@@ -242,10 +243,10 @@ export const DonutSpendingChart: React.FC<DonutSpendingChartProps> = ({
               type="button"
               onClick={() => setPickerOpen((prev) => !prev)}
               aria-label="Pick chart colors"
-              className={`rounded-full px-2.5 py-1 text-xs transition cursor-pointer whitespace-nowrap ${
+              className={`rounded-xl px-2.5 py-1 text-xs transition cursor-pointer ring-1 ${
                 pickerOpen
-                  ? 'bg-white text-[#18181B] ring-2 ring-[#18181B]'
-                  : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/10'
+                  ? 'bg-[#18181B] text-white ring-[#18181B]'
+                  : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-[#18181B]/10'
               }`}
             >
               🎨 {lang === 'th' ? 'สีกราฟ' : 'Colors'}
@@ -254,13 +255,14 @@ export const DonutSpendingChart: React.FC<DonutSpendingChartProps> = ({
         </div>
       </div>
 
+      {/* แถบเลือกปรับสีครบทุกชิ้นของโดนัท (เลื่อนขึ้น-ลงได้เมื่อมีหลายหมวด) */}
       {pickerOpen && segments.length > 0 && (
         <div className="rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/8 p-3.5 space-y-2.5">
           <div className="flex items-center justify-between text-xs">
             <span className="text-[#18181B]">
               {lang === 'th'
-                ? 'เลือกสีของแต่ละหมวดหมู่ในกราฟ'
-                : 'Customize slice colors'}
+                ? `เลือกสีของแต่ละหมวดหมู่ (${segments.length} ชิ้น)`
+                : `Customize all slice colors (${segments.length})`}
             </span>
             <button
               type="button"
@@ -271,21 +273,26 @@ export const DonutSpendingChart: React.FC<DonutSpendingChartProps> = ({
             </button>
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            {segments.slice(0, 7).map((seg) => (
+          <div className="max-h-40 overflow-y-auto pr-1 flex flex-wrap gap-2">
+            {segments.map((seg) => (
               <label
                 key={seg.id}
                 className="inline-flex items-center gap-2 rounded-xl bg-white px-2.5 py-1.5 text-xs ring-1 ring-[#18181B]/8 cursor-pointer"
               >
-                <input
-                  type="color"
-                  value={seg.color}
-                  onChange={(e) =>
-                    handleChangeSliceColor(seg.id, e.target.value)
-                  }
-                  className="h-5 w-5 rounded border-0 bg-transparent cursor-pointer p-0"
-                />
-                <span className="truncate max-w-[110px] text-[#18181B]">
+                <span
+                  style={{ backgroundColor: seg.color }}
+                  className="relative h-5 w-5 rounded-full ring-1 ring-black/15 overflow-hidden shrink-0"
+                >
+                  <input
+                    type="color"
+                    value={seg.color}
+                    onChange={(e) =>
+                      handleChangeSliceColor(seg.id, e.target.value)
+                    }
+                    className="absolute inset-0 h-full w-full opacity-0 cursor-pointer"
+                  />
+                </span>
+                <span className="truncate max-w-[120px] text-[#18181B]">
                   {seg.label}
                 </span>
               </label>
@@ -299,14 +306,11 @@ export const DonutSpendingChart: React.FC<DonutSpendingChartProps> = ({
           {emptyText}
         </div>
       ) : (
-        /* บนมือถือและ iPad แนวตั้ง (< xl): Donut ใหญ่เต็มตาอยู่ด้านบน + รายการอยู่ด้านล่างไม่ถูกบีบ */
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-center">
-          <div className="xl:col-span-5 flex items-center justify-center py-1">
-            <div className="relative h-56 w-56 sm:h-60 sm:w-60 xl:h-52 xl:w-52 flex items-center justify-center">
-              <svg
-                viewBox="0 0 200 200"
-                className="h-full w-full overflow-visible"
-              >
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 items-center">
+          {/* 2D Thick-Ring Rounded Donut Pie Chart */}
+          <div className="sm:col-span-5 flex items-center justify-center">
+            <div className="relative h-48 w-48 flex items-center justify-center">
+              <svg viewBox="0 0 200 200" className="h-full w-full overflow-visible">
                 {segments.map((seg) => {
                   const isHovered = hoveredId === seg.id;
                   return (
@@ -314,11 +318,6 @@ export const DonutSpendingChart: React.FC<DonutSpendingChartProps> = ({
                       key={seg.id}
                       onMouseEnter={() => setHoveredId(seg.id)}
                       onMouseLeave={() => setHoveredId(null)}
-                      onClick={() =>
-                        setHoveredId((prev) =>
-                          prev === seg.id ? null : seg.id
-                        )
-                      }
                       style={{
                         transform: isHovered ? 'scale(1.035)' : 'scale(1)',
                         transformOrigin: '100px 100px',
@@ -352,32 +351,29 @@ export const DonutSpendingChart: React.FC<DonutSpendingChartProps> = ({
 
               {/* ตรงกลางวงแหวน */}
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6 pointer-events-none">
-                <span className="text-sm sm:text-base font-medium text-[#18181B] tabular-nums leading-tight truncate max-w-[116px]">
+                <span className="text-sm text-[#18181B] tabular-nums leading-tight truncate max-w-[92px]">
                   {formatValue(activeItem ? activeItem.amount : total)}
                 </span>
-                <span className="text-[11px] text-[#71717A] mt-0.5 truncate max-w-[104px]">
+                <span className="text-[11px] text-[#71717A] mt-0.5 truncate max-w-[88px]">
                   {activeItem ? activeItem.label : centerSubLabel}
                 </span>
               </div>
             </div>
           </div>
 
-          <div className="xl:col-span-7 space-y-1.5">
-            {segments.slice(0, 7).map((seg) => (
+          <div className="sm:col-span-7 max-h-56 overflow-y-auto pr-1 space-y-2">
+            {segments.map((seg) => (
               <div
                 key={seg.id}
                 onMouseEnter={() => setHoveredId(seg.id)}
                 onMouseLeave={() => setHoveredId(null)}
-                onClick={() =>
-                  setHoveredId((prev) => (prev === seg.id ? null : seg.id))
-                }
-                className={`flex items-center justify-between gap-2.5 rounded-xl px-3 py-1.5 text-xs transition cursor-pointer ${
+                className={`flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-xs transition cursor-pointer ${
                   hoveredId === seg.id
-                    ? 'bg-[#F7F7F6] ring-1 ring-[#18181B]/12'
+                    ? 'bg-[#F7F7F6] ring-1 ring-[#18181B]/10'
                     : 'hover:bg-[#F7F7F6]/70'
                 }`}
               >
-                <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="flex items-center gap-2 min-w-0">
                   <span
                     className="h-3 w-3 shrink-0 rounded-full ring-1 ring-[#18181B]/10"
                     style={{ backgroundColor: seg.color }}

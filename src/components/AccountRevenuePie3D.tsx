@@ -20,7 +20,7 @@ interface PieSliceItem {
   color: string;
 }
 
-interface SavedPie3DMaterialConfig {
+export interface SavedPie3DMaterialConfig {
   roughness: number;
   metalness: number;
   innerRadiusRatio: number;
@@ -31,7 +31,8 @@ interface SavedPie3DMaterialConfig {
   customColorsById: Record<string, string>;
 }
 
-const PIE3D_STORAGE_KEY = 'grace_finance_pie3d_material_v1';
+export const PIE3D_STORAGE_KEY = 'grace_finance_pie3d_material_v1';
+export const PIE3D_COLORS_UPDATED_EVENT = 'gf-pie3d-colors-updated';
 
 const FACTORY_MATERIAL_CONFIG: SavedPie3DMaterialConfig = {
   roughness: 0.34,
@@ -87,7 +88,7 @@ const MONTH_LABELS_EN = [
   'December',
 ];
 
-function loadSavedMaterialConfig(): SavedPie3DMaterialConfig {
+export function loadSavedMaterialConfig(): SavedPie3DMaterialConfig {
   if (typeof window === 'undefined') return { ...FACTORY_MATERIAL_CONFIG };
   try {
     const raw = window.localStorage.getItem(PIE3D_STORAGE_KEY);
@@ -132,9 +133,6 @@ function loadSavedMaterialConfig(): SavedPie3DMaterialConfig {
   }
 }
 
-/**
- * สร้าง Texture เงาประชิดฐาน (Contact AO Shadow) แนบตรงรอยต่อใต้ฐาน Pie / Donut เพื่อไม่ให้ดูลอย
- */
 function createContactShadowTexture(
   donutMode: boolean,
   innerRadiusRatio: number
@@ -309,6 +307,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
   const [hoveredSliceId, setHoveredSliceId] = useState<string | null>(null);
   const [pinnedSliceId, setPinnedSliceId] = useState<string | null>(null);
   const [saveFeedback, setSaveFeedback] = useState<string>('');
+  const [colorSaveFeedback, setColorSaveFeedback] = useState<string>('');
 
   const mountRef = useRef<HTMLDivElement | null>(null);
   const fullViewMountRef = useRef<HTMLDivElement | null>(null);
@@ -328,6 +327,27 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
   useEffect(() => {
     activeHighlightIdRef.current = hoveredSliceId || pinnedSliceId;
   }, [hoveredSliceId, pinnedSliceId]);
+
+  // รับค่าสี/วัสดุ 3D ที่ซิงก์มาจาก Cloud อัตโนมัติ
+  useEffect(() => {
+    const syncFromStorage = () => {
+      const latest = loadSavedMaterialConfig();
+      setRoughness(latest.roughness);
+      setMetalness(latest.metalness);
+      setInnerRadiusRatio(latest.innerRadiusRatio);
+      setExtrudeDepth(latest.extrudeDepth);
+      setBevelSize(latest.bevelSize);
+      setFlatShading(latest.flatShading);
+      setDonutMode(latest.donutMode);
+      setCustomColorsById(latest.customColorsById);
+    };
+    window.addEventListener(PIE3D_COLORS_UPDATED_EVENT, syncFromStorage);
+    window.addEventListener('storage', syncFromStorage);
+    return () => {
+      window.removeEventListener(PIE3D_COLORS_UPDATED_EVENT, syncFromStorage);
+      window.removeEventListener('storage', syncFromStorage);
+    };
+  }, []);
 
   const yearOptions = useMemo(() => {
     const years = new Set<number>([selectedYear, new Date().getFullYear()]);
@@ -472,7 +492,6 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    // แสงสว่างสตูให้สีสดใสไม่หม่น พร้อมเงาตกกระทบลงพื้นด้านล่างอย่างเป็นธรรมชาติ
     const ambientLight = new THREE.AmbientLight(0xffffff, 1.38);
     scene.add(ambientLight);
 
@@ -506,7 +525,6 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
     const innerRadius = donutMode ? outerRadius * innerRadiusRatio : 0;
     const floorZ = -extrudeDepth / 2;
 
-    // 1. ระนาบรับเงาตกกระทบจริง แนบสนิทอยู่ใต้ฐานกราฟ (z = floorZ - 0.004)
     const shadowPlaneGeo = new THREE.PlaneGeometry(14, 14);
     const shadowPlaneMat = new THREE.ShadowMaterial({
       opacity: 0.22,
@@ -518,7 +536,6 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
     shadowPlane.renderOrder = 0;
     pivotGroup.add(shadowPlane);
 
-    // 2. เงาประชิดฐาน (Contact AO Shadow) แนบรอยต่อใต้ฐานกราฟพอดีเป๊ะ ไม่ให้ดูลอย
     const contactShadowTex = createContactShadowTexture(
       donutMode,
       innerRadiusRatio
@@ -583,7 +600,6 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
         curveSegments: 44,
       });
 
-      // จัดฐานล่างของทุกชิ้นให้วางแนบชิดบนระนาบพื้น (z = floorZ) เท่ากันทุกชิ้น
       geometry.translate(0, 0, floorZ + bevelThick);
       geometry.computeVertexNormals();
       createdGeometries.push(geometry);
@@ -600,7 +616,6 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
 
       const mesh = new THREE.Mesh(geometry, material);
       mesh.castShadow = true;
-      // ปิด receiveShadow บนผิวชิ้นกราฟเพื่อไม่ให้เงามาดรอปสีตัวกราฟให้หม่น
       mesh.receiveShadow = false;
       mesh.renderOrder = 2;
 
@@ -803,7 +818,6 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
       const isExploded = explodeAllRef.current;
       const activeHighlight = activeHighlightIdRef.current;
 
-      // ปรับความชัดเงาประชิดฐานเมื่อแยกชิ้นกราฟ เพื่อให้เงาจริงใต้แต่ละชิ้นเด่นชัดแทน
       const targetContactOpacity = isExploded ? 0.24 : 0.9;
       contactShadowMat.opacity +=
         (targetContactOpacity - contactShadowMat.opacity) * 0.12;
@@ -878,7 +892,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
 
   const monthNames = lang === 'th' ? MONTH_LABELS_TH : MONTH_LABELS_EN;
 
-  const handleSaveDefaultMaterial = () => {
+  const persistMaterialAndColors = (targetFeedback: 'all' | 'colors') => {
     const payload: SavedPie3DMaterialConfig = {
       roughness,
       metalness,
@@ -891,10 +905,18 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
     };
     try {
       window.localStorage.setItem(PIE3D_STORAGE_KEY, JSON.stringify(payload));
-      setSaveFeedback(
-        lang === 'th' ? '✓ บันทึกค่าเริ่มต้นแล้ว' : '✓ Saved as default'
-      );
-      window.setTimeout(() => setSaveFeedback(''), 2200);
+      window.dispatchEvent(new Event(PIE3D_COLORS_UPDATED_EVENT));
+      if (targetFeedback === 'colors') {
+        setColorSaveFeedback(
+          lang === 'th' ? '✓ บันทึกสีแล้ว' : '✓ Colors saved'
+        );
+        window.setTimeout(() => setColorSaveFeedback(''), 2200);
+      } else {
+        setSaveFeedback(
+          lang === 'th' ? '✓ บันทึกค่าเริ่มต้นแล้ว' : '✓ Saved as default'
+        );
+        window.setTimeout(() => setSaveFeedback(''), 2200);
+      }
     } catch {
       // ignore storage errors
     }
@@ -911,6 +933,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
     setCustomColorsById({});
     try {
       window.localStorage.removeItem(PIE3D_STORAGE_KEY);
+      window.dispatchEvent(new Event(PIE3D_COLORS_UPDATED_EVENT));
     } catch {
       // ignore
     }
@@ -1013,7 +1036,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
         </div>
       </div>
 
-      {/* Row 2: Filters (Selected = พื้นหลังสีดำไม่มีกรอบ) */}
+      {/* Row 2: Filters */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex rounded-2xl bg-[#F7F7F6] p-1 ring-1 ring-[#18181B]/8 text-xs">
@@ -1140,7 +1163,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
         </div>
       </div>
 
-      {/* Row 3: 3D Stage (เงาวางติดฐานกราฟจริง ไม่ลอย) + Optional Console */}
+      {/* Row 3: 3D Stage + Optional Console */}
       <div
         className={`grid grid-cols-1 gap-4 items-stretch ${
           consoleOpen ? 'lg:grid-cols-12' : ''
@@ -1151,7 +1174,6 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
             consoleOpen ? 'lg:col-span-8' : 'w-full'
           } relative rounded-3xl bg-[#F7F7F6] ring-1 ring-[#18181B]/6 overflow-hidden min-h-[340px] sm:min-h-[380px] flex flex-col`}
         >
-          {/* การ์ดข้อมูลเล็กๆ มุมซ้ายบน เมื่อแตะที่ชิ้นส่วน 3D โดยตรง */}
           <div className="absolute left-3.5 top-3.5 z-10 flex items-center gap-2">
             {activeSlice ? (
               <div className="rounded-2xl bg-white/95 backdrop-blur-md px-3.5 py-2 ring-1 ring-[#18181B]/12 shadow-md flex items-center gap-3 tabular-nums">
@@ -1223,7 +1245,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
 
               <button
                 type="button"
-                onClick={handleSaveDefaultMaterial}
+                onClick={() => persistMaterialAndColors('all')}
                 className="w-full rounded-2xl gf-tactile-dark py-2 text-xs text-white cursor-pointer"
               >
                 {saveFeedback ||
@@ -1335,29 +1357,50 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
               </div>
             </div>
 
+            {/* Slice Colors ครบทุกชิ้นส่วน + ปุ่มเซฟสีโดยตรง */}
             {slices.length > 0 && (
-              <div className="pt-2 border-t border-[#18181B]/8 space-y-1.5">
-                <p className="text-[11px] text-[#71717A]">
-                  {lang === 'th' ? 'สีแต่ละหมวดหมู่' : 'Slice Colors'}
-                </p>
-                <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
-                  {slices.slice(0, 8).map((s) => (
+              <div className="pt-3 border-t border-[#18181B]/8 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] font-medium text-[#52525B]">
+                    {lang === 'th'
+                      ? `สีแต่ละหมวดหมู่ (${slices.length} ชิ้น)`
+                      : `Slice Colors (${slices.length})`}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => persistMaterialAndColors('colors')}
+                    className="rounded-xl gf-tactile-dark px-3 py-1 text-[11px] text-white cursor-pointer whitespace-nowrap"
+                  >
+                    {colorSaveFeedback ||
+                      (lang === 'th' ? 'บันทึกสี' : 'Save Colors')}
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto pr-1">
+                  {slices.map((s) => (
                     <label
                       key={s.id}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-white px-2 py-1 text-[11px] ring-1 ring-[#18181B]/8 cursor-pointer"
                     >
-                      <input
-                        type="color"
-                        value={s.color}
-                        onChange={(e) =>
-                          setCustomColorsById((prev) => ({
-                            ...prev,
-                            [s.id]: e.target.value,
-                          }))
-                        }
-                        className="h-4 w-4 border-0 bg-transparent cursor-pointer p-0"
-                      />
-                      <span className="truncate max-w-[78px]">{s.label}</span>
+                      <span
+                        style={{ backgroundColor: s.color }}
+                        className="relative h-4 w-4 rounded-full ring-1 ring-black/15 overflow-hidden shrink-0"
+                      >
+                        <input
+                          type="color"
+                          value={s.color}
+                          onChange={(e) =>
+                            setCustomColorsById((prev) => ({
+                              ...prev,
+                              [s.id]: e.target.value,
+                            }))
+                          }
+                          className="absolute inset-0 h-full w-full opacity-0 cursor-pointer"
+                        />
+                      </span>
+                      <span className="truncate max-w-[90px] text-[#18181B]">
+                        {s.label}
+                      </span>
                     </label>
                   ))}
                 </div>
@@ -1367,11 +1410,13 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
         )}
       </div>
 
-      {/* Row 4: Separate BREAKDOWN Panel ด้านล่าง (ไม่ลอยทับตัวกราฟ 3D) */}
+      {/* Row 4: Separate BREAKDOWN Panel */}
       {slices.length > 0 && (
         <div className="rounded-2xl bg-[#F7F7F6] p-4 ring-1 ring-[#18181B]/6 space-y-2.5">
           <div className="flex items-center justify-between gap-2 text-[11px] uppercase tracking-wider text-[#71717A]">
-            <span>{lang === 'th' ? 'สัดส่วนหมวดหมู่ (BREAKDOWN)' : 'BREAKDOWN'}</span>
+            <span>
+              {lang === 'th' ? 'สัดส่วนหมวดหมู่ (BREAKDOWN)' : 'BREAKDOWN'}
+            </span>
             <span className="tabular-nums">
               {slices.length} {lang === 'th' ? 'หมวดหมู่' : 'categories'}
             </span>
@@ -1424,7 +1469,7 @@ export const AccountRevenuePie3D: React.FC<AccountRevenuePie3DProps> = ({
         </div>
       )}
 
-      {/* Full View Modal สำหรับหมุนและซูม 2 นิ้วเต็มจอ */}
+      {/* Full View Modal */}
       {fullViewOpen &&
         typeof document !== 'undefined' &&
         createPortal(

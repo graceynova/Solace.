@@ -32,6 +32,18 @@ import {
   SubscriptionItem,
 } from '../types/finance';
 import { PresetCategoryTemplate } from '../data/presetCategories';
+import {
+  CALENDAR_COLORS_STORAGE_PREFIX,
+  CALENDAR_COLORS_UPDATED_EVENT,
+  CalendarThemeColors,
+  loadCalendarColors,
+  saveCalendarColors,
+} from '../utils/calendarColors';
+import {
+  CustomChartColorSettings,
+  loadCustomChartColors,
+  saveCustomChartColors,
+} from '../utils/chartColors';
 import { convertCurrencyAmount } from '../utils/financeCalc';
 import {
   createSeedFinanceState,
@@ -49,6 +61,20 @@ const AVATARS_KEY = 'grace_finance_profile_avatars_v1';
 const CUTOUTS_KEY = 'grace_finance_cutout_avatars_v1';
 const BIG_AVATARS_KEY = 'grace_finance_big_floating_avatars_v1';
 const DESCRIPTIONS_KEY = 'grace_finance_profile_descriptions_v1';
+
+// Storage keys & events สำหรับสีกราฟ 3D Pie Chart
+const PIE3D_STORAGE_KEY = 'grace_finance_pie3d_material_v1';
+const PIE3D_COLORS_UPDATED_EVENT = 'gf-pie3d-colors-updated';
+
+interface SyncedThemeColorsPayload {
+  chartColors?: CustomChartColorSettings;
+  calendarColorsByProfile?: Record<string, CalendarThemeColors>;
+  pie3dMaterial?: Record<string, unknown> | null;
+}
+
+type CloudFinancePayload = FinanceState & {
+  syncedThemeColors?: SyncedThemeColorsPayload;
+};
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -72,6 +98,92 @@ function writeStringMap(key: string, map: Record<string, string>): void {
     localStorage.setItem(key, JSON.stringify(map));
   } catch {
     // ignore storage quota errors
+  }
+}
+
+/**
+ * รวบรวมสีกราฟทั้งหมด สีวันที่ปฏิทินของทุกโปรไฟล์ และสี 3D Pie Chart เพื่อส่งซิงก์ขึ้น Cloud
+ */
+function collectLocalThemeColors(
+  profiles: FinanceProfile[]
+): SyncedThemeColorsPayload {
+  const calendarColorsByProfile: Record<string, CalendarThemeColors> = {};
+  for (const prof of profiles) {
+    calendarColorsByProfile[prof.id] = loadCalendarColors(prof.id);
+  }
+
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(CALENDAR_COLORS_STORAGE_PREFIX)) {
+        const profId = k.slice(CALENDAR_COLORS_STORAGE_PREFIX.length);
+        if (profId && !calendarColorsByProfile[profId]) {
+          calendarColorsByProfile[profId] = loadCalendarColors(profId);
+        }
+      }
+    }
+  } catch {
+    // ignore storage iteration errors
+  }
+
+  let pie3dMaterial: Record<string, unknown> | null = null;
+  try {
+    const rawPie = localStorage.getItem(PIE3D_STORAGE_KEY);
+    if (rawPie) {
+      const parsed = JSON.parse(rawPie);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        pie3dMaterial = parsed as Record<string, unknown>;
+      }
+    }
+  } catch {
+    pie3dMaterial = null;
+  }
+
+  return {
+    chartColors: loadCustomChartColors(),
+    calendarColorsByProfile,
+    pie3dMaterial,
+  };
+}
+
+/**
+ * กระจายสีกราฟ สีวันที่ปฏิทิน และสี 3D Pie Chart ที่ดึงมาจาก Cloud ลง localStorage และอัปเดต UI ทุกจุดทันที
+ */
+function applyCloudThemeColors(
+  synced: SyncedThemeColorsPayload | undefined
+): void {
+  if (!synced || typeof window === 'undefined') return;
+
+  if (synced.chartColors && typeof synced.chartColors === 'object') {
+    saveCustomChartColors({
+      ...loadCustomChartColors(),
+      ...synced.chartColors,
+    });
+  }
+
+  if (
+    synced.calendarColorsByProfile &&
+    typeof synced.calendarColorsByProfile === 'object'
+  ) {
+    for (const [profileId, colors] of Object.entries(
+      synced.calendarColorsByProfile
+    )) {
+      if (colors && typeof colors === 'object') {
+        saveCalendarColors(profileId, colors);
+      }
+    }
+  }
+
+  if (synced.pie3dMaterial && typeof synced.pie3dMaterial === 'object') {
+    try {
+      window.localStorage.setItem(
+        PIE3D_STORAGE_KEY,
+        JSON.stringify(synced.pie3dMaterial)
+      );
+      window.dispatchEvent(new Event(PIE3D_COLORS_UPDATED_EVENT));
+    } catch {
+      // ignore storage quota errors
+    }
   }
 }
 
@@ -237,7 +349,7 @@ async function fetchCloudStateRow(
   userId: string,
   preferred: CloudTableConfig
 ): Promise<{
-  payload?: FinanceState;
+  payload?: CloudFinancePayload;
   updatedAt?: string;
   matchedConfig?: CloudTableConfig;
   error?: string;
@@ -265,7 +377,7 @@ async function fetchCloudStateRow(
     allMissing = false;
     const row = data as Record<string, unknown> | null;
     const payload = row
-      ? (row[cfg.column] as FinanceState | undefined)
+      ? (row[cfg.column] as CloudFinancePayload | undefined)
       : undefined;
     const updatedAt =
       row && typeof row.updated_at === 'string' ? row.updated_at : undefined;
@@ -301,7 +413,11 @@ async function upsertCloudStateRow(
   let lastError = '';
   let allMissing = true;
 
-  const enrichedPayload = mergeLocalMediaIntoState(statePayload);
+  const mediaMergedState = mergeLocalMediaIntoState(statePayload);
+  const enrichedPayload: CloudFinancePayload = {
+    ...mediaMergedState,
+    syncedThemeColors: collectLocalThemeColors(mediaMergedState.profiles),
+  };
 
   for (const cfg of candidates) {
     const record: Record<string, unknown> = {
@@ -932,6 +1048,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
   const [activeCloudTable, setActiveCloudTable] = useState<CloudTableConfig>(
     CLOUD_TABLE_CANDIDATES[0]
   );
+  const [themeSyncTick, setThemeSyncTick] = useState<number>(0);
 
   const stateRef = useRef<FinanceState>(state);
   const activeCloudTableRef = useRef<CloudTableConfig>(
@@ -939,6 +1056,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
   );
   const hydratedCloudUserRef = useRef<string | null>(null);
   const isApplyingCloudRef = useRef<boolean>(false);
+  const isApplyingCloudThemeRef = useRef<boolean>(false);
   const hasPendingLocalSaveRef = useRef<boolean>(false);
   const lastSyncAtRef = useRef<string | null>(
     authUserId ? loadLocalUpdatedAt(authUserId) : null
@@ -949,6 +1067,44 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
     stateRef.current = state;
   }, [state]);
 
+  // ดักฟังเมื่อผู้ใช้เปลี่ยนสีกราฟ สีปฏิทิน หรือสี 3D Pie เพื่อสั่งซิงก์ขึ้น Cloud อัตโนมัติ
+  useEffect(() => {
+    if (!authUserId) return;
+    const handleThemeColorUpdated = () => {
+      if (isApplyingCloudThemeRef.current) return;
+      saveLocalUpdatedAt(authUserId, new Date().toISOString());
+      setThemeSyncTick((t) => t + 1);
+    };
+
+    window.addEventListener(
+      'gf-chart-colors-updated',
+      handleThemeColorUpdated
+    );
+    window.addEventListener(
+      CALENDAR_COLORS_UPDATED_EVENT,
+      handleThemeColorUpdated
+    );
+    window.addEventListener(
+      PIE3D_COLORS_UPDATED_EVENT,
+      handleThemeColorUpdated
+    );
+
+    return () => {
+      window.removeEventListener(
+        'gf-chart-colors-updated',
+        handleThemeColorUpdated
+      );
+      window.removeEventListener(
+        CALENDAR_COLORS_UPDATED_EVENT,
+        handleThemeColorUpdated
+      );
+      window.removeEventListener(
+        PIE3D_COLORS_UPDATED_EVENT,
+        handleThemeColorUpdated
+      );
+    };
+  }, [authUserId]);
+
   const rememberCloudTable = useCallback((cfg?: CloudTableConfig) => {
     if (!cfg) return;
     if (activeCloudTableRef.current.table !== cfg.table) {
@@ -958,7 +1114,11 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
   }, []);
 
   const applyRemoteCloudPayload = useCallback(
-    (userId: string, remotePayload: FinanceState, remoteUpdatedAt: string) => {
+    (
+      userId: string,
+      remotePayload: CloudFinancePayload,
+      remoteUpdatedAt: string
+    ) => {
       if (
         !remotePayload ||
         !Array.isArray(remotePayload.profiles) ||
@@ -966,13 +1126,26 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
       ) {
         return false;
       }
+
+      const { syncedThemeColors, ...pureFinanceState } = remotePayload;
+
       const hydrated = hydrateWithSubCategories({
         ...createSeedFinanceState(),
-        ...remotePayload,
+        ...pureFinanceState,
       });
 
       // นำรูป Profile Photo, Cutout PNG และ Big Floating Avatar จาก Cloud ลง localStorage และแจ้ง UI ทันที
       syncRemoteMediaToLocalStorage(hydrated.profiles);
+
+      // นำสีกราฟ สีวันที่ปฏิทิน และสี 3D Pie Chart จาก Cloud ลง localStorage และแจ้ง UI ทันที
+      if (syncedThemeColors) {
+        isApplyingCloudThemeRef.current = true;
+        try {
+          applyCloudThemeColors(syncedThemeColors);
+        } finally {
+          isApplyingCloudThemeRef.current = false;
+        }
+      }
 
       isApplyingCloudRef.current = true;
       stateRef.current = hydrated;
@@ -996,7 +1169,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
     []
   );
 
-  // 1. สลับข้อมูลและซิงก์แบบเทียบเวลา 2 ทาง (รวมรูป Profile / Cutout PNG / Big Avatar)
+  // 1. สลับข้อมูลและซิงก์แบบเทียบเวลา 2 ทาง (รวมรูป Profile / Cutout PNG / Big Avatar และสีกราฟ/ปฏิทิน)
   useEffect(() => {
     if (!authUserId) {
       hydratedCloudUserRef.current = null;
@@ -1167,7 +1340,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
           if (hasPendingLocalSaveRef.current) return;
           const nextRow = change?.new;
           const nextPayload = (nextRow?.payload ??
-            nextRow?.state_json) as FinanceState | undefined;
+            nextRow?.state_json) as CloudFinancePayload | undefined;
           if (!nextPayload) return;
           const remoteMs = parseIsoMs(nextRow?.updated_at);
           const localMs = parseIsoMs(lastSyncAtRef.current);
@@ -1210,7 +1383,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
     }
   }, [state, authUserId]);
 
-  // 4. ซิงก์ขึ้น Supabase อัตโนมัติทุกครั้งที่มีการแก้ไขในเครื่องนี้ (Debounce 700ms)
+  // 4. ซิงก์ขึ้น Supabase อัตโนมัติทุกครั้งที่มีการแก้ไขข้อมูลการเงินหรือสีกราฟ/ปฏิทินในเครื่องนี้ (Debounce 700ms)
   useEffect(() => {
     if (!authUserId) return;
 
@@ -1236,7 +1409,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
       upsertCloudStateRow(
         client,
         authUserId,
-        state,
+        stateRef.current,
         nowIso,
         activeCloudTableRef.current
       ).then((res) => {
@@ -1257,7 +1430,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
     }, 700);
 
     return () => window.clearTimeout(timer);
-  }, [state, authUserId, rememberCloudTable]);
+  }, [state, themeSyncTick, authUserId, rememberCloudTable]);
 
   const activeProfile = useMemo(() => {
     return (
@@ -3220,13 +3393,18 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
   }, []);
 
   const exportStateJson = useCallback(() => {
-    return JSON.stringify(mergeLocalMediaIntoState(state), null, 2);
+    const mergedState = mergeLocalMediaIntoState(state);
+    const payloadWithColors: CloudFinancePayload = {
+      ...mergedState,
+      syncedThemeColors: collectLocalThemeColors(mergedState.profiles),
+    };
+    return JSON.stringify(payloadWithColors, null, 2);
   }, [state]);
 
   const importStateJson = useCallback(
     (jsonText: string): { ok: boolean; error?: string } => {
       try {
-        const parsed = JSON.parse(jsonText) as FinanceState;
+        const parsed = JSON.parse(jsonText) as CloudFinancePayload;
         if (
           !parsed ||
           !Array.isArray(parsed.profiles) ||
@@ -3237,11 +3415,15 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
             error: 'โครงสร้างไฟล์ JSON ไม่ถูกต้องหรือไม่พบโปรไฟล์',
           };
         }
+        const { syncedThemeColors, ...pureFinanceState } = parsed;
         const hydrated = hydrateWithSubCategories({
           ...createSeedFinanceState(),
-          ...parsed,
+          ...pureFinanceState,
         });
         syncRemoteMediaToLocalStorage(hydrated.profiles);
+        if (syncedThemeColors) {
+          applyCloudThemeColors(syncedThemeColors);
+        }
         setState(hydrated);
         return { ok: true };
       } catch {
