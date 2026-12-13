@@ -102,6 +102,33 @@ function writeStringMap(key: string, map: Record<string, string>): void {
 }
 
 /**
+ * ตรวจสอบว่าเป็นข้อมูลเริ่มต้น (Seed / Empty) ที่ยังไม่มีรายการจริงหรือไม่
+ * เพื่อป้องกันไม่ให้ข้อมูลเริ่มต้นไปเขียนทับข้อมูลจริงบน Cloud โดยเด็ดขาด
+ */
+function isDefaultOrEmptySeedState(st: FinanceState | undefined | null): boolean {
+  if (!st || !Array.isArray(st.profiles) || st.profiles.length === 0) {
+    return true;
+  }
+  const hasAnyTx = Array.isArray(st.transactions) && st.transactions.length > 0;
+  if (hasAnyTx) return false;
+
+  const hasCustomProfile = st.profiles.some(
+    (p) => p.id !== 'prof-personal' && p.id !== 'guest-unknown'
+  );
+  if (hasCustomProfile) return false;
+
+  const hasCommitments =
+    (st.debts?.length ?? 0) > 0 ||
+    (st.subscriptions?.length ?? 0) > 0 ||
+    (st.sinkingFunds?.length ?? 0) > 0 ||
+    (st.insurances?.length ?? 0) > 0 ||
+    (st.savingsPlans?.length ?? 0) > 0;
+  if (hasCommitments) return false;
+
+  return true;
+}
+
+/**
  * รวบรวมสีกราฟทั้งหมด สีวันที่ปฏิทินของทุกโปรไฟล์ และสี 3D Pie Chart เพื่อส่งซิงก์ขึ้น Cloud
  */
 function collectLocalThemeColors(
@@ -344,6 +371,9 @@ function getOrderedCandidates(preferred: CloudTableConfig): CloudTableConfig[] {
   ];
 }
 
+/**
+ * ค้นหาข้อมูลจากทุกตารางที่เป็นไปได้บน Supabase (ไม่หยุดที่ตารางแรกหากยังไม่มีข้อมูล)
+ */
 async function fetchCloudStateRow(
   client: SupabaseClient,
   userId: string,
@@ -357,6 +387,12 @@ async function fetchCloudStateRow(
   const candidates = getOrderedCandidates(preferred);
   let lastError = '';
   let allMissing = true;
+  let firstAccessibleConfig: CloudTableConfig | undefined;
+  let fallbackEmptyRow: {
+    payload?: CloudFinancePayload;
+    updatedAt?: string;
+    matchedConfig: CloudTableConfig;
+  } | null = null;
 
   for (const cfg of candidates) {
     const { data, error } = await client
@@ -371,20 +407,47 @@ async function fetchCloudStateRow(
         continue;
       }
       allMissing = false;
-      return { error: error.message };
+      continue;
     }
 
     allMissing = false;
+    if (!firstAccessibleConfig) {
+      firstAccessibleConfig = cfg;
+    }
+
     const row = data as Record<string, unknown> | null;
     const payload = row
       ? (row[cfg.column] as CloudFinancePayload | undefined)
       : undefined;
     const updatedAt =
       row && typeof row.updated_at === 'string' ? row.updated_at : undefined;
+
+    if (
+      payload &&
+      Array.isArray(payload.profiles) &&
+      payload.profiles.length > 0
+    ) {
+      if (!isDefaultOrEmptySeedState(payload)) {
+        return {
+          payload,
+          updatedAt,
+          matchedConfig: cfg,
+        };
+      }
+      if (!fallbackEmptyRow) {
+        fallbackEmptyRow = { payload, updatedAt, matchedConfig: cfg };
+      }
+    }
+  }
+
+  if (fallbackEmptyRow) {
+    return fallbackEmptyRow;
+  }
+
+  if (firstAccessibleConfig) {
     return {
-      payload,
-      updatedAt,
-      matchedConfig: cfg,
+      payload: undefined,
+      matchedConfig: firstAccessibleConfig,
     };
   }
 
@@ -455,6 +518,10 @@ async function upsertCloudStateRow(
 
 function getUserStorageKey(userId: string): string {
   return `grace_finance_state_user_${userId}`;
+}
+
+function getUserBackupStorageKey(userId: string): string {
+  return `grace_finance_state_backup_${userId}`;
 }
 
 function getUserUpdatedAtKey(userId: string): string {
@@ -570,38 +637,30 @@ function createGuestEmptyState(
 
 function loadUserStateFromLocal(userId: string): FinanceState {
   try {
-    const userKey = getUserStorageKey(userId);
-    const rawUser = localStorage.getItem(userKey);
-    if (rawUser) {
-      const parsed = JSON.parse(rawUser) as FinanceState;
+    const keysToTry = [
+      getUserStorageKey(userId),
+      getUserBackupStorageKey(userId),
+      LEGACY_STORAGE_KEY,
+    ];
+
+    for (const k of keysToTry) {
+      const raw = localStorage.getItem(k);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as FinanceState;
       if (
         parsed &&
         Array.isArray(parsed.profiles) &&
         parsed.profiles.length > 0
       ) {
-        return mergeLocalMediaIntoState(
+        const hydrated = mergeLocalMediaIntoState(
           hydrateWithSubCategories({
             ...createSeedFinanceState(),
             ...parsed,
           })
         );
-      }
-    }
-
-    const rawLegacy = localStorage.getItem(LEGACY_STORAGE_KEY);
-    if (rawLegacy) {
-      const parsedLegacy = JSON.parse(rawLegacy) as FinanceState;
-      if (
-        parsedLegacy &&
-        Array.isArray(parsedLegacy.profiles) &&
-        parsedLegacy.profiles.length > 0
-      ) {
-        return mergeLocalMediaIntoState(
-          hydrateWithSubCategories({
-            ...createSeedFinanceState(),
-            ...parsedLegacy,
-          })
-        );
+        if (!isDefaultOrEmptySeedState(hydrated)) {
+          return hydrated;
+        }
       }
     }
   } catch {
@@ -1072,6 +1131,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
     if (!authUserId) return;
     const handleThemeColorUpdated = () => {
       if (isApplyingCloudThemeRef.current) return;
+      if (hydratedCloudUserRef.current !== authUserId) return;
       saveLocalUpdatedAt(authUserId, new Date().toISOString());
       setThemeSyncTick((t) => t + 1);
     };
@@ -1159,6 +1219,9 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
         const serialized = JSON.stringify(hydrated);
         localStorage.setItem(getUserStorageKey(userId), serialized);
         localStorage.setItem(LEGACY_STORAGE_KEY, serialized);
+        if (!isDefaultOrEmptySeedState(hydrated)) {
+          localStorage.setItem(getUserBackupStorageKey(userId), serialized);
+        }
       } catch {
         // ignore quota errors
       }
@@ -1224,11 +1287,19 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
             Array.isArray(remotePayload.profiles) &&
             remotePayload.profiles.length > 0
         );
+        const remoteIsRealData =
+          hasValidRemote && !isDefaultOrEmptySeedState(remotePayload);
+        const localIsRealData = !isDefaultOrEmptySeedState(localState);
         const remoteMs = parseIsoMs(res.updatedAt);
         const localMs = parseIsoMs(localTs);
 
         if (hasValidRemote && remotePayload) {
-          if (localMs > 0 && localMs > remoteMs + 2000) {
+          // ปกป้องข้อมูลจริง: ห้ามเอาข้อมูลเริ่มต้น (Seed) ไปเขียนทับข้อมูลจริงบน Cloud โดยเด็ดขาด
+          const shouldPushLocalOverRemote =
+            localIsRealData &&
+            (!remoteIsRealData || (localMs > 0 && localMs > remoteMs + 2000));
+
+          if (shouldPushLocalOverRemote) {
             const pushIso = new Date().toISOString();
             const pushRes = await upsertCloudStateRow(
               client,
@@ -1256,7 +1327,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
               res.updatedAt || new Date().toISOString()
             );
           }
-        } else {
+        } else if (localIsRealData) {
           const nowIso = new Date().toISOString();
           const upsertRes = await upsertCloudStateRow(
             client,
@@ -1281,6 +1352,9 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
             setCloudError(null);
             setCloudStatus('synced');
           }
+        } else {
+          setCloudError(null);
+          setCloudStatus('synced');
         }
       }
     );
@@ -1378,6 +1452,9 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
       const serialized = JSON.stringify(state);
       localStorage.setItem(getUserStorageKey(authUserId), serialized);
       localStorage.setItem(LEGACY_STORAGE_KEY, serialized);
+      if (!isDefaultOrEmptySeedState(state)) {
+        localStorage.setItem(getUserBackupStorageKey(authUserId), serialized);
+      }
     } catch {
       // ignore storage quota errors
     }
@@ -1488,6 +1565,9 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
               Array.isArray(remotePayload.profiles) &&
               remotePayload.profiles.length > 0
           );
+          const remoteIsReal =
+            hasValidRemote && !isDefaultOrEmptySeedState(remotePayload);
+          const localIsReal = !isDefaultOrEmptySeedState(stateRef.current);
           const remoteMs = parseIsoMs(fetchRes.updatedAt);
           const localMs = parseIsoMs(
             loadLocalUpdatedAt(verifiedUserId) || lastSyncAtRef.current
@@ -1496,7 +1576,9 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
           if (
             hasValidRemote &&
             remotePayload &&
-            (mode === 'pull' || remoteMs > localMs + 1500)
+            (mode === 'pull' ||
+              (!localIsReal && remoteIsReal) ||
+              remoteMs > localMs + 1500)
           ) {
             applyRemoteCloudPayload(
               verifiedUserId,
