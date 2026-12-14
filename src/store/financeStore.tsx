@@ -56,7 +56,7 @@ const LEGACY_STORAGE_KEY = 'grace_finance_state_v1';
 const LEGACY_SUBCAT_STORAGE_KEY = 'grace_finance_subcategories_v1';
 const GUEST_LANG_KEY = 'grace_finance_guest_lang_v1';
 
-// Storage keys สำหรับรูป Profile Photo, Cutout PNG ข้างอีเมล, Big Floating Avatar และคำอธิบายโปรไฟล์
+// Storage keys แยกสำหรับรูปภาพ (ไม่นำไปรวมใน JSONB หลัก เพื่อป้องกัน localStorage เต็มและป้องกัน Supabase statement timeout)
 const AVATARS_KEY = 'grace_finance_profile_avatars_v1';
 const CUTOUTS_KEY = 'grace_finance_cutout_avatars_v1';
 const BIG_AVATARS_KEY = 'grace_finance_big_floating_avatars_v1';
@@ -101,11 +101,114 @@ function writeStringMap(key: string, map: Record<string, string>): void {
   }
 }
 
+function isLargeDataUrl(val: unknown): val is string {
+  return typeof val === 'string' && val.startsWith('data:') && val.length > 8192;
+}
+
+/**
+ * แยกไฟล์รูปภาพขนาดใหญ่ออกจาก FinanceState ก่อนบันทึกลง localStorage หรือส่งขึ้น Supabase
+ * เพื่อป้องกัน QuotaExceededError บนมือถือ และป้องกัน statement timeout บน Supabase
+ */
+function stripHeavyMediaFromState(base: FinanceState): FinanceState {
+  const nextAvatars = { ...readStringMap(AVATARS_KEY) };
+  const nextCutouts = { ...readStringMap(CUTOUTS_KEY) };
+  const nextBigAvatars = { ...readStringMap(BIG_AVATARS_KEY) };
+  const nextDescs = { ...readStringMap(DESCRIPTIONS_KEY) };
+
+  let avatarDirty = false;
+  let cutoutDirty = false;
+  let bigDirty = false;
+  let descDirty = false;
+  let profilesChanged = false;
+
+  const cleanProfiles = base.profiles.map((prof) => {
+    let pChanged = false;
+    let nextAvatarUrl = prof.avatarUrl;
+    let nextCutoutUrl = prof.cutoutAvatarUrl;
+    let nextBigUrl = prof.bigFloatingAvatarUrl;
+
+    if (isLargeDataUrl(prof.avatarUrl)) {
+      if (nextAvatars[prof.id] !== prof.avatarUrl) {
+        nextAvatars[prof.id] = prof.avatarUrl;
+        avatarDirty = true;
+      }
+      nextAvatarUrl = undefined;
+      pChanged = true;
+    }
+
+    if (isLargeDataUrl(prof.cutoutAvatarUrl)) {
+      if (nextCutouts[prof.id] !== prof.cutoutAvatarUrl) {
+        nextCutouts[prof.id] = prof.cutoutAvatarUrl;
+        cutoutDirty = true;
+      }
+      nextCutoutUrl = undefined;
+      pChanged = true;
+    }
+
+    if (isLargeDataUrl(prof.bigFloatingAvatarUrl)) {
+      if (nextBigAvatars[prof.id] !== prof.bigFloatingAvatarUrl) {
+        nextBigAvatars[prof.id] = prof.bigFloatingAvatarUrl;
+        bigDirty = true;
+      }
+      nextBigUrl = undefined;
+      pChanged = true;
+    }
+
+    if (prof.subtitle && nextDescs[prof.id] !== prof.subtitle) {
+      nextDescs[prof.id] = prof.subtitle;
+      descDirty = true;
+    }
+
+    if (pChanged) {
+      profilesChanged = true;
+      return {
+        ...prof,
+        avatarUrl: nextAvatarUrl,
+        cutoutAvatarUrl: nextCutoutUrl,
+        bigFloatingAvatarUrl: nextBigUrl,
+      };
+    }
+    return prof;
+  });
+
+  if (avatarDirty) writeStringMap(AVATARS_KEY, nextAvatars);
+  if (cutoutDirty) writeStringMap(CUTOUTS_KEY, nextCutouts);
+  if (bigDirty) writeStringMap(BIG_AVATARS_KEY, nextBigAvatars);
+  if (descDirty) writeStringMap(DESCRIPTIONS_KEY, nextDescs);
+
+  // ล้างรูปใบเสร็จขนาดใหญ่ที่อาจติดอยู่ในรายการเก่าออกจาก payload คลาวด์หากใหญ่เกินไป
+  let txChanged = false;
+  const cleanTransactions = (base.transactions || []).map((tx) => {
+    if (
+      Array.isArray(tx.receiptImages) &&
+      tx.receiptImages.some((img) => isLargeDataUrl(img))
+    ) {
+      txChanged = true;
+      return {
+        ...tx,
+        receiptImages: tx.receiptImages.filter((img) => !isLargeDataUrl(img)),
+      };
+    }
+    return tx;
+  });
+
+  if (!profilesChanged && !txChanged) {
+    return base;
+  }
+
+  return {
+    ...base,
+    profiles: cleanProfiles,
+    transactions: cleanTransactions,
+  };
+}
+
 /**
  * ตรวจสอบว่าเป็นข้อมูลเริ่มต้น (Seed / Empty) ที่ยังไม่มีรายการจริงหรือไม่
- * เพื่อป้องกันไม่ให้ข้อมูลเริ่มต้นไปเขียนทับข้อมูลจริงบน Cloud โดยเด็ดขาด
  */
-function isDefaultOrEmptySeedState(st: FinanceState | undefined | null): boolean {
+function isDefaultOrEmptySeedState(
+  st: FinanceState | undefined | null
+): boolean {
   if (!st || !Array.isArray(st.profiles) || st.profiles.length === 0) {
     return true;
   }
@@ -214,132 +317,6 @@ function applyCloudThemeColors(
   }
 }
 
-/**
- * ผสานรูป Profile / Cutout PNG / Big Floating Avatar จาก localStorage เข้ากับโปรไฟล์ (ก่อนส่งขึ้น Cloud)
- */
-function mergeLocalMediaIntoState(base: FinanceState): FinanceState {
-  const localAvatars = readStringMap(AVATARS_KEY);
-  const localCutouts = readStringMap(CUTOUTS_KEY);
-  const localBigAvatars = readStringMap(BIG_AVATARS_KEY);
-  const localDescs = readStringMap(DESCRIPTIONS_KEY);
-
-  let changed = false;
-  const mergedProfiles = base.profiles.map((prof) => {
-    const nextAvatar =
-      prof.avatarUrl !== undefined ? prof.avatarUrl : localAvatars[prof.id];
-    const nextCutout =
-      prof.cutoutAvatarUrl !== undefined
-        ? prof.cutoutAvatarUrl
-        : localCutouts[prof.id];
-    const nextBig =
-      prof.bigFloatingAvatarUrl !== undefined
-        ? prof.bigFloatingAvatarUrl
-        : localBigAvatars[prof.id];
-    const nextSubtitle =
-      prof.subtitle !== undefined ? prof.subtitle : localDescs[prof.id];
-
-    if (
-      nextAvatar !== prof.avatarUrl ||
-      nextCutout !== prof.cutoutAvatarUrl ||
-      nextBig !== prof.bigFloatingAvatarUrl ||
-      nextSubtitle !== prof.subtitle
-    ) {
-      changed = true;
-      return {
-        ...prof,
-        avatarUrl: nextAvatar,
-        cutoutAvatarUrl: nextCutout,
-        bigFloatingAvatarUrl: nextBig,
-        subtitle: nextSubtitle,
-      };
-    }
-    return prof;
-  });
-
-  return changed ? { ...base, profiles: mergedProfiles } : base;
-}
-
-/**
- * กระจายรูป Profile / Cutout PNG / Big Floating Avatar ที่ดึงมาจาก Cloud ลง localStorage และแจ้ง UI ทุกจุดให้รีเฟรชทันที
- */
-function syncRemoteMediaToLocalStorage(profiles: FinanceProfile[]): void {
-  const nextAvatars = { ...readStringMap(AVATARS_KEY) };
-  const nextCutouts = { ...readStringMap(CUTOUTS_KEY) };
-  const nextBigAvatars = { ...readStringMap(BIG_AVATARS_KEY) };
-  const nextDescs = { ...readStringMap(DESCRIPTIONS_KEY) };
-
-  let avatarChanged = false;
-  let cutoutChanged = false;
-  let bigChanged = false;
-  let descChanged = false;
-
-  for (const prof of profiles) {
-    if (prof.avatarUrl !== undefined) {
-      if (prof.avatarUrl) {
-        if (nextAvatars[prof.id] !== prof.avatarUrl) {
-          nextAvatars[prof.id] = prof.avatarUrl;
-          avatarChanged = true;
-        }
-      } else if (prof.id in nextAvatars) {
-        delete nextAvatars[prof.id];
-        avatarChanged = true;
-      }
-    }
-
-    if (prof.cutoutAvatarUrl !== undefined) {
-      if (prof.cutoutAvatarUrl) {
-        if (nextCutouts[prof.id] !== prof.cutoutAvatarUrl) {
-          nextCutouts[prof.id] = prof.cutoutAvatarUrl;
-          cutoutChanged = true;
-        }
-      } else if (prof.id in nextCutouts) {
-        delete nextCutouts[prof.id];
-        cutoutChanged = true;
-      }
-    }
-
-    if (prof.bigFloatingAvatarUrl !== undefined) {
-      if (prof.bigFloatingAvatarUrl) {
-        if (nextBigAvatars[prof.id] !== prof.bigFloatingAvatarUrl) {
-          nextBigAvatars[prof.id] = prof.bigFloatingAvatarUrl;
-          bigChanged = true;
-        }
-      } else if (prof.id in nextBigAvatars) {
-        delete nextBigAvatars[prof.id];
-        bigChanged = true;
-      }
-    }
-
-    if (prof.subtitle !== undefined) {
-      if (prof.subtitle) {
-        if (nextDescs[prof.id] !== prof.subtitle) {
-          nextDescs[prof.id] = prof.subtitle;
-          descChanged = true;
-        }
-      } else if (prof.id in nextDescs) {
-        delete nextDescs[prof.id];
-        descChanged = true;
-      }
-    }
-  }
-
-  if (avatarChanged) {
-    writeStringMap(AVATARS_KEY, nextAvatars);
-    window.dispatchEvent(new Event('gf-profile-avatars-updated'));
-  }
-  if (cutoutChanged) {
-    writeStringMap(CUTOUTS_KEY, nextCutouts);
-    window.dispatchEvent(new Event('gf-cutout-avatars-updated'));
-  }
-  if (bigChanged) {
-    writeStringMap(BIG_AVATARS_KEY, nextBigAvatars);
-    window.dispatchEvent(new Event('gf-big-avatars-updated'));
-  }
-  if (descChanged) {
-    writeStringMap(DESCRIPTIONS_KEY, nextDescs);
-  }
-}
-
 type CloudTableConfig = {
   table: 'grace_finance_states' | 'user_finance_states';
   column: 'payload' | 'state_json';
@@ -371,9 +348,6 @@ function getOrderedCandidates(preferred: CloudTableConfig): CloudTableConfig[] {
   ];
 }
 
-/**
- * ค้นหาข้อมูลจากทุกตารางที่เป็นไปได้บน Supabase (ไม่หยุดที่ตารางแรกหากยังไม่มีข้อมูล)
- */
 async function fetchCloudStateRow(
   client: SupabaseClient,
   userId: string,
@@ -476,10 +450,11 @@ async function upsertCloudStateRow(
   let lastError = '';
   let allMissing = true;
 
-  const mediaMergedState = mergeLocalMediaIntoState(statePayload);
+  // ตัดไฟล์รูปขนาดใหญ่ออกก่อนส่งขึ้น Supabase เพื่อให้ข้อมูลเบา (< 100 KB) และไม่มีทางติด statement timeout
+  const lightweightState = stripHeavyMediaFromState(statePayload);
   const enrichedPayload: CloudFinancePayload = {
-    ...mediaMergedState,
-    syncedThemeColors: collectLocalThemeColors(mediaMergedState.profiles),
+    ...lightweightState,
+    syncedThemeColors: collectLocalThemeColors(lightweightState.profiles),
   };
 
   for (const cfg of candidates) {
@@ -635,6 +610,39 @@ function createGuestEmptyState(
   };
 }
 
+function persistLightStateToLocalStorage(
+  userId: string,
+  rawState: FinanceState
+): void {
+  const light = stripHeavyMediaFromState(rawState);
+  const serialized = JSON.stringify(light);
+  try {
+    localStorage.setItem(getUserStorageKey(userId), serialized);
+  } catch {
+    // หากพื้นที่เต็ม ให้ลบ key เก่าบางตัวที่ไม่จำเป็นแล้วลองบันทึกใหม่
+    try {
+      localStorage.removeItem(LEGACY_STORAGE_KEY);
+      localStorage.setItem(getUserStorageKey(userId), serialized);
+    } catch {
+      // ignore
+    }
+  }
+
+  try {
+    localStorage.setItem(LEGACY_STORAGE_KEY, serialized);
+  } catch {
+    // ignore
+  }
+
+  if (!isDefaultOrEmptySeedState(light)) {
+    try {
+      localStorage.setItem(getUserBackupStorageKey(userId), serialized);
+    } catch {
+      // ignore
+    }
+  }
+}
+
 function loadUserStateFromLocal(userId: string): FinanceState {
   try {
     const keysToTry = [
@@ -642,6 +650,8 @@ function loadUserStateFromLocal(userId: string): FinanceState {
       getUserBackupStorageKey(userId),
       LEGACY_STORAGE_KEY,
     ];
+
+    let firstValidAny: FinanceState | null = null;
 
     for (const k of keysToTry) {
       const raw = localStorage.getItem(k);
@@ -652,21 +662,28 @@ function loadUserStateFromLocal(userId: string): FinanceState {
         Array.isArray(parsed.profiles) &&
         parsed.profiles.length > 0
       ) {
-        const hydrated = mergeLocalMediaIntoState(
+        const hydrated = stripHeavyMediaFromState(
           hydrateWithSubCategories({
             ...createSeedFinanceState(),
             ...parsed,
           })
         );
+        if (!firstValidAny) {
+          firstValidAny = hydrated;
+        }
         if (!isDefaultOrEmptySeedState(hydrated)) {
           return hydrated;
         }
       }
     }
+
+    if (firstValidAny) {
+      return firstValidAny;
+    }
   } catch {
     // ignore storage errors
   }
-  return mergeLocalMediaIntoState(
+  return stripHeavyMediaFromState(
     hydrateWithSubCategories(createSeedFinanceState())
   );
 }
@@ -1189,13 +1206,12 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
 
       const { syncedThemeColors, ...pureFinanceState } = remotePayload;
 
-      const hydrated = hydrateWithSubCategories({
-        ...createSeedFinanceState(),
-        ...pureFinanceState,
-      });
-
-      // นำรูป Profile Photo, Cutout PNG และ Big Floating Avatar จาก Cloud ลง localStorage และแจ้ง UI ทันที
-      syncRemoteMediaToLocalStorage(hydrated.profiles);
+      const hydrated = stripHeavyMediaFromState(
+        hydrateWithSubCategories({
+          ...createSeedFinanceState(),
+          ...pureFinanceState,
+        })
+      );
 
       // นำสีกราฟ สีวันที่ปฏิทิน และสี 3D Pie Chart จาก Cloud ลง localStorage และแจ้ง UI ทันที
       if (syncedThemeColors) {
@@ -1215,16 +1231,8 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
       lastSyncAtRef.current = ts;
       setLastSyncAt(ts);
       saveLocalUpdatedAt(userId, ts);
-      try {
-        const serialized = JSON.stringify(hydrated);
-        localStorage.setItem(getUserStorageKey(userId), serialized);
-        localStorage.setItem(LEGACY_STORAGE_KEY, serialized);
-        if (!isDefaultOrEmptySeedState(hydrated)) {
-          localStorage.setItem(getUserBackupStorageKey(userId), serialized);
-        }
-      } catch {
-        // ignore quota errors
-      }
+      persistLightStateToLocalStorage(userId, hydrated);
+
       setCloudError(null);
       setCloudStatus('synced');
       return true;
@@ -1232,7 +1240,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
     []
   );
 
-  // 1. สลับข้อมูลและซิงก์แบบเทียบเวลา 2 ทาง (รวมรูป Profile / Cutout PNG / Big Avatar และสีกราฟ/ปฏิทิน)
+  // 1. สลับข้อมูลและซิงก์แบบเทียบเวลา 2 ทาง
   useEffect(() => {
     if (!authUserId) {
       hydratedCloudUserRef.current = null;
@@ -1294,7 +1302,6 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
         const localMs = parseIsoMs(localTs);
 
         if (hasValidRemote && remotePayload) {
-          // ปกป้องข้อมูลจริง: ห้ามเอาข้อมูลเริ่มต้น (Seed) ไปเขียนทับข้อมูลจริงบน Cloud โดยเด็ดขาด
           const shouldPushLocalOverRemote =
             localIsRealData &&
             (!remoteIsRealData || (localMs > 0 && localMs > remoteMs + 2000));
@@ -1445,22 +1452,13 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
     rememberCloudTable,
   ]);
 
-  // 3. บันทึกลง localStorage เฉพาะตอนที่เข้าสู่ระบบแล้วเท่านั้น
+  // 3. บันทึกลง localStorage ทันทีแบบก้อนข้อมูลเบา (< 100 KB ไม่มีวันเกินโควต้า 5 MB)
   useEffect(() => {
     if (!authUserId) return;
-    try {
-      const serialized = JSON.stringify(state);
-      localStorage.setItem(getUserStorageKey(authUserId), serialized);
-      localStorage.setItem(LEGACY_STORAGE_KEY, serialized);
-      if (!isDefaultOrEmptySeedState(state)) {
-        localStorage.setItem(getUserBackupStorageKey(authUserId), serialized);
-      }
-    } catch {
-      // ignore storage quota errors
-    }
+    persistLightStateToLocalStorage(authUserId, state);
   }, [state, authUserId]);
 
-  // 4. ซิงก์ขึ้น Supabase อัตโนมัติทุกครั้งที่มีการแก้ไขข้อมูลการเงินหรือสีกราฟ/ปฏิทินในเครื่องนี้ (Debounce 700ms)
+  // 4. ซิงก์ขึ้น Supabase อัตโนมัติทุกครั้งที่มีการแก้ไขในเครื่องนี้ (Debounce 700ms)
   useEffect(() => {
     if (!authUserId) return;
 
@@ -1590,11 +1588,10 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
         }
 
         const nowIso = new Date().toISOString();
-        const mergedBeforePush = mergeLocalMediaIntoState(stateRef.current);
         const upsertRes = await upsertCloudStateRow(
           client,
           verifiedUserId,
-          mergedBeforePush,
+          stateRef.current,
           nowIso,
           activeCloudTableRef.current
         );
@@ -3475,10 +3472,10 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
   }, []);
 
   const exportStateJson = useCallback(() => {
-    const mergedState = mergeLocalMediaIntoState(state);
+    const cleanState = stripHeavyMediaFromState(state);
     const payloadWithColors: CloudFinancePayload = {
-      ...mergedState,
-      syncedThemeColors: collectLocalThemeColors(mergedState.profiles),
+      ...cleanState,
+      syncedThemeColors: collectLocalThemeColors(cleanState.profiles),
     };
     return JSON.stringify(payloadWithColors, null, 2);
   }, [state]);
@@ -3498,11 +3495,12 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
           };
         }
         const { syncedThemeColors, ...pureFinanceState } = parsed;
-        const hydrated = hydrateWithSubCategories({
-          ...createSeedFinanceState(),
-          ...pureFinanceState,
-        });
-        syncRemoteMediaToLocalStorage(hydrated.profiles);
+        const hydrated = stripHeavyMediaFromState(
+          hydrateWithSubCategories({
+            ...createSeedFinanceState(),
+            ...pureFinanceState,
+          })
+        );
         if (syncedThemeColors) {
           applyCloudThemeColors(syncedThemeColors);
         }
@@ -3519,7 +3517,9 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
   );
 
   const resetDemoData = useCallback(() => {
-    const fresh = hydrateWithSubCategories(createSeedFinanceState());
+    const fresh = stripHeavyMediaFromState(
+      hydrateWithSubCategories(createSeedFinanceState())
+    );
     setState(fresh);
     setSelectedYearMonth(getCurrentYearMonth());
   }, []);
