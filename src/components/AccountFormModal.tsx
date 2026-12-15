@@ -1,5 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { uploadCompressedMediaFile } from '../lib/cloudStorage';
+import { useFinance } from '../store/financeStore';
 import { AccountKind, CardColorMode } from '../types/finance';
 import {
   BANK_LOGO_PRESETS,
@@ -7,7 +9,6 @@ import {
   isImageDataOrUrl,
 } from '../utils/bankLogos';
 import {
-  CARD_SOLID_PRESETS,
   getCardBackgroundStyle,
   isValidHexColor,
   loadTextColorPresets,
@@ -59,7 +60,49 @@ interface AccountFormModalProps {
   onSubmit: (values: AccountFormValues) => void;
 }
 
-const MAX_ARTWORK_BYTES = 5 * 1024 * 1024; // 5 MB
+interface CustomBankLogoItem {
+  id: string;
+  url: string;
+  label: string;
+}
+
+const MAX_RAW_UPLOAD_BYTES = 15 * 1024 * 1024; // รับไฟล์ต้นฉบับจากมือถือได้ถึง 15 MB แล้วบีบอัดอัตโนมัติ
+const CUSTOM_BANK_LOGOS_KEY = 'grace_finance_custom_bank_logos_v1';
+
+function loadCustomBankLogos(): CustomBankLogoItem[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_BANK_LOGOS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is CustomBankLogoItem =>
+        Boolean(
+          item &&
+            typeof item === 'object' &&
+            typeof (item as CustomBankLogoItem).id === 'string' &&
+            typeof (item as CustomBankLogoItem).url === 'string' &&
+            (item as CustomBankLogoItem).url.trim().length > 0
+        )
+    );
+  } catch {
+    return [];
+  }
+}
+
+function saveCustomBankLogos(items: CustomBankLogoItem[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(CUSTOM_BANK_LOGOS_KEY, JSON.stringify(items));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function formatKb(bytes: number): string {
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
 
 export function supportsLast4(kindValue: string): boolean {
   return (
@@ -97,11 +140,22 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
   onClose,
   onSubmit,
 }) => {
+  const { authUserId } = useFinance();
+
   const [form, setForm] = useState<AccountFormValues>(initialValues);
   const [step, setStep] = useState<'design' | 'details'>('design');
   const [showArtworkInfo, setShowArtworkInfo] = useState(false);
   const [artworkError, setArtworkError] = useState('');
+  const [artworkStatus, setArtworkStatus] = useState('');
+  const [isUploadingArtwork, setIsUploadingArtwork] = useState(false);
+
   const [bankLogoError, setBankLogoError] = useState('');
+  const [bankLogoStatus, setBankLogoStatus] = useState('');
+  const [isUploadingBankLogo, setIsUploadingBankLogo] = useState(false);
+  const [customBankLogos, setCustomBankLogos] = useState<CustomBankLogoItem[]>(
+    () => loadCustomBankLogos()
+  );
+
   const [calcField, setCalcField] = useState<'balance' | 'creditLimit' | null>(
     null
   );
@@ -129,7 +183,7 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
         ...initialValues,
         linkedAccountId: initialValues.linkedAccountId || '',
         colorMode: 'solid',
-        color: normalizeHexColor(initialValues.color, '#22C55E'),
+        color: normalizeHexColor(initialValues.color, '#18181B'),
         color2: normalizeHexColor(initialValues.color2, '#6366F1'),
         color3: normalizeHexColor(initialValues.color3, '#EC4899'),
         gradientAngle:
@@ -142,10 +196,15 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
       });
       setCustomTextDraft(normalizedText || '#FFFFFF');
       setTextPresets(loadTextColorPresets());
+      setCustomBankLogos(loadCustomBankLogos());
       setStep('design');
       setShowArtworkInfo(false);
       setArtworkError('');
+      setArtworkStatus('');
+      setIsUploadingArtwork(false);
       setBankLogoError('');
+      setBankLogoStatus('');
+      setIsUploadingBankLogo(false);
       setCalcField(null);
     }
     return () => {
@@ -170,13 +229,6 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
     };
   }, [isOpen, calcField, onClose]);
 
-  const activeColorOrbitIndex = useMemo(() => {
-    const idx = CARD_SOLID_PRESETS.findIndex(
-      (p) => p.color.toUpperCase() === normalizeHexColor(form.color)
-    );
-    return idx >= 0 ? idx : 0;
-  }, [form.color]);
-
   if (!isOpen || typeof document === 'undefined') return null;
 
   const selectedLinkedBank =
@@ -198,7 +250,8 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
     }));
   };
 
-  const handleArtworkFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // อัปโหลดรูปลายบัตรพร้อมบีบอัดอัตโนมัติ (720px) ขึ้น Supabase Storage
+  const handleArtworkFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
@@ -212,26 +265,48 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
       return;
     }
 
-    if (file.size > MAX_ARTWORK_BYTES) {
+    if (file.size > MAX_RAW_UPLOAD_BYTES) {
       setArtworkError(
         lang === 'th'
-          ? 'ไฟล์มีขนาดเกิน 5 MB กรุณาเลือกไฟล์ที่เล็กกว่า 5 MB'
-          : 'File exceeds 5 MB. Please choose a smaller image.'
+          ? 'ไฟล์ต้นฉบับมีขนาดเกิน 15 MB กรุณาเลือกไฟล์ที่เล็กลง'
+          : 'Original file exceeds 15 MB. Please choose a smaller image.'
       );
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setArtworkError('');
-        setForm((prev) => ({ ...prev, artworkUrl: reader.result as string }));
-      }
-    };
-    reader.readAsDataURL(file);
+    setArtworkError('');
+    setArtworkStatus(
+      lang === 'th' ? 'กำลังบีบอัดรูปลายบัตร...' : 'Compressing card artwork...'
+    );
+    setIsUploadingArtwork(true);
+
+    try {
+      const uploaded = await uploadCompressedMediaFile({
+        userId: authUserId,
+        file,
+        folder: 'cards',
+        preset: 'card_artwork',
+      });
+      setForm((prev) => ({ ...prev, artworkUrl: uploaded.url }));
+      setArtworkStatus(
+        lang === 'th'
+          ? `บีบอัดเรียบร้อย (${formatKb(uploaded.byteSize)})`
+          : `Compressed (${formatKb(uploaded.byteSize)})`
+      );
+    } catch {
+      setArtworkStatus('');
+      setArtworkError(
+        lang === 'th'
+          ? 'ไม่สามารถอัปโหลดรูปลายบัตรได้ กรุณาลองอีกครั้ง'
+          : 'Could not upload card artwork. Please try again.'
+      );
+    } finally {
+      setIsUploadingArtwork(false);
+    }
   };
 
-  const handleBankLogoFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // อัปโหลดโลโก้ธนาคารเองพร้อมบีบอัดอัตโนมัติ (160×160 คงพื้นหลังใส) + บันทึกไว้ในรายการเลือกซ้ำได้
+  const handleBankLogoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
@@ -245,23 +320,72 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
       return;
     }
 
-    if (file.size > MAX_ARTWORK_BYTES) {
+    if (file.size > MAX_RAW_UPLOAD_BYTES) {
       setBankLogoError(
         lang === 'th'
-          ? 'ไฟล์โลโก้ต้องไม่เกิน 5 MB'
-          : 'Logo file must be under 5 MB.'
+          ? 'ไฟล์ต้นฉบับต้องไม่เกิน 15 MB'
+          : 'Original logo file must be under 15 MB.'
       );
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setBankLogoError('');
-        setForm((prev) => ({ ...prev, bankLogoUrl: reader.result as string }));
-      }
-    };
-    reader.readAsDataURL(file);
+    setBankLogoError('');
+    setBankLogoStatus(
+      lang === 'th' ? 'กำลังบีบอัดโลโก้...' : 'Compressing logo...'
+    );
+    setIsUploadingBankLogo(true);
+
+    try {
+      const uploaded = await uploadCompressedMediaFile({
+        userId: authUserId,
+        file,
+        folder: 'icons',
+        preset: 'icon',
+      });
+
+      const baseLabel = file.name
+        .replace(/\.[^/.]+$/, '')
+        .trim()
+        .slice(0, 14);
+      const nextItem: CustomBankLogoItem = {
+        id: `cblogo-${Date.now()}`,
+        url: uploaded.url,
+        label: baseLabel || (lang === 'th' ? 'โลโก้เอง' : 'Custom'),
+      };
+
+      setForm((prev) => ({ ...prev, bankLogoUrl: uploaded.url }));
+      setCustomBankLogos((prev) => {
+        const deduped = prev.filter((item) => item.url !== uploaded.url);
+        const next = [nextItem, ...deduped].slice(0, 20);
+        saveCustomBankLogos(next);
+        return next;
+      });
+      setBankLogoStatus(
+        lang === 'th'
+          ? `บีบอัดและบันทึกโลโก้แล้ว (${formatKb(uploaded.byteSize)})`
+          : `Compressed & saved (${formatKb(uploaded.byteSize)})`
+      );
+    } catch {
+      setBankLogoStatus('');
+      setBankLogoError(
+        lang === 'th'
+          ? 'ไม่สามารถอัปโหลดโลโก้ธนาคารได้ กรุณาลองอีกครั้ง'
+          : 'Could not upload bank logo. Please try again.'
+      );
+    } finally {
+      setIsUploadingBankLogo(false);
+    }
+  };
+
+  const handleRemoveCustomBankLogoPreset = (target: CustomBankLogoItem) => {
+    setCustomBankLogos((prev) => {
+      const next = prev.filter((item) => item.id !== target.id);
+      saveCustomBankLogos(next);
+      return next;
+    });
+    if (form.bankLogoUrl === target.url) {
+      setForm((prev) => ({ ...prev, bankLogoUrl: '' }));
+    }
   };
 
   const handleAddTextPreset = () => {
@@ -340,7 +464,7 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
     name: form.name.trim(),
     linkedAccountId: form.kind === 'debit_card' ? form.linkedAccountId : '',
     colorMode: 'solid',
-    color: normalizeHexColor(form.color, '#22C55E'),
+    color: normalizeHexColor(form.color, '#18181B'),
     color2: normalizeHexColor(form.color2, '#6366F1'),
     color3: normalizeHexColor(form.color3, '#EC4899'),
     gradientAngle: form.gradientAngle || 135,
@@ -356,11 +480,12 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
 
   const handleDetailsSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.name.trim()) return;
+    if (!form.name.trim() || isUploadingArtwork || isUploadingBankLogo) return;
     onSubmit(buildCleanedValues());
   };
 
   const handleQuickSaveFromDesign = () => {
+    if (isUploadingArtwork || isUploadingBankLogo) return;
     if (!form.name.trim()) {
       setStep('details');
       return;
@@ -368,7 +493,7 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
     onSubmit(buildCleanedValues());
   };
 
-  const c1 = normalizeHexColor(form.color, '#22C55E');
+  const c1 = normalizeHexColor(form.color, '#18181B');
 
   const cardBgStyle = getCardBackgroundStyle(
     {
@@ -403,14 +528,11 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
     `,
   };
 
-  const orbitItems = CARD_SOLID_PRESETS;
-  const orbitCount = orbitItems.length;
-  const orbitRadius = 178;
-
   const displayBalanceNumeric = selectedLinkedBank
     ? selectedLinkedBank.balance
     : Number(form.balanceStr) || 0;
   const displayLimitNumeric = Number(form.creditLimitStr) || 0;
+  const isBusyUploading = isUploadingArtwork || isUploadingBankLogo;
 
   return createPortal(
     <>
@@ -486,12 +608,12 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
                 </h2>
                 <p className="text-xs text-[#52525B]">
                   {lang === 'th'
-                    ? 'เลือกสีบัตร ปรับสีตัวหนังสือ ลายบัตร และโลโก้ธนาคาร'
-                    : 'Pick card color, text color, artwork & bank logo'}
+                    ? 'ปรับสีตัวหนังสือ รูปลายบัตร และอัปโหลดโลโก้ธนาคาร'
+                    : 'Customize text color, card artwork & bank logo'}
                 </p>
               </div>
 
-              {/* เวทีแสดงตัวอย่างหน้าบัตร (ซ่อนโลโก้ธนาคารบนหน้าบัตรตามที่กำหนด) */}
+              {/* เวทีแสดงตัวอย่างหน้าบัตร */}
               <div className="relative flex items-center justify-center py-1">
                 <div
                   ref={previewHostRef}
@@ -585,116 +707,10 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center justify-center">
-                <div
-                  style={{
-                    boxShadow:
-                      'inset 0 1px 2px rgba(24,24,27,0.06), 0 1px 0 rgba(255,255,255,0.9)',
-                  }}
-                  className="inline-flex rounded-full bg-[#F3F3F1]/95 p-1 ring-1 ring-[#18181B]/8 text-xs"
-                >
-                  <span className="rounded-full bg-white text-[#18181B] px-4 py-1.5 shadow-[0_2px_6px_-2px_rgba(24,24,27,0.14)]">
-                    {lang === 'th' ? 'สีเดี่ยว (Solid)' : 'Solid Color'}
-                  </span>
-                </div>
-              </div>
-
-              {/* วงแหวนจุดสีโค้งหมุนได้ */}
-              <div className="relative h-20 w-full overflow-hidden flex items-start justify-center pt-2 select-none">
-                <div
-                  aria-hidden="true"
-                  style={{
-                    width: `${orbitRadius * 2}px`,
-                    height: `${orbitRadius * 2}px`,
-                    top: '18px',
-                  }}
-                  className="pointer-events-none absolute rounded-full border border-[#18181B]/12"
-                />
-
-                {orbitItems.map((item, idx) => {
-                  let rel = idx - activeColorOrbitIndex;
-                  if (rel > orbitCount / 2) rel -= orbitCount;
-                  if (rel < -orbitCount / 2) rel += orbitCount;
-
-                  const stepDeg = 16;
-                  const angleDeg = rel * stepDeg;
-                  const rad = (angleDeg * Math.PI) / 180;
-                  const x = Math.sin(rad) * orbitRadius;
-                  const y = orbitRadius - Math.cos(rad) * orbitRadius;
-                  const isSelected = idx === activeColorOrbitIndex;
-                  const isVisible = Math.abs(rel) <= 4;
-
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() =>
-                        setForm((prev) => ({
-                          ...prev,
-                          colorMode: 'solid',
-                          color: item.color,
-                        }))
-                      }
-                      aria-label={item.label}
-                      title={item.label}
-                      style={{
-                        backgroundColor: item.color,
-                        transform: `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scale(${
-                          isSelected ? 1.24 : 0.92
-                        })`,
-                        opacity: isVisible ? 1 : 0,
-                        pointerEvents: isVisible ? 'auto' : 'none',
-                        transition:
-                          'transform 460ms cubic-bezier(0.22, 1, 0.36, 1), opacity 280ms ease',
-                      }}
-                      className={`absolute top-2 h-8 w-8 rounded-full cursor-pointer shadow-sm ${
-                        isSelected
-                          ? 'ring-2 ring-[#18181B] ring-offset-2 ring-offset-white z-10'
-                          : 'ring-1 ring-black/15 hover:scale-105'
-                      }`}
-                    />
-                  );
-                })}
-              </div>
-
-              {/* กล่องปรับจูนสีพื้นหลัง สีตัวหนังสือ ลายบัตร และโลโก้ธนาคาร */}
+              {/* กล่องปรับจูนสีตัวหนังสือ รูปลายบัตร และโลโก้ธนาคาร */}
               <div className="rounded-2xl bg-white/95 ring-1 ring-[#18181B]/8 shadow-[0_4px_16px_-6px_rgba(24,24,27,0.06)] p-4 space-y-3.5">
-                {/* 1. จูนสีพื้นหลังเองอิสระ */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-[#52525B]">
-                      {lang === 'th' ? 'จูนสีบัตรเอง' : 'Custom Card Color'}
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="relative inline-flex items-center gap-2 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] px-3 py-1.5 ring-1 ring-[#18181B]/10 cursor-pointer text-xs tabular-nums text-[#18181B]">
-                      <span
-                        style={{ backgroundColor: c1 }}
-                        className="h-4 w-4 rounded-full ring-1 ring-black/20 shrink-0"
-                      />
-                      <span>{c1}</span>
-                      <input
-                        type="color"
-                        aria-label={
-                          lang === 'th' ? 'เลือกสีหลัก' : 'Pick primary color'
-                        }
-                        value={c1}
-                        onChange={(e) =>
-                          setForm((prev) => ({
-                            ...prev,
-                            colorMode: 'solid',
-                            color: e.target.value.toUpperCase(),
-                          }))
-                        }
-                        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* 2. ปรับสีตัวหนังสือ */}
-                <div className="space-y-2.5 pt-3 border-t border-[#18181B]/8">
+                {/* 1. ปรับสีตัวหนังสือ */}
+                <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs text-[#52525B]">
                       {lang === 'th'
@@ -799,80 +815,95 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
                   </div>
                 </div>
 
-                {/* 3. อัปโหลดรูปลายบัตร (Card Artwork) */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[#18181B]/8">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs text-[#52525B]">
-                      {lang === 'th' ? 'รูปลายบัตร' : 'Card Artwork'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setShowArtworkInfo((prev) => !prev)}
-                      aria-label="Artwork info"
-                      className="h-4 w-4 rounded-full border border-[#18181B]/25 text-[10px] text-[#18181B] hover:bg-[#18181B]/6 flex items-center justify-center cursor-pointer"
-                    >
-                      i
-                    </button>
-                  </div>
+                {/* 2. อัปโหลดรูปลายบัตร (Card Artwork + บีบอัดอัตโนมัติ) */}
+                <div className="space-y-1.5 pt-3 border-t border-[#18181B]/8">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs text-[#52525B]">
+                        {lang === 'th' ? 'รูปลายบัตร' : 'Card Artwork'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowArtworkInfo((prev) => !prev)}
+                        aria-label="Artwork info"
+                        className="h-4 w-4 rounded-full border border-[#18181B]/25 text-[10px] text-[#18181B] hover:bg-[#18181B]/6 flex items-center justify-center cursor-pointer"
+                      >
+                        i
+                      </button>
+                    </div>
 
-                  <div className="flex items-center gap-2">
-                    {form.artworkUrl && (
-                      <>
-                        <img
-                          src={form.artworkUrl}
-                          alt="Artwork"
-                          className="h-6 w-9 rounded object-cover ring-1 ring-black/10"
+                    <div className="flex items-center gap-2">
+                      {form.artworkUrl && (
+                        <>
+                          <img
+                            src={form.artworkUrl}
+                            alt="Artwork"
+                            className="h-6 w-9 rounded object-cover ring-1 ring-black/10"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setForm((prev) => ({ ...prev, artworkUrl: '' }));
+                              setArtworkStatus('');
+                            }}
+                            className="text-[11px] text-[#E11D48] hover:underline cursor-pointer"
+                          >
+                            {lang === 'th' ? 'ลบรูป' : 'Remove'}
+                          </button>
+                        </>
+                      )}
+
+                      <label
+                        className={`inline-flex items-center rounded-xl gf-tactile-light px-3 py-1 text-xs cursor-pointer whitespace-nowrap ${
+                          isUploadingArtwork ? 'opacity-60 pointer-events-none' : ''
+                        }`}
+                      >
+                        {isUploadingArtwork
+                          ? lang === 'th'
+                            ? 'กำลังบีบอัด...'
+                            : 'Compressing...'
+                          : form.artworkUrl
+                            ? lang === 'th'
+                              ? 'เปลี่ยนรูป'
+                              : 'Change'
+                            : lang === 'th'
+                              ? 'อัปโหลดรูป'
+                              : 'Upload'}
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          disabled={isUploadingArtwork}
+                          onChange={(ev) => void handleArtworkFile(ev)}
+                          className="hidden"
                         />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setForm((prev) => ({ ...prev, artworkUrl: '' }))
-                          }
-                          className="text-[11px] text-[#E11D48] hover:underline cursor-pointer"
-                        >
-                          {lang === 'th' ? 'ลบรูป' : 'Remove'}
-                        </button>
-                      </>
-                    )}
-
-                    <label className="inline-flex items-center rounded-xl gf-tactile-light px-3 py-1 text-xs cursor-pointer">
-                      {form.artworkUrl
-                        ? lang === 'th'
-                          ? 'เปลี่ยนรูป'
-                          : 'Change'
-                        : lang === 'th'
-                          ? 'อัปโหลดรูป'
-                          : 'Upload'}
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        onChange={handleArtworkFile}
-                        className="hidden"
-                      />
-                    </label>
+                      </label>
+                    </div>
                   </div>
+
+                  {showArtworkInfo && (
+                    <div className="rounded-xl bg-[#F7F7F6] px-3 py-2 text-[11px] text-[#52525B] space-y-0.5">
+                      <div>
+                        {lang === 'th'
+                          ? '• ขนาดแนะนำ: แนวนอน 1.586 : 1 (ระบบย่อและบีบอัดให้เหลือ ~35–65 KB อัตโนมัติ)'
+                          : '• Recommended: 1.586 : 1 landscape (auto-compressed to ~35–65 KB)'}
+                      </div>
+                      <div>
+                        {lang === 'th'
+                          ? '• รองรับ PNG, JPG, WEBP ต้นฉบับสูงสุด 15 MB'
+                          : '• Supports PNG, JPG, WEBP up to 15 MB original'}
+                      </div>
+                    </div>
+                  )}
+
+                  {artworkStatus && !artworkError && (
+                    <p className="text-[11px] text-[#15803D]">{artworkStatus}</p>
+                  )}
+                  {artworkError && (
+                    <p className="text-xs text-[#E11D48]">{artworkError}</p>
+                  )}
                 </div>
 
-                {showArtworkInfo && (
-                  <div className="rounded-xl bg-[#F7F7F6] px-3 py-2 text-[11px] text-[#52525B] space-y-0.5">
-                    <div>
-                      {lang === 'th'
-                        ? '• ขนาดแนะนำ: 1011 × 638 px (สัดส่วนแนวนอน 1.586 : 1)'
-                        : '• Recommended: 1011 × 638 px (1.586 : 1 landscape)'}
-                    </div>
-                    <div>
-                      {lang === 'th'
-                        ? '• รองรับ PNG, JPG, WEBP ไม่เกิน 5 MB'
-                        : '• Supports PNG, JPG, WEBP up to 5 MB'}
-                    </div>
-                  </div>
-                )}
-
-                {artworkError && (
-                  <p className="text-xs text-[#E11D48]">{artworkError}</p>
-                )}
-
-                {/* 4. โลโก้ธนาคาร / กระเป๋าเงิน (ซ่อนบนหน้าบัตร แสดงเฉพาะหน้า Transfer) */}
+                {/* 3. โลโก้ธนาคาร / กระเป๋าเงิน (อัปโหลดเองได้ + บีบอัดอัตโนมัติ + เก็บไว้ใช้ซ้ำได้) */}
                 <div className="space-y-2.5 pt-3 border-t border-[#18181B]/8">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-0">
@@ -883,8 +914,8 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
                       </span>
                       <span className="block text-[10px] text-[#71717A]">
                         {lang === 'th'
-                          ? 'ซ่อนบนหน้าบัตร · แสดงเฉพาะหน้า Transfer'
-                          : 'Hidden on card face · Shown on Transfer screen only'}
+                          ? 'ซ่อนบนหน้าบัตร · แสดงหน้า Transfer (บีบอัดรูปอัตโนมัติ)'
+                          : 'Hidden on card face · Shown on Transfer (auto-compressed)'}
                       </span>
                     </div>
 
@@ -897,9 +928,10 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
                           />
                           <button
                             type="button"
-                            onClick={() =>
-                              setForm((prev) => ({ ...prev, bankLogoUrl: '' }))
-                            }
+                            onClick={() => {
+                              setForm((prev) => ({ ...prev, bankLogoUrl: '' }));
+                              setBankLogoStatus('');
+                            }}
                             className="text-[11px] text-[#E11D48] hover:underline cursor-pointer"
                           >
                             {lang === 'th' ? 'ลบโลโก้' : 'Clear'}
@@ -907,23 +939,94 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
                         </>
                       )}
 
-                      <label className="inline-flex items-center rounded-xl gf-tactile-light px-3 py-1 text-xs cursor-pointer whitespace-nowrap">
-                        {isImageDataOrUrl(form.bankLogoUrl)
+                      <label
+                        className={`inline-flex items-center rounded-xl gf-tactile-light px-3 py-1 text-xs cursor-pointer whitespace-nowrap ${
+                          isUploadingBankLogo
+                            ? 'opacity-60 pointer-events-none'
+                            : ''
+                        }`}
+                      >
+                        {isUploadingBankLogo
                           ? lang === 'th'
-                            ? 'เปลี่ยนโลโก้'
-                            : 'Change'
-                          : lang === 'th'
-                            ? '+ อัปโหลดโลโก้'
-                            : '+ Upload Logo'}
+                            ? 'กำลังบีบอัด...'
+                            : 'Compressing...'
+                          : isImageDataOrUrl(form.bankLogoUrl)
+                            ? lang === 'th'
+                              ? 'เปลี่ยนโลโก้'
+                              : 'Change Logo'
+                            : lang === 'th'
+                              ? '+ อัปโหลดโลโก้เอง'
+                              : '+ Upload Logo'}
                         <input
                           type="file"
-                          accept="image/png,image/jpeg,image/webp,image/svg+xml"
-                          onChange={handleBankLogoFile}
+                          accept="image/png,image/jpeg,image/webp,image/gif"
+                          disabled={isUploadingBankLogo}
+                          onChange={(ev) => void handleBankLogoFile(ev)}
                           className="hidden"
                         />
                       </label>
                     </div>
                   </div>
+
+                  {/* แถบโลโก้ที่อัปโหลดเอง (เลือกใช้ซ้ำข้ามบัตรได้ + ลบออกได้) */}
+                  {customBankLogos.length > 0 && (
+                    <div className="space-y-1">
+                      <span className="block text-[10px] text-[#71717A]">
+                        {lang === 'th'
+                          ? 'โลโก้ที่คุณอัปโหลดไว้'
+                          : 'Your Uploaded Logos'}
+                      </span>
+                      <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1 -mx-0.5 px-0.5 no-scrollbar">
+                        {customBankLogos.map((item) => {
+                          const isPicked = form.bankLogoUrl === item.url;
+                          return (
+                            <div
+                              key={item.id}
+                              className={`inline-flex items-center gap-1.5 rounded-full pl-1 pr-2 py-1 text-[11px] transition shrink-0 ring-1 ${
+                                isPicked
+                                  ? 'bg-[#18181B] text-white ring-[#18181B]'
+                                  : 'bg-[#F7F7F6] text-[#18181B] ring-[#18181B]/10'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setForm((prev) => ({
+                                    ...prev,
+                                    bankLogoUrl: isPicked ? '' : item.url,
+                                  }))
+                                }
+                                className="inline-flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <img
+                                  src={item.url}
+                                  alt={item.label}
+                                  className="h-5 w-5 rounded-full object-cover bg-white ring-1 ring-black/10 shrink-0"
+                                />
+                                <span className="max-w-[78px] truncate">
+                                  {item.label}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleRemoveCustomBankLogoPreset(item)
+                                }
+                                aria-label={`Remove ${item.label}`}
+                                className={`text-[10px] leading-none cursor-pointer pl-0.5 ${
+                                  isPicked
+                                    ? 'text-white/70 hover:text-white'
+                                    : 'text-[#71717A] hover:text-[#E11D48]'
+                                }`}
+                              >
+                                ✕
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   {/* แถบเลือกโลโก้ธนาคารสำเร็จรูป (เลื่อนแนวนอนได้) */}
                   <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1 -mx-0.5 px-0.5 no-scrollbar">
@@ -963,6 +1066,11 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
                     })}
                   </div>
 
+                  {bankLogoStatus && !bankLogoError && (
+                    <p className="text-[11px] text-[#15803D]">
+                      {bankLogoStatus}
+                    </p>
+                  )}
                   {bankLogoError && (
                     <p className="text-xs text-[#E11D48]">{bankLogoError}</p>
                   )}
@@ -993,16 +1101,18 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
                   {mode === 'edit' ? (
                     <button
                       type="button"
+                      disabled={isBusyUploading}
                       onClick={handleQuickSaveFromDesign}
-                      className="rounded-full gf-tactile-dark px-5 py-2.5 text-xs cursor-pointer"
+                      className="rounded-full gf-tactile-dark px-5 py-2.5 text-xs cursor-pointer disabled:opacity-60"
                     >
                       {t(lang, 'saveBtn')}
                     </button>
                   ) : (
                     <button
                       type="button"
+                      disabled={isBusyUploading}
                       onClick={() => setStep('details')}
-                      className="rounded-full gf-tactile-dark px-5 py-2.5 text-xs flex items-center gap-1.5 cursor-pointer"
+                      className="rounded-full gf-tactile-dark px-5 py-2.5 text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                     >
                       <span>{lang === 'th' ? 'ถัดไป' : 'Next'}</span>
                       <span>→</span>
@@ -1036,8 +1146,8 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
                           ? 'ตั้งชื่อบัญชี/บัตร'
                           : 'Name your card')}
                     </p>
-                    <p className="text-[11px] text-[#52525B] truncate tabular-nums">
-                      {c1}
+                    <p className="text-[11px] text-[#52525B] truncate">
+                      {getKindLabel(form.kind, lang)}
                     </p>
                   </div>
                 </div>
@@ -1343,7 +1453,8 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
 
                 <button
                   type="submit"
-                  className="rounded-full gf-tactile-dark px-5 py-2.5 text-xs cursor-pointer"
+                  disabled={isBusyUploading}
+                  className="rounded-full gf-tactile-dark px-5 py-2.5 text-xs cursor-pointer disabled:opacity-60"
                 >
                   {mode === 'edit'
                     ? t(lang, 'saveBtn')
