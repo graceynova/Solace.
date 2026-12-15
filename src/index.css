@@ -593,208 +593,243 @@
     box-shadow 65ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-/* ==================== High-Profile Matte Spherical PBT Keycaps (Reference Lighting & Sculpted Dish) ==================== */
+/* ==================== High-Profile Glazed Ceramic Keycaps (Sculpted Tall Skirt & Glossy Specular) ==================== */
 .gf-mech-key {
-  --key-body-top: #f7f4ee;
-  --key-body-mid: #e6e0d4;
-  --key-body-bottom: #b6ad9c;
-  --key-skirt-top: rgba(255, 255, 255, 0.88);
-  --key-skirt-left: rgba(235, 229, 217, 0.92);
-  --key-skirt-right: rgba(160, 150, 134, 0.72);
-  --key-skirt-bottom: rgba(94, 86, 73, 0.9);
-  --key-dish-top: #eae4d8;
-  --key-dish-mid: #f5f2ea;
-  --key-dish-bottom: #fbf9f4;
-  --key-ridge-light: rgba(255, 255, 255, 0.62);
-  --key-dish-inset-dark: rgba(68, 60, 48, 0.14);
-  --key-dish-inset-light: rgba(255, 255, 255, 0.7);
+  /* Default Ivory Cream Ceramic (#FAF8F3) */
+  --cer-wall-top: #ffffff;
+  --cer-wall-mid: #e6dfd2;
+  --cer-wall-bottom: #b9ae9a;
+  --cer-base: #8e836f;
+  --cer-face-top: #fcfbf8;
+  --cer-face-mid: #f6f2e8;
+  --cer-face-bottom: #e8e1d3;
+  --cer-glaze-crisp: rgba(255, 255, 255, 0.98);
+  --cer-glaze-soft: rgba(255, 255, 255, 0.68);
+  --cer-glaze-bounce: rgba(255, 252, 245, 0.56);
+  --cer-skirt-shade: rgba(78, 69, 54, 0.5);
+  --cer-dish-depth: rgba(96, 86, 68, 0.16);
+  --cer-face-drop: rgba(64, 56, 44, 0.28);
   --key-fg: #18181b;
 
   position: relative;
   isolation: isolate;
   z-index: 1;
   border: 0;
-  border-radius: 12px;
-  padding: 0 4px 5px 4px;
+  border-radius: 14px;
+  padding: 0 6px 8px 6px;
   color: var(--key-fg);
   background:
+    /* แสงสะท้อนโค้งนุ่มบนสันไหล่บนซ้ายของเซรามิก */
     radial-gradient(
-      110% 80% at 18% 12%,
-      var(--key-skirt-top) 0%,
-      transparent 55%
+      95% 58% at 22% 8%,
+      var(--cer-glaze-soft) 0%,
+      transparent 60%
     ),
+    /* แสงสะท้อนขอบล่างของเนื้อเคลือบเซรามิก */
+    radial-gradient(
+      90% 34% at 50% 94%,
+      var(--cer-glaze-bounce) 0%,
+      transparent 70%
+    ),
+    /* ผนังลาดทรงสูง 4 ด้าน (ไล่จากสันบนสว่างลงผนังล่างเข้มลึก) */
     linear-gradient(
       180deg,
-      var(--key-body-top) 0%,
-      var(--key-body-mid) 62%,
-      var(--key-body-bottom) 100%
+      var(--cer-wall-top) 0%,
+      var(--cer-wall-mid) 46%,
+      var(--cer-wall-bottom) 86%,
+      var(--cer-base) 100%
     );
   box-shadow:
-    inset 0 3px 5px -1px var(--key-skirt-top),
-    inset 4px 0 6px -2px var(--key-skirt-left),
-    inset -5px 0 7px -2px var(--key-skirt-right),
-    inset 0 -9px 10px -2px var(--key-skirt-bottom),
-    0 1.5px 2px rgba(24, 22, 19, 0.36),
-    0 4px 8px -2px rgba(24, 22, 19, 0.3);
+    /* เส้นแสงเคลือบคมบริเวณสันบนสุดและไหล่ข้าง */
+    inset 0 2px 2.5px var(--cer-glaze-crisp),
+    inset 3.5px 0 5px -1px var(--cer-glaze-soft),
+    inset -4px 0 6px -1px var(--cer-skirt-shade),
+    /* ความลึกของผนังด้านล่าง + แสงสะท้อนใต้คางปุ่ม */
+    inset 0 -3px 4px rgba(0, 0, 0, 0.24),
+    inset 0 -9px 11px -4px var(--cer-skirt-shade),
+    /* ฐานความสูง High-Profile ที่ยกเม็ดปุ่มลอยเด่นจากถาด */
+    0 2.5px 0 0 var(--cer-base),
+    0 6px 12px -2px rgba(20, 18, 15, 0.42),
+    0 2px 4px rgba(20, 18, 15, 0.28);
   transform: translate3d(0, 0, 0) scale(1);
   transition:
-    transform 300ms cubic-bezier(0.22, 1.45, 0.36, 1),
-    box-shadow 300ms cubic-bezier(0.22, 1.45, 0.36, 1),
+    transform 300ms cubic-bezier(0.22, 1.48, 0.36, 1),
+    box-shadow 300ms cubic-bezier(0.22, 1.48, 0.36, 1),
     filter 160ms ease;
   will-change: transform, box-shadow;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
 
-/* แอ่งเว้าทรงกลมด้านบน (Spherical Sculpted Dish — ขอบบนบาง ผนังล่างหนา ไม่มีเส้นขอบแข็ง) */
+/* หน้าปุ่มเซรามิกด้านบน (High-Profile Crown: สอบเข้าด้านในชัดเจน ผนังล่างสูงหนา ขอบมนเคลือบเงา) */
 .gf-mech-key::before {
   content: "";
   position: absolute;
-  inset: 4px 6px 9px 6px;
+  inset: 4px 7.5px 12px 7.5px;
   z-index: -2;
-  border-radius: 9px;
+  border-radius: 10px;
   background:
-    radial-gradient(
-      95% 88% at 62% 78%,
-      var(--key-dish-bottom) 0%,
-      transparent 68%
-    ),
+    /* แถบแสงขาวเคลือบเงาบนขอบโค้งด้านบน */
     linear-gradient(
-      152deg,
-      var(--key-dish-top) 0%,
-      var(--key-dish-mid) 54%,
-      var(--key-dish-bottom) 100%
+      180deg,
+      var(--cer-glaze-soft) 0%,
+      transparent 34%
+    ),
+    /* แอ่งเว้าละมุนตรงกลางหน้าปุ่มเคลือบเซรามิก */
+    radial-gradient(
+      105% 95% at 50% 62%,
+      var(--cer-face-mid) 0%,
+      var(--cer-face-bottom) 100%
     );
   box-shadow:
-    0 0 4px 1px var(--key-ridge-light),
-    inset 1.5px 2px 4px var(--key-dish-inset-dark),
-    inset -1.5px -2px 4px var(--key-dish-inset-light);
+    /* สันแสงเคลือบมันวาวรอบขอบหน้าปุ่ม (หัวใจของ Ceramic Glaze) */
+    0 0 0 1px var(--cer-glaze-soft),
+    inset 0 2px 2px var(--cer-glaze-crisp),
+    inset 2px 0 3px var(--cer-glaze-soft),
+    inset 0 -2.5px 4.5px var(--cer-dish-depth),
+    /* เงาตกกระทบจากหน้าปุ่มลงสู่ผนังลาดด้านล่าง สร้างความรู้สึกสูงหนานูน */
+    0 5px 7px -2px var(--cer-face-drop),
+    0 1.5px 2px rgba(0, 0, 0, 0.14);
   pointer-events: none;
-  transition: inset 120ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: inset 110ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* ชั้นแสงตกกระทบนุ่มทั่วทั้งเม็ดคีย์แคปเพื่อเชื่อมผนังกับหน้าปุ่มให้เป็นเนื้อด้านชิ้นเดียวกัน */
+/* ชั้นเงาเคลือบแก้วเซรามิก (Wet Specular Glaze Sweep) พาดเฉียงทั่วเม็ดปุ่ม */
 .gf-mech-key::after {
   content: "";
   position: absolute;
-  inset: 0;
+  inset: 1px;
   z-index: -1;
-  border-radius: 12px;
-  background: linear-gradient(
-    168deg,
-    rgba(255, 255, 255, 0.14) 0%,
-    rgba(255, 255, 255, 0.02) 38%,
-    rgba(0, 0, 0, 0.04) 76%,
-    rgba(0, 0, 0, 0.16) 100%
-  );
+  border-radius: 13px;
+  background:
+    linear-gradient(
+      148deg,
+      rgba(255, 255, 255, 0.38) 0%,
+      rgba(255, 255, 255, 0.1) 24%,
+      transparent 46%,
+      rgba(0, 0, 0, 0.04) 76%,
+      rgba(0, 0, 0, 0.16) 100%
+    );
   pointer-events: none;
 }
 
 .gf-mech-key > * {
   position: relative;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
 .gf-mech-key:hover {
   z-index: 10;
-  filter: brightness(1.025);
-  transform: translate3d(0, -1px, 0) scale(1.012);
+  filter: brightness(1.03);
+  transform: translate3d(0, -1.5px, 0) scale(1.014);
   box-shadow:
-    inset 0 3px 5px -1px var(--key-skirt-top),
-    inset 4px 0 6px -2px var(--key-skirt-left),
-    inset -5px 0 7px -2px var(--key-skirt-right),
-    inset 0 -9.5px 10px -2px var(--key-skirt-bottom),
-    0 2px 3px rgba(24, 22, 19, 0.38),
-    0 6px 11px -2px rgba(24, 22, 19, 0.34);
+    inset 0 2px 3px var(--cer-glaze-crisp),
+    inset 3.5px 0 5px -1px var(--cer-glaze-soft),
+    inset -4px 0 6px -1px var(--cer-skirt-shade),
+    inset 0 -3px 4px rgba(0, 0, 0, 0.24),
+    inset 0 -9.5px 11px -4px var(--cer-skirt-shade),
+    0 3.5px 0 0 var(--cer-base),
+    0 9px 16px -2px rgba(20, 18, 15, 0.44),
+    0 2.5px 5px rgba(20, 18, 15, 0.28);
 }
 
 .gf-mech-key:active {
   z-index: 10;
-  transform: translate3d(0, 2.5px, 0) scale(0.962);
+  transform: translate3d(0, 3px, 0) scale(0.956);
   box-shadow:
-    inset 0 2px 4px -1px var(--key-skirt-top),
-    inset 3px 0 5px -2px var(--key-skirt-left),
-    inset -4px 0 6px -2px var(--key-skirt-right),
-    inset 0 -6px 7px -2px var(--key-skirt-bottom),
-    0 1px 1.5px rgba(24, 22, 19, 0.32),
-    0 1.5px 3px rgba(24, 22, 19, 0.24);
+    inset 0 1.5px 2px var(--cer-glaze-crisp),
+    inset 3px 0 4px -1px var(--cer-glaze-soft),
+    inset -3px 0 5px -1px var(--cer-skirt-shade),
+    inset 0 -2px 3px rgba(0, 0, 0, 0.24),
+    inset 0 -6px 8px -3px var(--cer-skirt-shade),
+    0 0.5px 0 0 var(--cer-base),
+    0 2px 4px rgba(20, 18, 15, 0.34);
   transition:
     transform 55ms cubic-bezier(0.2, 0, 0, 1),
     box-shadow 55ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .gf-mech-key:active::before {
-  inset: 5px 6px 8px 6px;
+  inset: 5.5px 7.5px 10.5px 7.5px;
 }
 
-/* โทนสีฟ้าหม่นสำหรับปุ่มเครื่องหมาย (+, -, ×, ÷) */
+/* โทนสีฟ้าหม่นเคลือบเซรามิก (+, -, ×, ÷) */
 .gf-mech-key-op {
-  --key-body-top: #dceef2;
-  --key-body-mid: #bdd8df;
-  --key-body-bottom: #7fa4b0;
-  --key-skirt-top: rgba(244, 252, 254, 0.85);
-  --key-skirt-left: rgba(186, 214, 222, 0.9);
-  --key-skirt-right: rgba(118, 155, 168, 0.78);
-  --key-skirt-bottom: rgba(66, 98, 110, 0.88);
-  --key-dish-top: #c0dbe2;
-  --key-dish-mid: #cfe4ea;
-  --key-dish-bottom: #e0f0f5;
-  --key-ridge-light: rgba(245, 253, 255, 0.56);
-  --key-dish-inset-dark: rgba(42, 74, 86, 0.16);
-  --key-dish-inset-light: rgba(246, 253, 255, 0.65);
+  --cer-wall-top: #eef8fa;
+  --cer-wall-mid: #b6d4dc;
+  --cer-wall-bottom: #7ca4b0;
+  --cer-base: #587f8c;
+  --cer-face-top: #e2f2f6;
+  --cer-face-mid: #cde3e8;
+  --cer-face-bottom: #b2cfd7;
+  --cer-glaze-crisp: rgba(255, 255, 255, 0.96);
+  --cer-glaze-soft: rgba(240, 252, 255, 0.66);
+  --cer-glaze-bounce: rgba(226, 246, 250, 0.48);
+  --cer-skirt-shade: rgba(45, 82, 96, 0.52);
+  --cer-dish-depth: rgba(42, 74, 86, 0.18);
+  --cer-face-drop: rgba(36, 66, 78, 0.32);
   --key-fg: #2d120d;
 }
 
-/* โทนสีแดงเข้มสำหรับปุ่มลบหน้ายิ้ม X-Eyes */
+/* โทนสีแดงเบอร์กันดีเข้มเคลือบเซรามิก (ปุ่มลบหน้ายิ้ม X-Eyes) */
 .gf-mech-key-delete {
-  --key-body-top: #921d1f;
-  --key-body-mid: #6b0b0c;
-  --key-body-bottom: #2f0203;
-  --key-skirt-top: rgba(204, 84, 86, 0.55);
-  --key-skirt-left: rgba(110, 16, 17, 0.86);
-  --key-skirt-right: rgba(54, 4, 5, 0.9);
-  --key-skirt-bottom: rgba(20, 1, 2, 0.96);
-  --key-dish-top: #5d0708;
-  --key-dish-mid: #710e10;
-  --key-dish-bottom: #86181a;
-  --key-ridge-light: rgba(235, 130, 128, 0.22);
-  --key-dish-inset-dark: rgba(16, 0, 0, 0.36);
-  --key-dish-inset-light: rgba(226, 118, 118, 0.22);
+  --cer-wall-top: #b32d30;
+  --cer-wall-mid: #6b0b0c;
+  --cer-wall-bottom: #380304;
+  --cer-base: #1d0102;
+  --cer-face-top: #8f1a1d;
+  --cer-face-mid: #6e0c0e;
+  --cer-face-bottom: #4f0506;
+  --cer-glaze-crisp: rgba(255, 224, 222, 0.78);
+  --cer-glaze-soft: rgba(255, 192, 188, 0.38);
+  --cer-glaze-bounce: rgba(228, 92, 92, 0.28);
+  --cer-skirt-shade: rgba(14, 0, 1, 0.72);
+  --cer-dish-depth: rgba(18, 0, 0, 0.42);
+  --cer-face-drop: rgba(14, 0, 0, 0.56);
   --key-fg: #fff8ca;
 }
 
-/* โทนสีน้ำตาลเข้มสำหรับปุ่ม Today / C */
+.gf-mech-key-delete > * {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+/* โทนสีน้ำตาลเอสเปรสโซเคลือบเซรามิก (ปุ่ม Today / C) */
 .gf-mech-key-date {
-  --key-body-top: #745141;
-  --key-body-mid: #54392d;
-  --key-body-bottom: #24150f;
-  --key-skirt-top: rgba(160, 118, 98, 0.52);
-  --key-skirt-left: rgba(82, 55, 43, 0.86);
-  --key-skirt-right: rgba(44, 27, 20, 0.9);
-  --key-skirt-bottom: rgba(18, 10, 6, 0.95);
-  --key-dish-top: #482f24;
-  --key-dish-mid: #5a3e31;
-  --key-dish-bottom: #6c4c3d;
-  --key-ridge-light: rgba(218, 176, 154, 0.2);
-  --key-dish-inset-dark: rgba(14, 7, 4, 0.34);
-  --key-dish-inset-light: rgba(196, 152, 130, 0.22);
+  --cer-wall-top: #8f6754;
+  --cer-wall-mid: #54392d;
+  --cer-wall-bottom: #2c1b13;
+  --cer-base: #170c08;
+  --cer-face-top: #704e3f;
+  --cer-face-mid: #573b2f;
+  --cer-face-bottom: #3e281f;
+  --cer-glaze-crisp: rgba(255, 236, 226, 0.72);
+  --cer-glaze-soft: rgba(242, 204, 186, 0.36);
+  --cer-glaze-bounce: rgba(196, 146, 122, 0.26);
+  --cer-skirt-shade: rgba(12, 5, 2, 0.68);
+  --cer-dish-depth: rgba(16, 7, 3, 0.4);
+  --cer-face-drop: rgba(12, 5, 2, 0.52);
   --key-fg: #cde3e8;
 }
 
-/* โทนสีครีมทองสำหรับปุ่มยืนยัน ✦✦✦ / = */
+.gf-mech-key-date > * {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+/* โทนสีครีมทองเคลือบเซรามิก (ปุ่มยืนยัน ✦✦✦ / =) */
 .gf-mech-key-confirm {
-  --key-body-top: #fff7cf;
-  --key-body-mid: #f7df8b;
-  --key-body-bottom: #bd9930;
-  --key-skirt-top: rgba(255, 254, 242, 0.92);
-  --key-skirt-left: rgba(240, 212, 118, 0.9);
-  --key-skirt-right: rgba(194, 158, 54, 0.8);
-  --key-skirt-bottom: rgba(132, 102, 18, 0.9);
-  --key-dish-top: #f5de8a;
-  --key-dish-mid: #ffeda8;
-  --key-dish-bottom: #fff7d4;
-  --key-ridge-light: rgba(255, 253, 236, 0.68);
-  --key-dish-inset-dark: rgba(122, 88, 12, 0.16);
-  --key-dish-inset-light: rgba(255, 254, 244, 0.72);
+  --cer-wall-top: #fffce6;
+  --cer-wall-mid: #f5da7d;
+  --cer-wall-bottom: #c9a438;
+  --cer-base: #96771a;
+  --cer-face-top: #fff8d4;
+  --cer-face-mid: #ffeda8;
+  --cer-face-bottom: #f0d066;
+  --cer-glaze-crisp: rgba(255, 255, 246, 0.98);
+  --cer-glaze-soft: rgba(255, 252, 232, 0.74);
+  --cer-glaze-bounce: rgba(255, 246, 198, 0.54);
+  --cer-skirt-shade: rgba(122, 88, 12, 0.48);
+  --cer-dish-depth: rgba(132, 96, 14, 0.2);
+  --cer-face-drop: rgba(107, 74, 8, 0.32);
   --key-fg: #6b0b0c;
 }
 
