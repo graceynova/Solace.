@@ -593,7 +593,7 @@
     box-shadow 65ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-/* ==================== High-Profile Sculpted Keycaps (Reduced Corner Radius) ==================== */
+/* ==================== High-Profile Sculpted Keycaps (Crisp Angular Corners) ==================== */
 .gf-mech-key {
   --key-top: #faf8f3;
   --key-dish-light: #ffffff;
@@ -614,7 +614,7 @@
   border-width: 7px 9px 14px 9px;
   border-color: var(--key-wall-top) var(--key-wall-right) var(--key-wall-bottom)
     var(--key-wall-left);
-  border-radius: 8px;
+  border-radius: 4px !important;
   background-color: var(--key-top);
   color: var(--key-fg);
   box-shadow:
@@ -636,7 +636,7 @@
   content: "";
   position: absolute;
   inset: -7px -9px -14px -9px;
-  border-radius: 8px;
+  border-radius: 4px;
   background: linear-gradient(
     162deg,
     rgba(255, 255, 255, 0.42) 0%,
@@ -655,7 +655,7 @@
   content: "";
   position: absolute;
   inset: -1.5px;
-  border-radius: 5px;
+  border-radius: 2.5px;
   background: radial-gradient(
     115% 92% at 50% 16%,
     var(--key-dish-light) 0%,
