@@ -1111,7 +1111,7 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
           <button
             type="button"
             onClick={handleExportExcel}
-            className="w-full sm:w-auto rounded-xl gf-tactile-dark px-4 py-2 text-xs cursor-pointer text-center"
+            className="w-full sm:w-auto h-10 inline-flex items-center justify-center rounded-xl gf-tactile-dark px-4 text-xs cursor-pointer text-center whitespace-nowrap"
           >
             {lang === 'th'
               ? `ส่งออก Excel (.xlsx) · ${filteredExportTransactions.length} รายการ`
@@ -1120,9 +1120,9 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
         </div>
       </div>
 
-      {/* ส่วนที่ 2: Import Transactions จากไฟล์ Excel / CSV (แก้ปุ่มไม่ให้เกยขอบบนมือถือ) */}
-      <div className="rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/6 p-4 space-y-3.5 min-w-0 overflow-hidden">
-        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 min-w-0">
+      {/* ส่วนที่ 2: Import Transactions จากไฟล์ Excel / CSV (เรียงปุ่มเต็มความกว้างบนมือถือ / เคียงข้างสูงเท่ากันบนจอใหญ่) */}
+      <div className="rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/6 p-4 space-y-4 min-w-0 overflow-hidden">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5 min-w-0">
           <div className="min-w-0 flex-1">
             <div className="text-sm text-[#18181B]">
               {lang === 'th'
@@ -1136,27 +1136,15 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
             </p>
           </div>
 
-          <div className="w-full sm:w-auto flex flex-wrap items-center gap-2 min-w-0 sm:shrink-0">
-            {hasAnyProfileData && (
-              <button
-                type="button"
-                onClick={() => setConfirmClearOpen((prev) => !prev)}
-                className="flex-1 sm:flex-none rounded-xl bg-white text-[#E11D48] ring-1 ring-[#E11D48]/20 hover:bg-rose-50 px-3 py-2 text-xs transition cursor-pointer text-center max-w-full"
-              >
-                {lang === 'th' ? 'ล้างข้อมูลเก่า' : 'Clear Old Data'}
-              </button>
-            )}
-
-            <label className="flex-1 sm:flex-none inline-flex items-center justify-center rounded-xl gf-tactile-light px-3.5 py-2 text-xs cursor-pointer text-center max-w-full">
-              <span className="truncate">
-                {isParsingFile
-                  ? lang === 'th'
-                    ? 'กำลังอ่านไฟล์...'
-                    : 'Reading file...'
-                  : lang === 'th'
-                    ? 'เลือกไฟล์ Excel / CSV'
-                    : 'Choose Excel / CSV'}
-              </span>
+          <div className="w-full sm:w-auto flex flex-col sm:flex-row sm:items-center gap-2.5 sm:shrink-0">
+            <label className="w-full sm:w-auto sm:order-2 h-10 inline-flex items-center justify-center rounded-xl gf-tactile-light px-4 text-xs cursor-pointer text-center whitespace-nowrap">
+              {isParsingFile
+                ? lang === 'th'
+                  ? 'กำลังอ่านไฟล์...'
+                  : 'Reading file...'
+                : lang === 'th'
+                  ? 'เลือกไฟล์ Excel / CSV'
+                  : 'Choose Excel / CSV'}
               <input
                 type="file"
                 accept=".xlsx,.xls,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
@@ -1164,6 +1152,16 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
                 className="hidden"
               />
             </label>
+
+            {hasAnyProfileData && (
+              <button
+                type="button"
+                onClick={() => setConfirmClearOpen((prev) => !prev)}
+                className="w-full sm:w-auto sm:order-1 h-10 inline-flex items-center justify-center rounded-xl bg-white text-[#E11D48] ring-1 ring-[#E11D48]/20 hover:bg-rose-50 px-4 text-xs transition cursor-pointer text-center whitespace-nowrap"
+              >
+                {lang === 'th' ? 'ล้างข้อมูลเก่า' : 'Clear Old Data'}
+              </button>
+            )}
           </div>
         </div>
 
@@ -1179,14 +1177,14 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmClearOpen(false)}
-                className="rounded-xl bg-white px-3 py-1.5 text-xs text-[#52525B] ring-1 ring-[#18181B]/10 hover:text-[#18181B] cursor-pointer"
+                className="rounded-xl bg-white px-3 py-1.5 text-xs text-[#52525B] ring-1 ring-[#18181B]/10 hover:text-[#18181B] cursor-pointer whitespace-nowrap"
               >
                 {lang === 'th' ? 'ยกเลิก' : 'Cancel'}
               </button>
               <button
                 type="button"
                 onClick={handleClearAllProfileData}
-                className="rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white px-3.5 py-1.5 text-xs transition cursor-pointer"
+                className="rounded-xl bg-[#E11D48] hover:bg-[#BE123C] text-white px-3.5 py-1.5 text-xs transition cursor-pointer whitespace-nowrap"
               >
                 {lang === 'th' ? 'ยืนยันล้างทั้งหมด' : 'Confirm Clear All'}
               </button>
