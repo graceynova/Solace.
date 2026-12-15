@@ -5,8 +5,13 @@ import { useFinance } from '../store/financeStore';
 import { AccountKind, CardColorMode } from '../types/finance';
 import {
   BANK_LOGO_PRESETS,
+  BANK_LOGO_PRESETS_UPDATED_EVENT,
   BankLogoBadge,
+  BankLogoPreset,
   isImageDataOrUrl,
+  loadBankLogoPresets,
+  resetBankLogoPresets,
+  saveBankLogoPresets,
 } from '../utils/bankLogos';
 import {
   getCardBackgroundStyle,
@@ -66,7 +71,7 @@ interface CustomBankLogoItem {
   label: string;
 }
 
-const MAX_RAW_UPLOAD_BYTES = 15 * 1024 * 1024; // รับไฟล์ต้นฉบับจากมือถือได้ถึง 15 MB แล้วบีบอัดอัตโนมัติ
+const MAX_RAW_UPLOAD_BYTES = 15 * 1024 * 1024; // รับไฟล์ต้นฉบับจากมือถือสูงสุด 15 MB แล้วบีบอัดอัตโนมัติ
 const CUSTOM_BANK_LOGOS_KEY = 'grace_finance_custom_bank_logos_v1';
 
 function loadCustomBankLogos(): CustomBankLogoItem[] {
@@ -156,6 +161,18 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
     () => loadCustomBankLogos()
   );
 
+  // รายการตัวย่อธนาคาร (เพิ่ม / เปลี่ยนชื่อ / ลบ / รีเซ็ตได้)
+  const [bankPresets, setBankPresets] = useState<BankLogoPreset[]>(() =>
+    loadBankLogoPresets()
+  );
+  const [shortmarkEditorMode, setShortmarkEditorMode] = useState<
+    'add' | 'edit' | null
+  >(null);
+  const [draftShortMark, setDraftShortMark] = useState<string>('');
+  const [draftShortLabel, setDraftShortLabel] = useState<string>('');
+  const [draftShortBg, setDraftShortBg] = useState<string>('#18181B');
+  const [draftShortText, setDraftShortText] = useState<string>('#FFFFFF');
+
   const [calcField, setCalcField] = useState<'balance' | 'creditLimit' | null>(
     null
   );
@@ -172,6 +189,14 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
   const previewRafRef = useRef<number | null>(null);
 
   const locale = lang === 'th' ? 'th-TH' : 'en-US';
+
+  useEffect(() => {
+    const syncPresets = () => setBankPresets(loadBankLogoPresets());
+    window.addEventListener(BANK_LOGO_PRESETS_UPDATED_EVENT, syncPresets);
+    return () => {
+      window.removeEventListener(BANK_LOGO_PRESETS_UPDATED_EVENT, syncPresets);
+    };
+  }, []);
 
   useEffect(() => {
     if (isOpen) {
@@ -197,6 +222,8 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
       setCustomTextDraft(normalizedText || '#FFFFFF');
       setTextPresets(loadTextColorPresets());
       setCustomBankLogos(loadCustomBankLogos());
+      setBankPresets(loadBankLogoPresets());
+      setShortmarkEditorMode(null);
       setStep('design');
       setShowArtworkInfo(false);
       setArtworkError('');
@@ -235,6 +262,13 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
     form.kind === 'debit_card' && form.linkedAccountId
       ? bankAccounts.find((b) => b.id === form.linkedAccountId)
       : undefined;
+
+  const selectedShortmarkPreset = bankPresets.find(
+    (p) => p.key === form.bankLogoUrl
+  );
+
+  const isBankPresetsCustomized =
+    JSON.stringify(bankPresets) !== JSON.stringify(BANK_LOGO_PRESETS);
 
   const handleLinkedBankChange = (nextBankId: string) => {
     if (!nextBankId) {
@@ -360,6 +394,7 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
         saveCustomBankLogos(next);
         return next;
       });
+      setShortmarkEditorMode(null);
       setBankLogoStatus(
         lang === 'th'
           ? `บีบอัดและบันทึกโลโก้แล้ว (${formatKb(uploaded.byteSize)})`
@@ -386,6 +421,113 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
     if (form.bankLogoUrl === target.url) {
       setForm((prev) => ({ ...prev, bankLogoUrl: '' }));
     }
+  };
+
+  // เปิดฟอร์มเพิ่มตัวย่อธนาคารใหม่
+  const handleOpenAddShortmark = () => {
+    setBankLogoError('');
+    setDraftShortMark('');
+    setDraftShortLabel('');
+    setDraftShortBg('#18181B');
+    setDraftShortText('#FFFFFF');
+    setShortmarkEditorMode('add');
+  };
+
+  // เปิดฟอร์มแก้ไขชื่อ/สีตัวย่อธนาคารที่เลือกอยู่
+  const handleOpenEditShortmark = (target: BankLogoPreset) => {
+    setBankLogoError('');
+    setDraftShortMark(target.shortMark);
+    setDraftShortLabel(
+      lang === 'th' ? target.labelTh : target.labelEn || target.labelTh
+    );
+    setDraftShortBg(target.bgColor || '#18181B');
+    setDraftShortText(target.textColor || '#FFFFFF');
+    setShortmarkEditorMode('edit');
+  };
+
+  // บันทึกการเพิ่มหรือแก้ไขชื่อ/สีตัวย่อธนาคาร
+  const handleSaveShortmarkPreset = () => {
+    const cleanMark = draftShortMark.trim().slice(0, 6);
+    if (!cleanMark) {
+      setBankLogoError(
+        lang === 'th'
+          ? 'กรุณากรอกชื่อตัวย่อธนาคาร (เช่น KKP, CIMB)'
+          : 'Please enter a shortmark (e.g. KKP, CIMB).'
+      );
+      return;
+    }
+
+    const cleanLabel = draftShortLabel.trim() || cleanMark;
+    const bg = normalizeHexColor(draftShortBg, '#18181B');
+    const txt = normalizeHexColor(draftShortText, '#FFFFFF');
+
+    if (shortmarkEditorMode === 'add') {
+      const newKey = `bank:custom-${Date.now()}`;
+      const created: BankLogoPreset = {
+        key: newKey,
+        labelTh: cleanLabel,
+        labelEn: cleanLabel,
+        shortMark: cleanMark,
+        bgColor: bg,
+        textColor: txt,
+      };
+      const nextList = [created, ...bankPresets];
+      setBankPresets(nextList);
+      saveBankLogoPresets(nextList);
+      setForm((prev) => ({ ...prev, bankLogoUrl: newKey }));
+      setBankLogoStatus(
+        lang === 'th'
+          ? `เพิ่มตัวย่อ "${cleanMark}" เรียบร้อยแล้ว`
+          : `Added shortmark "${cleanMark}".`
+      );
+    } else if (shortmarkEditorMode === 'edit' && selectedShortmarkPreset) {
+      const nextList = bankPresets.map((item) =>
+        item.key === selectedShortmarkPreset.key
+          ? {
+              ...item,
+              shortMark: cleanMark,
+              labelTh: cleanLabel,
+              labelEn: cleanLabel,
+              bgColor: bg,
+              textColor: txt,
+            }
+          : item
+      );
+      setBankPresets(nextList);
+      saveBankLogoPresets(nextList);
+      setBankLogoStatus(
+        lang === 'th'
+          ? `อัปเดตตัวย่อเป็น "${cleanMark}" เรียบร้อยแล้ว`
+          : `Updated shortmark to "${cleanMark}".`
+      );
+    }
+
+    setBankLogoError('');
+    setShortmarkEditorMode(null);
+  };
+
+  // ลบตัวย่อธนาคารออก
+  const handleDeleteShortmarkPreset = (targetKey: string) => {
+    const nextList = bankPresets.filter((item) => item.key !== targetKey);
+    setBankPresets(nextList);
+    saveBankLogoPresets(nextList);
+    if (form.bankLogoUrl === targetKey) {
+      setForm((prev) => ({ ...prev, bankLogoUrl: '' }));
+    }
+    setShortmarkEditorMode(null);
+    setBankLogoError('');
+  };
+
+  const handleResetAllBankPresets = () => {
+    const restored = resetBankLogoPresets();
+    setBankPresets(restored);
+    setShortmarkEditorMode(null);
+    setBankLogoError('');
+    setBankLogoStatus(
+      lang === 'th'
+        ? 'คืนค่าตัวย่อธนาคารเริ่มต้นแล้ว'
+        : 'Default bank shortmarks restored.'
+    );
   };
 
   const handleAddTextPreset = () => {
@@ -608,7 +750,7 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
                 </h2>
                 <p className="text-xs text-[#52525B]">
                   {lang === 'th'
-                    ? 'ปรับสีตัวหนังสือ รูปลายบัตร และอัปโหลดโลโก้ธนาคาร'
+                    ? 'ปรับสีตัวหนังสือ รูปลายบัตร และโลโก้หรือตัวย่อธนาคาร'
                     : 'Customize text color, card artwork & bank logo'}
                 </p>
               </div>
@@ -903,13 +1045,13 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
                   )}
                 </div>
 
-                {/* 3. โลโก้ธนาคาร / กระเป๋าเงิน (อัปโหลดเองได้ + บีบอัดอัตโนมัติ + เก็บไว้ใช้ซ้ำได้) */}
+                {/* 3. โลโก้ธนาคาร / กระเป๋าเงิน (อัปโหลดรูป + บีบอัดอัตโนมัติ + เพิ่ม/เปลี่ยนชื่อ/ลบตัวย่อได้) */}
                 <div className="space-y-2.5 pt-3 border-t border-[#18181B]/8">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-0">
                       <span className="block text-xs text-[#52525B]">
                         {lang === 'th'
-                          ? 'โลโก้ธนาคาร / กระเป๋าเงิน'
+                          ? 'โลโก้ / ตัวย่อธนาคาร'
                           : 'Bank / Wallet Logo'}
                       </span>
                       <span className="block text-[10px] text-[#71717A]">
@@ -919,7 +1061,7 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                       {form.bankLogoUrl && (
                         <>
                           <BankLogoBadge
@@ -931,13 +1073,34 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
                             onClick={() => {
                               setForm((prev) => ({ ...prev, bankLogoUrl: '' }));
                               setBankLogoStatus('');
+                              setShortmarkEditorMode(null);
                             }}
-                            className="text-[11px] text-[#E11D48] hover:underline cursor-pointer"
+                            className="text-[11px] text-[#E11D48] hover:underline cursor-pointer px-1"
                           >
-                            {lang === 'th' ? 'ลบโลโก้' : 'Clear'}
+                            {lang === 'th' ? 'เอาออก' : 'Clear'}
                           </button>
                         </>
                       )}
+
+                      {selectedShortmarkPreset && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleOpenEditShortmark(selectedShortmarkPreset)
+                          }
+                          className="rounded-xl bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/12 px-2.5 py-1 text-xs cursor-pointer whitespace-nowrap"
+                        >
+                          ✎ {lang === 'th' ? 'เปลี่ยนชื่อ' : 'Edit'}
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={handleOpenAddShortmark}
+                        className="rounded-xl bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-1 ring-[#18181B]/12 px-2.5 py-1 text-xs cursor-pointer whitespace-nowrap"
+                      >
+                        + {lang === 'th' ? 'ตัวย่อ' : 'Shortmark'}
+                      </button>
 
                       <label
                         className={`inline-flex items-center rounded-xl gf-tactile-light px-3 py-1 text-xs cursor-pointer whitespace-nowrap ${
@@ -952,11 +1115,11 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
                             : 'Compressing...'
                           : isImageDataOrUrl(form.bankLogoUrl)
                             ? lang === 'th'
-                              ? 'เปลี่ยนโลโก้'
-                              : 'Change Logo'
+                              ? 'เปลี่ยนรูป'
+                              : 'Change Image'
                             : lang === 'th'
-                              ? '+ อัปโหลดโลโก้เอง'
-                              : '+ Upload Logo'}
+                              ? '+ อัปโหลดรูป'
+                              : '+ Upload Image'}
                         <input
                           type="file"
                           accept="image/png,image/jpeg,image/webp,image/gif"
@@ -968,12 +1131,141 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
                     </div>
                   </div>
 
-                  {/* แถบโลโก้ที่อัปโหลดเอง (เลือกใช้ซ้ำข้ามบัตรได้ + ลบออกได้) */}
+                  {/* ฟอร์มเพิ่ม / แก้ไขชื่อ / ลบตัวย่อธนาคาร */}
+                  {shortmarkEditorMode !== null && (
+                    <div className="rounded-2xl bg-[#F7F7F6] p-3 ring-1 ring-[#18181B]/10 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-[#18181B]">
+                          {shortmarkEditorMode === 'add'
+                            ? lang === 'th'
+                              ? 'เพิ่มตัวย่อธนาคารใหม่'
+                              : 'New Bank Shortmark'
+                            : lang === 'th'
+                              ? 'แก้ไขชื่อและสีตัวย่อธนาคาร'
+                              : 'Edit Bank Shortmark'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShortmarkEditorMode(null)}
+                          className="text-xs text-[#71717A] hover:text-[#18181B] cursor-pointer"
+                        >
+                          ✕
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-2.5">
+                        {/* ตัวอย่างวงกลมเรียลไทม์ */}
+                        <div
+                          style={{
+                            backgroundColor: draftShortBg,
+                            color: draftShortText,
+                          }}
+                          className="h-10 w-10 rounded-full ring-1 ring-black/15 flex items-center justify-center font-bold text-xs shrink-0 select-none"
+                        >
+                          {draftShortMark.trim().slice(0, 6) || 'BANK'}
+                        </div>
+
+                        <input
+                          type="text"
+                          maxLength={6}
+                          value={draftShortMark}
+                          onChange={(e) => setDraftShortMark(e.target.value)}
+                          placeholder={
+                            lang === 'th' ? 'ตัวย่อ (เช่น KKP)' : 'Code (KKP)'
+                          }
+                          className="w-28 rounded-xl bg-white px-3 py-1.5 text-xs text-[#18181B] ring-1 ring-[#18181B]/12 focus:outline-none"
+                        />
+
+                        <input
+                          type="text"
+                          maxLength={24}
+                          value={draftShortLabel}
+                          onChange={(e) => setDraftShortLabel(e.target.value)}
+                          placeholder={
+                            lang === 'th'
+                              ? 'ชื่อเต็ม (ไม่บังคับ)'
+                              : 'Bank name (optional)'
+                          }
+                          className="flex-1 min-w-0 rounded-xl bg-white px-3 py-1.5 text-xs text-[#18181B] ring-1 ring-[#18181B]/12 focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                        <div className="flex items-center gap-2 text-xs">
+                          <label className="relative inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 ring-1 ring-[#18181B]/10 cursor-pointer">
+                            <span
+                              style={{ backgroundColor: draftShortBg }}
+                              className="h-4 w-4 rounded-full ring-1 ring-black/20"
+                            />
+                            <span className="text-[11px] text-[#52525B]">
+                              {lang === 'th' ? 'สีพื้น' : 'Bg'}
+                            </span>
+                            <input
+                              type="color"
+                              value={draftShortBg}
+                              onChange={(e) =>
+                                setDraftShortBg(e.target.value.toUpperCase())
+                              }
+                              className="absolute inset-0 opacity-0 cursor-pointer"
+                            />
+                          </label>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDraftShortText((prev) =>
+                                prev === '#FFFFFF' ? '#18181B' : '#FFFFFF'
+                              )
+                            }
+                            className="rounded-full bg-white px-2.5 py-1 text-[11px] text-[#18181B] ring-1 ring-[#18181B]/10 cursor-pointer"
+                          >
+                            {lang === 'th' ? 'ตัวอักษร:' : 'Text:'}{' '}
+                            <strong>
+                              {draftShortText === '#FFFFFF'
+                                ? lang === 'th'
+                                  ? 'ขาว'
+                                  : 'White'
+                                : lang === 'th'
+                                  ? 'ดำ'
+                                  : 'Dark'}
+                            </strong>
+                          </button>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          {shortmarkEditorMode === 'edit' &&
+                            selectedShortmarkPreset && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleDeleteShortmarkPreset(
+                                    selectedShortmarkPreset.key
+                                  )
+                                }
+                                className="rounded-xl bg-rose-50 hover:bg-rose-100 text-[#E11D48] px-3 py-1.5 text-xs cursor-pointer"
+                              >
+                                {lang === 'th' ? 'ลบตัวย่อนี้' : 'Delete'}
+                              </button>
+                            )}
+
+                          <button
+                            type="button"
+                            onClick={handleSaveShortmarkPreset}
+                            className="rounded-xl gf-tactile-dark px-3.5 py-1.5 text-xs cursor-pointer"
+                          >
+                            {lang === 'th' ? 'บันทึกตัวย่อ' : 'Save'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* แถบโลโก้รูปภาพที่อัปโหลดเอง (บีบอัดแล้ว + เลือกใช้ซ้ำได้) */}
                   {customBankLogos.length > 0 && (
                     <div className="space-y-1">
                       <span className="block text-[10px] text-[#71717A]">
                         {lang === 'th'
-                          ? 'โลโก้ที่คุณอัปโหลดไว้'
+                          ? 'รูปโลโก้ที่คุณอัปโหลดไว้'
                           : 'Your Uploaded Logos'}
                       </span>
                       <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1 -mx-0.5 px-0.5 no-scrollbar">
@@ -990,12 +1282,13 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
                             >
                               <button
                                 type="button"
-                                onClick={() =>
+                                onClick={() => {
                                   setForm((prev) => ({
                                     ...prev,
                                     bankLogoUrl: isPicked ? '' : item.url,
-                                  }))
-                                }
+                                  }));
+                                  setShortmarkEditorMode(null);
+                                }}
                                 className="inline-flex items-center gap-1.5 cursor-pointer"
                               >
                                 <img
@@ -1028,42 +1321,62 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
                     </div>
                   )}
 
-                  {/* แถบเลือกโลโก้ธนาคารสำเร็จรูป (เลื่อนแนวนอนได้) */}
-                  <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1 -mx-0.5 px-0.5 no-scrollbar">
-                    {BANK_LOGO_PRESETS.map((preset) => {
-                      const isPicked = form.bankLogoUrl === preset.key;
-                      return (
-                        <button
-                          key={preset.key}
-                          type="button"
-                          onClick={() =>
-                            setForm((prev) => ({
-                              ...prev,
-                              bankLogoUrl: isPicked ? '' : preset.key,
-                            }))
-                          }
-                          title={
-                            lang === 'th' ? preset.labelTh : preset.labelEn
-                          }
-                          className={`inline-flex items-center gap-1.5 rounded-full pl-1 pr-2.5 py-1 text-[11px] transition cursor-pointer shrink-0 whitespace-nowrap ring-1 ${
-                            isPicked
-                              ? 'bg-[#18181B] text-white ring-[#18181B]'
-                              : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-[#18181B]/10'
-                          }`}
-                        >
-                          <span
-                            style={{
-                              backgroundColor: preset.bgColor,
-                              color: preset.textColor,
+                  {/* แถบเลือกตัวย่อธนาคาร (เพิ่ม/แก้ชื่อ/ลบได้) */}
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1 min-w-0 flex flex-nowrap items-center gap-2 overflow-x-auto pb-1 -mx-0.5 px-0.5 no-scrollbar">
+                      {bankPresets.map((preset) => {
+                        const isPicked = form.bankLogoUrl === preset.key;
+                        return (
+                          <button
+                            key={preset.key}
+                            type="button"
+                            onClick={() => {
+                              setForm((prev) => ({
+                                ...prev,
+                                bankLogoUrl: isPicked ? '' : preset.key,
+                              }));
+                              if (isPicked) {
+                                setShortmarkEditorMode(null);
+                              }
                             }}
-                            className="h-5 w-5 rounded-full text-[9px] font-bold flex items-center justify-center shrink-0"
+                            title={
+                              lang === 'th' ? preset.labelTh : preset.labelEn
+                            }
+                            className={`inline-flex items-center gap-1.5 rounded-full pl-1 pr-2.5 py-1 text-[11px] transition cursor-pointer shrink-0 whitespace-nowrap ring-1 ${
+                              isPicked
+                                ? 'bg-[#18181B] text-white ring-[#18181B]'
+                                : 'bg-[#F7F7F6] hover:bg-[#EFEFEE] text-[#18181B] ring-[#18181B]/10'
+                            }`}
                           >
-                            {preset.shortMark}
-                          </span>
-                          <span>{preset.shortMark}</span>
-                        </button>
-                      );
-                    })}
+                            <span
+                              style={{
+                                backgroundColor: preset.bgColor,
+                                color: preset.textColor,
+                              }}
+                              className="h-5 w-5 rounded-full text-[9px] font-bold flex items-center justify-center shrink-0"
+                            >
+                              {preset.shortMark}
+                            </span>
+                            <span>{preset.shortMark}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {isBankPresetsCustomized && (
+                      <button
+                        type="button"
+                        onClick={handleResetAllBankPresets}
+                        title={
+                          lang === 'th'
+                            ? 'คืนค่าตัวย่อธนาคารเริ่มต้น'
+                            : 'Reset bank shortmarks'
+                        }
+                        className="text-[11px] text-[#71717A] hover:text-[#18181B] underline shrink-0 cursor-pointer"
+                      >
+                        {lang === 'th' ? 'รีเซ็ต' : 'Reset'}
+                      </button>
+                    )}
                   </div>
 
                   {bankLogoStatus && !bankLogoError && (

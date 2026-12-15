@@ -299,10 +299,7 @@
   filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.95));
 }
 
-/* เลเยอร์ที่ 1 (::before): ปุ่มนูนขอบ Hard Bevel Chamfer แบบ Homes
-   - ขอบ Chamfer หนา 3.5px ไล่เฉดคมจากสันขาวด้านบน (#FFFFFF) ลงมาเป็นสันเทาอ่อนด้านล่าง (#D6D6D2)
-   - ผิวหน้าตรงกลางสีขาวนวล (#F8F8F6) ตัดให้เห็นเส้นขอบสัน Bevel ชัดเจนโดยไม่ฟุ้ง
-   - เงาตกกระทบด้านล่างกระชับคม ไม่ฟุ้งกระจาย */
+/* เลเยอร์ที่ 1 (::before): ปุ่มนูนขอบ Hard Bevel Chamfer แบบ Homes */
 .gf-soft-menu-btn::before,
 .gf-soft-nav-btn::before {
   content: "";
@@ -596,173 +593,208 @@
     box-shadow 65ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-/* ==================== High-Profile Sculpted Keycaps (Enhanced High-Profile Geometry) ==================== */
+/* ==================== High-Profile Matte Spherical PBT Keycaps (Reference Lighting & Sculpted Dish) ==================== */
 .gf-mech-key {
-  --key-top: #faf8f3;
-  --key-dish-light: #ffffff;
-  --key-dish-dark: #e6e0d4;
-  --key-wall-top: #ffffff;
-  --key-wall-left: #eae3d6;
-  --key-wall-right: #dad2c2;
-  --key-wall-bottom: #bfb4a0;
-  --key-base: #9c917e;
-  --key-specular: rgba(255, 255, 255, 0.96);
-  --key-rim-soft: rgba(255, 255, 255, 0.82);
-  --key-dish-shadow: rgba(24, 24, 27, 0.18);
+  --key-body-top: #f7f4ee;
+  --key-body-mid: #e6e0d4;
+  --key-body-bottom: #b6ad9c;
+  --key-skirt-top: rgba(255, 255, 255, 0.88);
+  --key-skirt-left: rgba(235, 229, 217, 0.92);
+  --key-skirt-right: rgba(160, 150, 134, 0.72);
+  --key-skirt-bottom: rgba(94, 86, 73, 0.9);
+  --key-dish-top: #eae4d8;
+  --key-dish-mid: #f5f2ea;
+  --key-dish-bottom: #fbf9f4;
+  --key-ridge-light: rgba(255, 255, 255, 0.62);
+  --key-dish-inset-dark: rgba(68, 60, 48, 0.14);
+  --key-dish-inset-light: rgba(255, 255, 255, 0.7);
   --key-fg: #18181b;
 
   position: relative;
+  isolation: isolate;
   z-index: 1;
-  border-style: solid;
-  border-width: 7px 9px 14px 9px;
-  border-color: var(--key-wall-top) var(--key-wall-right) var(--key-wall-bottom)
-    var(--key-wall-left);
-  border-radius: 13px;
-  background-color: var(--key-top);
+  border: 0;
+  border-radius: 12px;
+  padding: 0 4px 5px 4px;
   color: var(--key-fg);
+  background:
+    radial-gradient(
+      110% 80% at 18% 12%,
+      var(--key-skirt-top) 0%,
+      transparent 55%
+    ),
+    linear-gradient(
+      180deg,
+      var(--key-body-top) 0%,
+      var(--key-body-mid) 62%,
+      var(--key-body-bottom) 100%
+    );
   box-shadow:
-    0 3.5px 0 0 var(--key-base),
-    0 7px 14px -2px rgba(24, 24, 27, 0.34),
-    0 2px 4px rgba(24, 24, 27, 0.2);
+    inset 0 3px 5px -1px var(--key-skirt-top),
+    inset 4px 0 6px -2px var(--key-skirt-left),
+    inset -5px 0 7px -2px var(--key-skirt-right),
+    inset 0 -9px 10px -2px var(--key-skirt-bottom),
+    0 1.5px 2px rgba(24, 22, 19, 0.36),
+    0 4px 8px -2px rgba(24, 22, 19, 0.3);
   transform: translate3d(0, 0, 0) scale(1);
   transition:
-    transform 340ms cubic-bezier(0.22, 1.5, 0.36, 1),
-    box-shadow 340ms cubic-bezier(0.22, 1.5, 0.36, 1),
-    border-width 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 300ms cubic-bezier(0.22, 1.45, 0.36, 1),
+    box-shadow 300ms cubic-bezier(0.22, 1.45, 0.36, 1),
     filter 160ms ease;
   will-change: transform, box-shadow;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
 
-.gf-mech-key::after {
-  content: "";
-  position: absolute;
-  inset: -7px -9px -14px -9px;
-  border-radius: 13px;
-  background: linear-gradient(
-    162deg,
-    rgba(255, 255, 255, 0.42) 0%,
-    rgba(255, 255, 255, 0.08) 34%,
-    rgba(0, 0, 0, 0.02) 62%,
-    rgba(0, 0, 0, 0.24) 100%
-  );
-  box-shadow:
-    inset 0 2px 2px rgba(255, 255, 255, 0.68),
-    inset 0 -3px 5px rgba(0, 0, 0, 0.26);
-  pointer-events: none;
-  z-index: 1;
-}
-
+/* แอ่งเว้าทรงกลมด้านบน (Spherical Sculpted Dish — ขอบบนบาง ผนังล่างหนา ไม่มีเส้นขอบแข็ง) */
 .gf-mech-key::before {
   content: "";
   position: absolute;
-  inset: -1.5px;
-  border-radius: 8.5px;
-  background: radial-gradient(
-    115% 92% at 50% 16%,
-    var(--key-dish-light) 0%,
-    var(--key-top) 48%,
-    var(--key-dish-dark) 100%
-  );
+  inset: 4px 6px 9px 6px;
+  z-index: -2;
+  border-radius: 9px;
+  background:
+    radial-gradient(
+      95% 88% at 62% 78%,
+      var(--key-dish-bottom) 0%,
+      transparent 68%
+    ),
+    linear-gradient(
+      152deg,
+      var(--key-dish-top) 0%,
+      var(--key-dish-mid) 54%,
+      var(--key-dish-bottom) 100%
+    );
   box-shadow:
-    0 0 0 1px var(--key-rim-soft),
-    inset 0 3px 5px var(--key-specular),
-    inset 0 -4px 7px var(--key-dish-shadow),
-    0 3px 7px rgba(0, 0, 0, 0.22);
+    0 0 4px 1px var(--key-ridge-light),
+    inset 1.5px 2px 4px var(--key-dish-inset-dark),
+    inset -1.5px -2px 4px var(--key-dish-inset-light);
   pointer-events: none;
-  z-index: 2;
+  transition: inset 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ชั้นแสงตกกระทบนุ่มทั่วทั้งเม็ดคีย์แคปเพื่อเชื่อมผนังกับหน้าปุ่มให้เป็นเนื้อด้านชิ้นเดียวกัน */
+.gf-mech-key::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 12px;
+  background: linear-gradient(
+    168deg,
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(255, 255, 255, 0.02) 38%,
+    rgba(0, 0, 0, 0.04) 76%,
+    rgba(0, 0, 0, 0.16) 100%
+  );
+  pointer-events: none;
 }
 
 .gf-mech-key > * {
   position: relative;
-  z-index: 3;
 }
 
 .gf-mech-key:hover {
   z-index: 10;
-  filter: brightness(1.03);
-  transform: translate3d(0, -1.5px, 0) scale(1.015);
+  filter: brightness(1.025);
+  transform: translate3d(0, -1px, 0) scale(1.012);
   box-shadow:
-    0 4.5px 0 0 var(--key-base),
-    0 10px 18px -2px rgba(24, 24, 27, 0.38),
-    0 2.5px 5px rgba(24, 24, 27, 0.24);
+    inset 0 3px 5px -1px var(--key-skirt-top),
+    inset 4px 0 6px -2px var(--key-skirt-left),
+    inset -5px 0 7px -2px var(--key-skirt-right),
+    inset 0 -9.5px 10px -2px var(--key-skirt-bottom),
+    0 2px 3px rgba(24, 22, 19, 0.38),
+    0 6px 11px -2px rgba(24, 22, 19, 0.34);
 }
 
 .gf-mech-key:active {
   z-index: 10;
-  border-width: 5px 7px 9px 7px;
-  transform: translate3d(0, 3.5px, 0) scale(0.952);
+  transform: translate3d(0, 2.5px, 0) scale(0.962);
   box-shadow:
-    0 1px 0 0 var(--key-base),
-    0 2px 5px -1px rgba(24, 24, 27, 0.28);
+    inset 0 2px 4px -1px var(--key-skirt-top),
+    inset 3px 0 5px -2px var(--key-skirt-left),
+    inset -4px 0 6px -2px var(--key-skirt-right),
+    inset 0 -6px 7px -2px var(--key-skirt-bottom),
+    0 1px 1.5px rgba(24, 22, 19, 0.32),
+    0 1.5px 3px rgba(24, 22, 19, 0.24);
   transition:
     transform 55ms cubic-bezier(0.2, 0, 0, 1),
-    box-shadow 55ms cubic-bezier(0.2, 0, 0, 1),
-    border-width 55ms cubic-bezier(0.2, 0, 0, 1);
+    box-shadow 55ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-.gf-mech-key:active::after {
-  inset: -5px -7px -9px -7px;
+.gf-mech-key:active::before {
+  inset: 5px 6px 8px 6px;
 }
 
+/* โทนสีฟ้าหม่นสำหรับปุ่มเครื่องหมาย (+, -, ×, ÷) */
 .gf-mech-key-op {
-  --key-top: #cde3e8;
-  --key-dish-light: #e7f5f8;
-  --key-dish-dark: #b0ced6;
-  --key-wall-top: #eef8fa;
-  --key-wall-left: #b7d4dc;
-  --key-wall-right: #a3c3cd;
-  --key-wall-bottom: #83aab6;
-  --key-base: #628894;
-  --key-specular: rgba(255, 255, 255, 0.9);
-  --key-rim-soft: rgba(255, 255, 255, 0.72);
-  --key-dish-shadow: rgba(45, 18, 13, 0.16);
+  --key-body-top: #dceef2;
+  --key-body-mid: #bdd8df;
+  --key-body-bottom: #7fa4b0;
+  --key-skirt-top: rgba(244, 252, 254, 0.85);
+  --key-skirt-left: rgba(186, 214, 222, 0.9);
+  --key-skirt-right: rgba(118, 155, 168, 0.78);
+  --key-skirt-bottom: rgba(66, 98, 110, 0.88);
+  --key-dish-top: #c0dbe2;
+  --key-dish-mid: #cfe4ea;
+  --key-dish-bottom: #e0f0f5;
+  --key-ridge-light: rgba(245, 253, 255, 0.56);
+  --key-dish-inset-dark: rgba(42, 74, 86, 0.16);
+  --key-dish-inset-light: rgba(246, 253, 255, 0.65);
   --key-fg: #2d120d;
 }
 
+/* โทนสีแดงเข้มสำหรับปุ่มลบหน้ายิ้ม X-Eyes */
 .gf-mech-key-delete {
-  --key-top: #6b0b0c;
-  --key-dish-light: #91191b;
-  --key-dish-dark: #4c0506;
-  --key-wall-top: #9e2123;
-  --key-wall-left: #590809;
-  --key-wall-right: #470506;
-  --key-wall-bottom: #310304;
-  --key-base: #1c0102;
-  --key-specular: rgba(255, 205, 200, 0.38);
-  --key-rim-soft: rgba(255, 180, 175, 0.28);
-  --key-dish-shadow: rgba(0, 0, 0, 0.44);
+  --key-body-top: #921d1f;
+  --key-body-mid: #6b0b0c;
+  --key-body-bottom: #2f0203;
+  --key-skirt-top: rgba(204, 84, 86, 0.55);
+  --key-skirt-left: rgba(110, 16, 17, 0.86);
+  --key-skirt-right: rgba(54, 4, 5, 0.9);
+  --key-skirt-bottom: rgba(20, 1, 2, 0.96);
+  --key-dish-top: #5d0708;
+  --key-dish-mid: #710e10;
+  --key-dish-bottom: #86181a;
+  --key-ridge-light: rgba(235, 130, 128, 0.22);
+  --key-dish-inset-dark: rgba(16, 0, 0, 0.36);
+  --key-dish-inset-light: rgba(226, 118, 118, 0.22);
   --key-fg: #fff8ca;
 }
 
+/* โทนสีน้ำตาลเข้มสำหรับปุ่ม Today / C */
 .gf-mech-key-date {
-  --key-top: #54392d;
-  --key-dish-light: #745141;
-  --key-dish-dark: #3b261d;
-  --key-wall-top: #805b4a;
-  --key-wall-left: #462e24;
-  --key-wall-right: #37231b;
-  --key-wall-bottom: #251610;
-  --key-base: #150b07;
-  --key-specular: rgba(255, 228, 212, 0.36);
-  --key-rim-soft: rgba(255, 222, 204, 0.26);
-  --key-dish-shadow: rgba(0, 0, 0, 0.4);
+  --key-body-top: #745141;
+  --key-body-mid: #54392d;
+  --key-body-bottom: #24150f;
+  --key-skirt-top: rgba(160, 118, 98, 0.52);
+  --key-skirt-left: rgba(82, 55, 43, 0.86);
+  --key-skirt-right: rgba(44, 27, 20, 0.9);
+  --key-skirt-bottom: rgba(18, 10, 6, 0.95);
+  --key-dish-top: #482f24;
+  --key-dish-mid: #5a3e31;
+  --key-dish-bottom: #6c4c3d;
+  --key-ridge-light: rgba(218, 176, 154, 0.2);
+  --key-dish-inset-dark: rgba(14, 7, 4, 0.34);
+  --key-dish-inset-light: rgba(196, 152, 130, 0.22);
   --key-fg: #cde3e8;
 }
 
+/* โทนสีครีมทองสำหรับปุ่มยืนยัน ✦✦✦ / = */
 .gf-mech-key-confirm {
-  --key-top: #ffeda8;
-  --key-dish-light: #fff9d8;
-  --key-dish-dark: #f2d46c;
-  --key-wall-top: #fffbe3;
-  --key-wall-left: #edd06c;
-  --key-wall-right: #debe52;
-  --key-wall-bottom: #c09e36;
-  --key-base: #9c7e22;
-  --key-specular: rgba(255, 255, 242, 0.95);
-  --key-rim-soft: rgba(255, 252, 232, 0.78);
-  --key-dish-shadow: rgba(107, 11, 12, 0.18);
+  --key-body-top: #fff7cf;
+  --key-body-mid: #f7df8b;
+  --key-body-bottom: #bd9930;
+  --key-skirt-top: rgba(255, 254, 242, 0.92);
+  --key-skirt-left: rgba(240, 212, 118, 0.9);
+  --key-skirt-right: rgba(194, 158, 54, 0.8);
+  --key-skirt-bottom: rgba(132, 102, 18, 0.9);
+  --key-dish-top: #f5de8a;
+  --key-dish-mid: #ffeda8;
+  --key-dish-bottom: #fff7d4;
+  --key-ridge-light: rgba(255, 253, 236, 0.68);
+  --key-dish-inset-dark: rgba(122, 88, 12, 0.16);
+  --key-dish-inset-light: rgba(255, 254, 244, 0.72);
   --key-fg: #6b0b0c;
 }
 

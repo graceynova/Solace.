@@ -1,8 +1,8 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { FinanceAccount } from '../types/finance';
 
 export interface BankLogoPreset {
-  key: string; // e.g. 'bank:kbank'
+  key: string; // e.g. 'bank:kbank' or 'bank:custom-173...'
   labelTh: string;
   labelEn: string;
   shortMark: string;
@@ -10,6 +10,11 @@ export interface BankLogoPreset {
   textColor: string;
   accentColor?: string;
 }
+
+export const BANK_LOGO_PRESETS_STORAGE_KEY =
+  'grace_finance_bank_logo_presets_v1';
+export const BANK_LOGO_PRESETS_UPDATED_EVENT =
+  'gf-bank-logo-presets-updated';
 
 export const BANK_LOGO_PRESETS: BankLogoPreset[] = [
   {
@@ -110,6 +115,54 @@ export const BANK_LOGO_PRESETS: BankLogoPreset[] = [
   },
 ];
 
+export function loadBankLogoPresets(): BankLogoPreset[] {
+  if (typeof window === 'undefined') return [...BANK_LOGO_PRESETS];
+  try {
+    const raw = window.localStorage.getItem(BANK_LOGO_PRESETS_STORAGE_KEY);
+    if (!raw) return [...BANK_LOGO_PRESETS];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [...BANK_LOGO_PRESETS];
+    return parsed.filter(
+      (item): item is BankLogoPreset =>
+        Boolean(
+          item &&
+            typeof item === 'object' &&
+            typeof (item as BankLogoPreset).key === 'string' &&
+            typeof (item as BankLogoPreset).shortMark === 'string' &&
+            (item as BankLogoPreset).shortMark.trim().length > 0
+        )
+    );
+  } catch {
+    return [...BANK_LOGO_PRESETS];
+  }
+}
+
+export function saveBankLogoPresets(presets: BankLogoPreset[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      BANK_LOGO_PRESETS_STORAGE_KEY,
+      JSON.stringify(presets)
+    );
+    window.dispatchEvent(new Event(BANK_LOGO_PRESETS_UPDATED_EVENT));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function resetBankLogoPresets(): BankLogoPreset[] {
+  const defaults = [...BANK_LOGO_PRESETS];
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem(BANK_LOGO_PRESETS_STORAGE_KEY);
+      window.dispatchEvent(new Event(BANK_LOGO_PRESETS_UPDATED_EVENT));
+    } catch {
+      // ignore
+    }
+  }
+  return defaults;
+}
+
 export function isImageDataOrUrl(val?: string): boolean {
   if (!val || typeof val !== 'string') return false;
   return (
@@ -124,7 +177,11 @@ export function findBankLogoPreset(
   bankLogoUrl?: string
 ): BankLogoPreset | undefined {
   if (!bankLogoUrl) return undefined;
-  return BANK_LOGO_PRESETS.find((item) => item.key === bankLogoUrl);
+  const activeList = loadBankLogoPresets();
+  return (
+    activeList.find((item) => item.key === bankLogoUrl) ||
+    BANK_LOGO_PRESETS.find((item) => item.key === bankLogoUrl)
+  );
 }
 
 interface BankLogoBadgeProps {
@@ -140,6 +197,18 @@ export const BankLogoBadge: React.FC<BankLogoBadgeProps> = ({
   size = 'md',
   className = '',
 }) => {
+  const [, setRevision] = useState(0);
+
+  useEffect(() => {
+    const sync = () => setRevision((r) => r + 1);
+    window.addEventListener(BANK_LOGO_PRESETS_UPDATED_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(BANK_LOGO_PRESETS_UPDATED_EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
+
   const resolvedValue = (bankLogoUrl ?? account?.bankLogoUrl ?? '').trim();
 
   const sizeClasses =
@@ -149,7 +218,7 @@ export const BankLogoBadge: React.FC<BankLogoBadgeProps> = ({
         ? 'h-16 w-16 text-lg'
         : 'h-11 w-11 text-sm';
 
-  // 1. กรณีอัปโหลดรูปโลโก้ธนาคารเอง
+  // 1. กรณีอัปโหลดรูปโลโก้ธนาคารเอง (บีบอัดแล้ว)
   if (isImageDataOrUrl(resolvedValue)) {
     return (
       <div
@@ -164,9 +233,15 @@ export const BankLogoBadge: React.FC<BankLogoBadgeProps> = ({
     );
   }
 
-  // 2. กรณีเลือกโลโก้ธนาคารสำเร็จรูป (Preset)
+  // 2. กรณีเลือกตัวย่อธนาคาร (Preset หรือที่ผู้ใช้เพิ่ม/แก้ไขชื่อเอง)
   const preset = findBankLogoPreset(resolvedValue);
   if (preset) {
+    const dynamicTextSize =
+      preset.shortMark.length >= 5
+        ? 'text-[9px]'
+        : preset.shortMark.length === 4
+          ? 'text-[10px]'
+          : '';
     return (
       <div
         style={{
@@ -175,7 +250,7 @@ export const BankLogoBadge: React.FC<BankLogoBadgeProps> = ({
         }}
         className={`${sizeClasses} rounded-full ring-1 ring-black/10 flex items-center justify-center font-bold tracking-tight shrink-0 shadow-2xs select-none ${className}`.trim()}
       >
-        <span>{preset.shortMark}</span>
+        <span className={dynamicTextSize}>{preset.shortMark}</span>
       </div>
     );
   }
