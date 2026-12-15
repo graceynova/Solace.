@@ -593,20 +593,24 @@
     box-shadow 65ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-/* ==================== High-Profile Sculpted Keycaps (Soft Plush Shading + Balanced 8px Corners) ==================== */
+/* ==================== Wet-Glossy High-Profile Ceramic Keycaps (8px Outer / 5.5px Inner Corners) ==================== */
 .gf-mech-key {
-  --key-top: #faf8f3;
-  --key-dish-light: #ffffff;
-  --key-dish-dark: #e6e0d4;
-  --key-wall-top: #ffffff;
-  --key-wall-left: #eae3d6;
-  --key-wall-right: #dad2c2;
-  --key-wall-bottom: #bfb4a0;
-  --key-base: #9c917e;
-  --key-wall-sheen: rgba(255, 255, 255, 0.68);
-  --key-specular: rgba(255, 255, 255, 0.96);
-  --key-rim-soft: rgba(255, 255, 255, 0.82);
-  --key-dish-shadow: rgba(24, 24, 27, 0.18);
+  /* Default Ivory Porcelain Ceramic (#FAF8F3) */
+  --cer-wall-top: #ffffff;
+  --cer-wall-mid: #e8e1d4;
+  --cer-wall-bottom: #b9ae99;
+  --cer-lip: #8c806b;
+  --cer-crown-top: #fbf8f1;
+  --cer-crown-mid: #f2ece0;
+  --cer-crown-pool: #e4dbc9;
+  --cer-spec-hot: rgba(255, 255, 255, 0.98);
+  --cer-spec-mid: rgba(255, 255, 255, 0.72);
+  --cer-spec-soft: rgba(255, 255, 255, 0.42);
+  --cer-rim-bounce: rgba(255, 252, 244, 0.64);
+  --cer-ridge-glaze: rgba(255, 255, 255, 0.78);
+  --cer-skirt-shade: rgba(74, 65, 50, 0.48);
+  --cer-crown-cast: rgba(58, 50, 38, 0.34);
+  --cer-dish-depth: rgba(94, 83, 64, 0.18);
   --key-fg: #18181b;
 
   position: relative;
@@ -614,175 +618,252 @@
   z-index: 1;
   border: 0;
   border-radius: 8px !important;
-  padding: 0 6px 7px 6px;
+  padding: 0 6px 9px 6px;
   color: var(--key-fg);
   background:
-    linear-gradient(180deg, var(--key-wall-top) 0%, transparent 24%),
-    linear-gradient(0deg, var(--key-wall-bottom) 0%, transparent 38%),
-    linear-gradient(
-      90deg,
-      var(--key-wall-left) 0%,
-      transparent 22%,
-      transparent 78%,
-      var(--key-wall-right) 100%
+    /* แสงสะท้อนขอบล่างของผนังเคลือบเซรามิก */
+    radial-gradient(
+      82% 20% at 50% 94%,
+      var(--cer-rim-bounce) 0%,
+      transparent 74%
     ),
+    /* แสงสะท้อนโค้งนุ่มบริเวณไหล่บนซ้าย */
+    radial-gradient(
+      70% 44% at 18% 8%,
+      var(--cer-spec-mid) 0%,
+      transparent 66%
+    ),
+    /* ผนังลาดทรงสูง 4 ด้านแบบเคลือบเซรามิกหนาฉ่ำ */
     linear-gradient(
       180deg,
-      var(--key-wall-top) 0%,
-      var(--key-wall-left) 36%,
-      var(--key-wall-right) 68%,
-      var(--key-wall-bottom) 100%
+      var(--cer-wall-top) 0%,
+      var(--cer-wall-mid) 40%,
+      var(--cer-wall-bottom) 84%,
+      var(--cer-lip) 100%
     );
   box-shadow:
-    inset 0 2px 2.5px var(--key-wall-sheen),
-    inset 0 -3.5px 5.5px rgba(0, 0, 0, 0.25),
-    0 3.5px 0 0 var(--key-base),
-    0 7px 14px -2px rgba(24, 24, 27, 0.34),
-    0 2px 4px rgba(24, 24, 27, 0.2);
+    inset 0 2px 2px var(--cer-spec-hot),
+    inset 3.5px 0 5px -1px var(--cer-spec-mid),
+    inset -4px 0 6px -1px var(--cer-skirt-shade),
+    inset 0 -3px 4px rgba(0, 0, 0, 0.24),
+    inset 0 -9px 11px -3px var(--cer-skirt-shade),
+    /* ฐานความสูง High-Profile + เงาซุกใต้ฐานที่หนาและลึก */
+    0 3.5px 0 0 var(--cer-lip),
+    0 5px 6px -1px rgba(18, 15, 12, 0.38),
+    0 10px 16px -4px rgba(18, 15, 12, 0.34);
   transform: translate3d(0, 0, 0) scale(1);
   transition:
-    transform 340ms cubic-bezier(0.22, 1.5, 0.36, 1),
-    box-shadow 340ms cubic-bezier(0.22, 1.5, 0.36, 1),
+    transform 290ms cubic-bezier(0.22, 1.48, 0.36, 1),
+    box-shadow 290ms cubic-bezier(0.22, 1.48, 0.36, 1),
     filter 160ms ease;
   will-change: transform, box-shadow;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
 
-/* เงาไล่เฉดนุ่มทั่วผนังปุ่ม (ไม่มีเส้นรอยพับมุมทแยงแข็ง) */
-.gf-mech-key::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -2;
-  border-radius: 8px;
-  background: linear-gradient(
-    162deg,
-    rgba(255, 255, 255, 0.36) 0%,
-    rgba(255, 255, 255, 0.06) 34%,
-    rgba(0, 0, 0, 0.02) 62%,
-    rgba(0, 0, 0, 0.22) 100%
-  );
-  pointer-events: none;
-}
-
-/* หน้าปุ่มด้านบน (Sculpted Top Dish + มุม 5.5px กระชับสมดุล) */
+/* หน้าปุ่มเซรามิกทรงสูง (มุม 5.5px + เงาเคลือบฉ่ำวาวแบบเดิม) */
 .gf-mech-key::before {
   content: "";
   position: absolute;
-  inset: 5.5px 8px 12.5px 8px;
-  z-index: -1;
+  inset: 3px 7.5px 12px 7.5px;
+  z-index: -2;
   border-radius: 5.5px;
-  background: radial-gradient(
-    115% 92% at 50% 16%,
-    var(--key-dish-light) 0%,
-    var(--key-top) 48%,
-    var(--key-dish-dark) 100%
-  );
+  background:
+    radial-gradient(
+      95% 88% at 52% 64%,
+      var(--cer-crown-mid) 0%,
+      var(--cer-crown-pool) 100%
+    ),
+    linear-gradient(
+      165deg,
+      var(--cer-crown-top) 0%,
+      var(--cer-crown-mid) 48%,
+      var(--cer-crown-pool) 100%
+    );
   box-shadow:
-    0 0 0 1px var(--key-rim-soft),
-    inset 0 3px 5px var(--key-specular),
-    inset 0 -4px 7px var(--key-dish-shadow),
-    0 3px 7px rgba(0, 0, 0, 0.22);
+    /* สันโค้งเคลือบเงารอบหน้าปุ่ม */
+    0 0 0 1px var(--cer-ridge-glaze),
+    inset 0 2px 3px var(--cer-spec-hot),
+    inset 2px 0 3px var(--cer-spec-mid),
+    inset 0 -3px 5px var(--cer-dish-depth),
+    /* เงาตกกระทบจากหน้าปุ่มที่ยกสูงลงบนผนังลาดด้านล่าง */
+    0 5px 8px -1px var(--cer-crown-cast),
+    0 1.5px 2px rgba(0, 0, 0, 0.16);
   pointer-events: none;
-  transition: inset 100ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: inset 110ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ชั้นเคลือบแก้วเซรามิกฉ่ำวาว (Liquid Clearcoat Specular Catchlights) */
+.gf-mech-key::after {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  z-index: -1;
+  border-radius: 7px;
+  background:
+    /* 1. จุดแสงสะท้อนเคลือบแก้วคมชัดบริเวณมุมโค้งบนซ้าย */
+    radial-gradient(
+      26% 11% at 22% 11%,
+      var(--cer-spec-hot) 0%,
+      var(--cer-spec-mid) 44%,
+      transparent 76%
+    ),
+    /* 2. แถบแสงมันวาวพาดตามสันโค้งด้านบนของหน้าปุ่ม */
+    radial-gradient(
+      62% 10% at 54% 9%,
+      var(--cer-spec-mid) 0%,
+      var(--cer-spec-soft) 48%,
+      transparent 80%
+    ),
+    /* 3. จุดแสงสะท้อนเสริมบริเวณไหล่บนขวา */
+    radial-gradient(
+      12% 8% at 86% 14%,
+      var(--cer-spec-mid) 0%,
+      transparent 74%
+    ),
+    /* 4. แสงแก้วสะท้อนโค้งบางบริเวณขอบล่างของหน้าปุ่ม */
+    radial-gradient(
+      56% 7% at 50% 73%,
+      var(--cer-spec-soft) 0%,
+      transparent 78%
+    ),
+    /* 5. เคลือบเงาแก้วเฉียงบางๆ ทั่วทั้งเม็ดปุ่ม */
+    linear-gradient(
+      142deg,
+      rgba(255, 255, 255, 0.34) 0%,
+      rgba(255, 255, 255, 0.08) 26%,
+      transparent 48%,
+      rgba(0, 0, 0, 0.03) 76%,
+      rgba(0, 0, 0, 0.15) 100%
+    );
+  pointer-events: none;
 }
 
 .gf-mech-key > * {
   position: relative;
-  z-index: 1;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.32);
 }
 
 .gf-mech-key:hover {
   z-index: 10;
-  filter: brightness(1.03);
+  filter: brightness(1.035);
   transform: translate3d(0, -1.5px, 0) scale(1.015);
   box-shadow:
-    inset 0 2px 2.5px var(--key-wall-sheen),
-    inset 0 -3.5px 5.5px rgba(0, 0, 0, 0.25),
-    0 4.5px 0 0 var(--key-base),
-    0 10px 18px -2px rgba(24, 24, 27, 0.38),
-    0 2.5px 5px rgba(24, 24, 27, 0.24);
+    inset 0 2px 2.5px var(--cer-spec-hot),
+    inset 3.5px 0 5px -1px var(--cer-spec-mid),
+    inset -4px 0 6px -1px var(--cer-skirt-shade),
+    inset 0 -3px 4px rgba(0, 0, 0, 0.24),
+    inset 0 -9.5px 11px -3px var(--cer-skirt-shade),
+    0 4.5px 0 0 var(--cer-lip),
+    0 7px 8px -1px rgba(18, 15, 12, 0.4),
+    0 13px 20px -4px rgba(18, 15, 12, 0.38);
 }
 
 .gf-mech-key:active {
   z-index: 10;
-  transform: translate3d(0, 3.5px, 0) scale(0.952);
+  transform: translate3d(0, 3.5px, 0) scale(0.955);
   box-shadow:
-    inset 0 1.5px 2px var(--key-wall-sheen),
-    inset 0 -2px 3.5px rgba(0, 0, 0, 0.22),
-    0 1px 0 0 var(--key-base),
-    0 2px 5px -1px rgba(24, 24, 27, 0.28);
+    inset 0 1.5px 2px var(--cer-spec-hot),
+    inset 3px 0 4px -1px var(--cer-spec-mid),
+    inset -3px 0 5px -1px var(--cer-skirt-shade),
+    inset 0 -2px 3px rgba(0, 0, 0, 0.24),
+    inset 0 -6px 8px -3px var(--cer-skirt-shade),
+    0 0.5px 0 0 var(--cer-lip),
+    0 2px 4px rgba(18, 15, 12, 0.34);
   transition:
     transform 55ms cubic-bezier(0.2, 0, 0, 1),
     box-shadow 55ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .gf-mech-key:active::before {
-  inset: 6.5px 8px 10px 8px;
+  inset: 5px 7.5px 10px 7.5px;
 }
 
+/* โทนสีฟ้าหม่นเคลือบเซรามิกฉ่ำวาว (+, -, ×, ÷) */
 .gf-mech-key-op {
-  --key-top: #cde3e8;
-  --key-dish-light: #e7f5f8;
-  --key-dish-dark: #b0ced6;
-  --key-wall-top: #eef8fa;
-  --key-wall-left: #b7d4dc;
-  --key-wall-right: #a3c3cd;
-  --key-wall-bottom: #83aab6;
-  --key-base: #628894;
-  --key-wall-sheen: rgba(255, 255, 255, 0.62);
-  --key-specular: rgba(255, 255, 255, 0.9);
-  --key-rim-soft: rgba(255, 255, 255, 0.72);
-  --key-dish-shadow: rgba(45, 18, 13, 0.16);
+  --cer-wall-top: #f2fbfd;
+  --cer-wall-mid: #b8d7e0;
+  --cer-wall-bottom: #78a3b1;
+  --cer-lip: #537c8a;
+  --cer-crown-top: #e2f2f6;
+  --cer-crown-mid: #cce3e9;
+  --cer-crown-pool: #aecdd6;
+  --cer-spec-hot: rgba(255, 255, 255, 0.98);
+  --cer-spec-mid: rgba(244, 253, 255, 0.74);
+  --cer-spec-soft: rgba(235, 250, 255, 0.42);
+  --cer-rim-bounce: rgba(224, 246, 252, 0.56);
+  --cer-ridge-glaze: rgba(245, 253, 255, 0.76);
+  --cer-skirt-shade: rgba(42, 78, 92, 0.52);
+  --cer-crown-cast: rgba(34, 66, 78, 0.36);
+  --cer-dish-depth: rgba(42, 74, 86, 0.2);
   --key-fg: #2d120d;
 }
 
+/* โทนสีแดงเบอร์กันดีเข้มเคลือบเซรามิกฉ่ำวาว (ปุ่มลบหน้ายิ้ม X-Eyes) */
 .gf-mech-key-delete {
-  --key-top: #6b0b0c;
-  --key-dish-light: #91191b;
-  --key-dish-dark: #4c0506;
-  --key-wall-top: #9e2123;
-  --key-wall-left: #590809;
-  --key-wall-right: #470506;
-  --key-wall-bottom: #310304;
-  --key-base: #1c0102;
-  --key-wall-sheen: rgba(255, 200, 196, 0.34);
-  --key-specular: rgba(255, 205, 200, 0.38);
-  --key-rim-soft: rgba(255, 180, 175, 0.28);
-  --key-dish-shadow: rgba(0, 0, 0, 0.44);
+  --cer-wall-top: #c23337;
+  --cer-wall-mid: #740d0f;
+  --cer-wall-bottom: #3a0304;
+  --cer-lip: #1d0102;
+  --cer-crown-top: #991a1e;
+  --cer-crown-mid: #6e0b0d;
+  --cer-crown-pool: #4d0405;
+  --cer-spec-hot: rgba(255, 246, 246, 0.94);
+  --cer-spec-mid: rgba(255, 214, 212, 0.54);
+  --cer-spec-soft: rgba(255, 194, 190, 0.26);
+  --cer-rim-bounce: rgba(235, 96, 98, 0.36);
+  --cer-ridge-glaze: rgba(255, 198, 194, 0.42);
+  --cer-skirt-shade: rgba(14, 0, 1, 0.74);
+  --cer-crown-cast: rgba(12, 0, 0, 0.6);
+  --cer-dish-depth: rgba(18, 0, 0, 0.44);
   --key-fg: #fff8ca;
 }
 
+.gf-mech-key-delete > * {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+/* โทนสีน้ำตาลเอสเปรสโซเคลือบเซรามิกฉ่ำวาว (ปุ่ม Today / C) */
 .gf-mech-key-date {
-  --key-top: #54392d;
-  --key-dish-light: #745141;
-  --key-dish-dark: #3b261d;
-  --key-wall-top: #805b4a;
-  --key-wall-left: #462e24;
-  --key-wall-right: #37231b;
-  --key-wall-bottom: #251610;
-  --key-base: #150b07;
-  --key-wall-sheen: rgba(255, 224, 206, 0.32);
-  --key-specular: rgba(255, 228, 212, 0.36);
-  --key-rim-soft: rgba(255, 222, 204, 0.26);
-  --key-dish-shadow: rgba(0, 0, 0, 0.4);
+  --cer-wall-top: #9c705c;
+  --cer-wall-mid: #5a3d30;
+  --cer-wall-bottom: #2e1c14;
+  --cer-lip: #170c08;
+  --cer-crown-top: #785343;
+  --cer-crown-mid: #563a2e;
+  --cer-crown-pool: #3c261d;
+  --cer-spec-hot: rgba(255, 249, 245, 0.92);
+  --cer-spec-mid: rgba(248, 222, 208, 0.5);
+  --cer-spec-soft: rgba(242, 206, 188, 0.24);
+  --cer-rim-bounce: rgba(206, 152, 126, 0.34);
+  --cer-ridge-glaze: rgba(244, 214, 198, 0.38);
+  --cer-skirt-shade: rgba(12, 5, 2, 0.7);
+  --cer-crown-cast: rgba(10, 4, 2, 0.56);
+  --cer-dish-depth: rgba(16, 7, 3, 0.42);
   --key-fg: #cde3e8;
 }
 
+.gf-mech-key-date > * {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+/* โทนสีครีมทองเคลือบเซรามิกฉ่ำวาว (ปุ่มยืนยัน ✦✦✦ / =) */
 .gf-mech-key-confirm {
-  --key-top: #ffeda8;
-  --key-dish-light: #fff9d8;
-  --key-dish-dark: #f2d46c;
-  --key-wall-top: #fffbe3;
-  --key-wall-left: #edd06c;
-  --key-wall-right: #debe52;
-  --key-wall-bottom: #c09e36;
-  --key-base: #9c7e22;
-  --key-wall-sheen: rgba(255, 254, 238, 0.76);
-  --key-specular: rgba(255, 255, 242, 0.95);
-  --key-rim-soft: rgba(255, 252, 232, 0.78);
-  --key-dish-shadow: rgba(107, 11, 12, 0.18);
+  --cer-wall-top: #fffde8;
+  --cer-wall-mid: #f6dc80;
+  --cer-wall-bottom: #c9a234;
+  --cer-lip: #967518;
+  --cer-crown-top: #fff8d2;
+  --cer-crown-mid: #ffeca2;
+  --cer-crown-pool: #efd064;
+  --cer-spec-hot: rgba(255, 255, 250, 0.98);
+  --cer-spec-mid: rgba(255, 253, 236, 0.78);
+  --cer-spec-soft: rgba(255, 248, 214, 0.48);
+  --cer-rim-bounce: rgba(255, 246, 198, 0.62);
+  --cer-ridge-glaze: rgba(255, 253, 235, 0.82);
+  --cer-skirt-shade: rgba(120, 86, 10, 0.5);
+  --cer-crown-cast: rgba(104, 72, 8, 0.36);
+  --cer-dish-depth: rgba(132, 96, 14, 0.22);
   --key-fg: #6b0b0c;
 }
 
