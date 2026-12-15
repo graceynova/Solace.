@@ -5,6 +5,7 @@ import {
   PRESET_CATEGORY_POOL,
   PresetCategoryTemplate,
 } from '../data/presetCategories';
+import { uploadCompressedMediaFile } from '../lib/cloudStorage';
 import { useFinance } from '../store/financeStore';
 import {
   CategoryKind,
@@ -48,7 +49,7 @@ type UnusedPoolEntry =
     };
 
 const GRID_COLS = 4;
-const MAX_ICON_BYTES = 2 * 1024 * 1024; // 2 MB
+const MAX_RAW_ICON_BYTES = 10 * 1024 * 1024; // รับไฟล์ต้นฉบับสูงสุด 10 MB แล้วบีบอัดเหลือ ~5-15 KB
 const HIDDEN_PRESETS_STORAGE_PREFIX =
   'grace_finance_hidden_preset_categories_v1_';
 
@@ -100,6 +101,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
   const {
     state,
     activeProfile,
+    authUserId,
     addCategory,
     updateCategory,
     deleteCategory,
@@ -120,6 +122,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
   );
   const [subView, setSubView] = useState<ModalSubView>('list');
   const [expandedCatId, setExpandedCatId] = useState<string | null>(null);
+  const [isUploadingIcon, setIsUploadingIcon] = useState<boolean>(false);
 
   // รายการ Preset Key ที่ผู้ใช้กดลบออกในโปรไฟล์นี้
   const [hiddenPresetKeys, setHiddenPresetKeys] = useState<string[]>(() =>
@@ -303,14 +306,12 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
     return result;
   }, [profileCategories, activeSide, hiddenSet]);
 
-  // นับจำนวนพรีเซตฝั่งปัจจุบันที่เคยถูกลบไป เพื่อแสดงปุ่มกู้คืนเมื่อจำเป็น
   const hiddenCountForActiveSide = useMemo(() => {
     return PRESET_CATEGORY_POOL.filter(
       (p) => p.type === activeSide && hiddenSet.has(p.presetKey)
     ).length;
   }, [activeSide, hiddenSet]);
 
-  // แบ่ง In-use categories เป็นแถวละ 4 คอลัมน์
   const inUseRows = useMemo(() => {
     const rows: FinanceCategory[][] = [];
     for (let i = 0; i < inUseCategories.length; i += GRID_COLS) {
@@ -421,7 +422,8 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
     setDragOverId(null);
   };
 
-  const handleImageFileSelect = (
+  // บีบอัดไอคอนเหลือ 160×160 px (คงพื้นหลังใส) แล้วอัปโหลดขึ้น Supabase Storage
+  const handleImageFileSelect = async (
     file: File | undefined,
     target: 'category' | 'edit-category' | 'subcategory'
   ) => {
@@ -436,36 +438,50 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
       else setSubCreateError(msg);
       return;
     }
-    if (file.size > MAX_ICON_BYTES) {
+    if (file.size > MAX_RAW_ICON_BYTES) {
       const msg =
         lang === 'th'
-          ? 'ขนาดรูปไอคอนต้องไม่เกิน 2MB'
-          : 'Icon image must be under 2MB';
+          ? 'ขนาดไฟล์ต้นฉบับเกิน 10 MB กรุณาเลือกรูปที่เล็กลง'
+          : 'Original image must be under 10 MB';
       if (target === 'category') setCreateError(msg);
       else if (target === 'edit-category') setEditError(msg);
       else setSubCreateError(msg);
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        if (target === 'category') {
-          setNewCatIconType('custom');
-          setNewCatIconValue(reader.result);
-          setCreateError('');
-        } else if (target === 'edit-category') {
-          setEditCatIconType('custom');
-          setEditCatIconValue(reader.result);
-          setEditError('');
-        } else {
-          setNewSubIconType('custom');
-          setNewSubIconValue(reader.result);
-          setSubCreateError('');
-        }
+    setIsUploadingIcon(true);
+    try {
+      const uploaded = await uploadCompressedMediaFile({
+        userId: authUserId,
+        file,
+        folder: 'icons',
+        preset: 'icon',
+      });
+
+      if (target === 'category') {
+        setNewCatIconType('custom');
+        setNewCatIconValue(uploaded.url);
+        setCreateError('');
+      } else if (target === 'edit-category') {
+        setEditCatIconType('custom');
+        setEditCatIconValue(uploaded.url);
+        setEditError('');
+      } else {
+        setNewSubIconType('custom');
+        setNewSubIconValue(uploaded.url);
+        setSubCreateError('');
       }
-    };
-    reader.readAsDataURL(file);
+    } catch {
+      const msg =
+        lang === 'th'
+          ? 'ไม่สามารถอัปโหลดรูปไอคอนได้ กรุณาลองอีกครั้ง'
+          : 'Could not upload icon image. Please try again.';
+      if (target === 'category') setCreateError(msg);
+      else if (target === 'edit-category') setEditError(msg);
+      else setSubCreateError(msg);
+    } finally {
+      setIsUploadingIcon(false);
+    }
   };
 
   const handleOpenCreateCategory = () => {
@@ -620,8 +636,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
       <div
         onClick={(e) => e.stopPropagation()}
         style={{
-          animation:
-            'catModalPop 220ms cubic-bezier(0.22, 1, 0.36, 1) both',
+          animation: 'catModalPop 220ms cubic-bezier(0.22, 1, 0.36, 1) both',
         }}
         className="w-full max-w-[540px] max-h-[88dvh] rounded-[30px] bg-white ring-1 ring-[#18181B]/10 shadow-2xl flex flex-col overflow-hidden"
       >
@@ -759,7 +774,6 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                                     isDragOver ? 'scale-105' : ''
                                   }`}
                                 >
-                                  {/* ปุ่ม - มุมซ้ายบน (ย้ายลง Not used) */}
                                   <button
                                     type="button"
                                     onClick={(e) => {
@@ -780,7 +794,6 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                                     −
                                   </button>
 
-                                  {/* ปุ่มแก้ไข ✎ มุมขวาบน */}
                                   <button
                                     type="button"
                                     onClick={(e) => {
@@ -798,7 +811,6 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                                     ✎
                                   </button>
 
-                                  {/* ช่องไอคอนหลัก */}
                                   <button
                                     type="button"
                                     onClick={() =>
@@ -829,7 +841,6 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                             })}
                           </div>
 
-                          {/* กล่องจัดการ Subcategories ใต้แถวที่เลือก */}
                           {expandedInThisRow && (
                             <div className="rounded-2xl bg-[#F7F7F6] p-3.5 ring-1 ring-[#18181B]/8 space-y-2.5">
                               <div className="flex items-center justify-between gap-2">
@@ -947,7 +958,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                 </div>
               )}
 
-              {/* ---------- SECTION B: NOT USED (พร้อมปุ่มลบพรีเซตรายตัว + โหมดติ๊กเลือกหลายรายการ) ---------- */}
+              {/* ---------- SECTION B: NOT USED ---------- */}
               <div className="space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -1003,7 +1014,6 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                   </div>
                 </div>
 
-                {/* แถบเครื่องมือเมื่อเปิดโหมดเลือกหลายพรีเซต */}
                 {selectUnusedMode && unusedEntries.length > 0 && (
                   <div className="rounded-2xl bg-[#F7F7F6] px-3.5 py-2.5 ring-1 ring-[#18181B]/8 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <button
@@ -1079,7 +1089,6 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                         >
                           {!selectUnusedMode ? (
                             <>
-                              {/* ปุ่ม + มุมซ้ายบน (ย้ายขึ้นไปใช้งาน In use) */}
                               <button
                                 type="button"
                                 onClick={() => {
@@ -1103,7 +1112,6 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                                 +
                               </button>
 
-                              {/* ปุ่ม ✕ มุมขวาบน (ลบหมวดหมู่พรีเซตนี้ออก) */}
                               <button
                                 type="button"
                                 onClick={() => deleteUnusedItems([entry])}
@@ -1119,7 +1127,6 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                               </button>
                             </>
                           ) : (
-                            /* ตัวบอกสถานะติ๊กเลือกในโหมด Select */
                             <span
                               className={`pointer-events-none absolute -top-1.5 right-1 sm:right-2 z-10 h-5 w-5 rounded-full text-[10px] flex items-center justify-center shadow-2xs transition ${
                                 isChecked
@@ -1131,7 +1138,6 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                             </span>
                           )}
 
-                          {/* ช่องไอคอนพรีเซต */}
                           <button
                             type="button"
                             onClick={() => {
@@ -1228,15 +1234,20 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
               <label className="inline-flex items-center gap-2 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] px-3.5 py-1.5 text-xs text-[#18181B] ring-1 ring-[#18181B]/10 cursor-pointer">
                 <span>🖼</span>
                 <span>
-                  {lang === 'th'
-                    ? 'อัปโหลดรูปไอคอนเอง'
-                    : 'Upload Custom Icon'}
+                  {isUploadingIcon
+                    ? lang === 'th'
+                      ? 'กำลังบีบอัดรูป...'
+                      : 'Compressing...'
+                    : lang === 'th'
+                      ? 'อัปโหลดรูปไอคอนเอง'
+                      : 'Upload Custom Icon'}
                 </span>
                 <input
                   type="file"
                   accept="image/*"
+                  disabled={isUploadingIcon}
                   onChange={(e) =>
-                    handleImageFileSelect(e.target.files?.[0], 'category')
+                    void handleImageFileSelect(e.target.files?.[0], 'category')
                   }
                   className="hidden"
                 />
@@ -1293,7 +1304,8 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
 
             <button
               type="submit"
-              className="w-full rounded-2xl gf-tactile-dark py-3 text-xs sm:text-sm text-white cursor-pointer"
+              disabled={isUploadingIcon}
+              className="w-full rounded-2xl gf-tactile-dark py-3 text-xs sm:text-sm text-white cursor-pointer disabled:opacity-60"
             >
               {lang === 'th' ? 'บันทึกหมวดหมู่' : 'Save Category'}
             </button>
@@ -1338,15 +1350,23 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
               <label className="inline-flex items-center gap-2 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] px-3.5 py-1.5 text-xs text-[#18181B] ring-1 ring-[#18181B]/10 cursor-pointer">
                 <span>🖼</span>
                 <span>
-                  {lang === 'th'
-                    ? 'เปลี่ยนรูปไอคอนเอง'
-                    : 'Upload Custom Icon'}
+                  {isUploadingIcon
+                    ? lang === 'th'
+                      ? 'กำลังบีบอัดรูป...'
+                      : 'Compressing...'
+                    : lang === 'th'
+                      ? 'เปลี่ยนรูปไอคอนเอง'
+                      : 'Upload Custom Icon'}
                 </span>
                 <input
                   type="file"
                   accept="image/*"
+                  disabled={isUploadingIcon}
                   onChange={(e) =>
-                    handleImageFileSelect(e.target.files?.[0], 'edit-category')
+                    void handleImageFileSelect(
+                      e.target.files?.[0],
+                      'edit-category'
+                    )
                   }
                   className="hidden"
                 />
@@ -1404,7 +1424,8 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
 
             <button
               type="submit"
-              className="w-full rounded-2xl gf-tactile-dark py-3 text-xs sm:text-sm text-white cursor-pointer"
+              disabled={isUploadingIcon}
+              className="w-full rounded-2xl gf-tactile-dark py-3 text-xs sm:text-sm text-white cursor-pointer disabled:opacity-60"
             >
               {lang === 'th' ? 'บันทึกการแก้ไข' : 'Save Changes'}
             </button>
@@ -1458,15 +1479,23 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
               <label className="inline-flex items-center gap-2 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] px-3.5 py-1.5 text-xs text-[#18181B] ring-1 ring-[#18181B]/10 cursor-pointer">
                 <span>🖼</span>
                 <span>
-                  {lang === 'th'
-                    ? 'อัปโหลดรูปไอคอนเอง'
-                    : 'Upload Custom Icon'}
+                  {isUploadingIcon
+                    ? lang === 'th'
+                      ? 'กำลังบีบอัดรูป...'
+                      : 'Compressing...'
+                    : lang === 'th'
+                      ? 'อัปโหลดรูปไอคอนเอง'
+                      : 'Upload Custom Icon'}
                 </span>
                 <input
                   type="file"
                   accept="image/*"
+                  disabled={isUploadingIcon}
                   onChange={(e) =>
-                    handleImageFileSelect(e.target.files?.[0], 'subcategory')
+                    void handleImageFileSelect(
+                      e.target.files?.[0],
+                      'subcategory'
+                    )
                   }
                   className="hidden"
                 />
@@ -1508,7 +1537,8 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
 
             <button
               type="submit"
-              className="w-full rounded-2xl gf-tactile-dark py-3 text-xs sm:text-sm text-white cursor-pointer"
+              disabled={isUploadingIcon}
+              className="w-full rounded-2xl gf-tactile-dark py-3 text-xs sm:text-sm text-white cursor-pointer disabled:opacity-60"
             >
               {lang === 'th' ? 'บันทึกหมวดหมู่ย่อย' : 'Save Subcategory'}
             </button>

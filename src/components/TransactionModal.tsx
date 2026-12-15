@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { uploadCompressedMediaFile } from '../lib/cloudStorage';
 import { useFinance } from '../store/financeStore';
 import { getTodayDateString } from '../store/seedData';
 import {
@@ -38,7 +39,7 @@ export interface TransactionModalProps {
 
 const GRID_COLS = 4;
 const MAX_RECEIPT_IMAGES = 3;
-const MAX_RECEIPT_BYTES = 2 * 1024 * 1024;
+const MAX_RECEIPT_BYTES = 15 * 1024 * 1024; // รับไฟล์สลิปจากกล้องมือถือสูงสุด 15 MB แล้วบีบอัดอัตโนมัติ
 
 function getCategoryLabel(
   cat: { name?: string; nameEn?: string; id?: string } | undefined,
@@ -94,6 +95,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const {
     state,
     activeProfile,
+    authUserId,
     switchProfile,
     addTransaction,
     updateTransaction,
@@ -140,8 +142,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [timeStr, setTimeStr] = useState<string>('');
   const [note, setNote] = useState<string>('');
   const [receiptImages, setReceiptImages] = useState<string[]>([]);
+  const [isUploadingReceipt, setIsUploadingReceipt] = useState<boolean>(false);
 
-  // Transfer Fee states (ตรงตามวิดีโอ)
+  // Transfer Fee states
   const [feeAmount, setFeeAmount] = useState<number>(0);
   const [feePayer, setFeePayer] = useState<'payment' | 'receive'>('payment');
   const [feeModalOpen, setFeeModalOpen] = useState<boolean>(false);
@@ -215,6 +218,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     setFeeModalOpen(false);
     setFeeCalcOpen(false);
     setInspectReceiptUrl(null);
+    setIsUploadingReceipt(false);
 
     if (targetTx) {
       setType(targetTx.type);
@@ -381,28 +385,42 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     );
   };
 
-  const handleAddReceiptFiles = (files: FileList | null) => {
+  // บีบอัดรูปสลิป/ใบเสร็จ (สูงสุด 1200px ~80-150 KB) แล้วอัปโหลดขึ้น Supabase Storage อัตโนมัติ
+  const handleAddReceiptFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const remainingSlots = MAX_RECEIPT_IMAGES - receiptImages.length;
     if (remainingSlots <= 0) return;
 
-    const selectedFiles = Array.from(files).slice(0, remainingSlots);
-    selectedFiles.forEach((file) => {
-      if (!file.type.startsWith('image/') || file.size > MAX_RECEIPT_BYTES) {
-        return;
+    const selectedFiles = Array.from(files)
+      .slice(0, remainingSlots)
+      .filter(
+        (file) =>
+          file.type.startsWith('image/') && file.size <= MAX_RECEIPT_BYTES
+      );
+
+    if (selectedFiles.length === 0) return;
+
+    setIsUploadingReceipt(true);
+    try {
+      const uploadedUrls: string[] = [];
+      for (const file of selectedFiles) {
+        const uploaded = await uploadCompressedMediaFile({
+          userId: authUserId,
+          file,
+          folder: 'receipts',
+          preset: 'receipt',
+        });
+        uploadedUrls.push(uploaded.url);
       }
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          setReceiptImages((prev) =>
-            prev.length < MAX_RECEIPT_IMAGES
-              ? [...prev, reader.result as string]
-              : prev
-          );
-        }
-      };
-      reader.readAsDataURL(file);
-    });
+
+      if (uploadedUrls.length > 0) {
+        setReceiptImages((prev) =>
+          [...prev, ...uploadedUrls].slice(0, MAX_RECEIPT_IMAGES)
+        );
+      }
+    } finally {
+      setIsUploadingReceipt(false);
+    }
   };
 
   const handleRemoveReceiptImage = (index: number) => {
@@ -466,7 +484,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         state.categories[0]?.id ||
         'cat-salary';
 
-      // กรณีโอนจากบัญชีภายนอกเข้าบัญชีของเรา
       if (isFromExternal && !isToExternal) {
         addTransaction({
           type: 'income',
@@ -486,7 +503,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           receiptImages: receiptImages.length > 0 ? receiptImages : undefined,
         });
       } else if (!isFromExternal && isToExternal) {
-        // กรณีโอนจากบัญชีของเราออกไปบัญชีภายนอก
         addTransaction({
           type: 'expense',
           amount: numericAmount,
@@ -505,7 +521,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           receiptImages: receiptImages.length > 0 ? receiptImages : undefined,
         });
       } else {
-        // กรณีโอนระหว่างบัญชีในระบบ
         const transferPayload = {
           type: 'transfer' as const,
           amount: numericAmount,
@@ -528,7 +543,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         }
       }
 
-      // หากกำหนดค่าธรรมเนียมการโอน (Fee > 0) ให้สร้างรายการหักจากบัญชีที่เลือกไว้
       if (feeAmount > 0) {
         const feeTargetAccountId =
           feePayer === 'receive' && !isToExternal
@@ -571,6 +585,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       amount: numericAmount,
       currency,
       exchangeRateToBase: isForeignCurrency ? effectiveRateToBase : 1,
+      baseAmount:
+        isForeignCurrency && customBaseAmount !== null
+          ? customBaseAmount
+          : undefined,
       accountId,
       toAccountId: undefined,
       categoryId: fallbackCategoryId,
@@ -739,8 +757,16 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               </div>
             )}
 
+            {isUploadingReceipt && (
+              <div className="rounded-2xl bg-[#F7F7F6] px-3.5 py-2 text-xs text-[#52525B] ring-1 ring-[#18181B]/8">
+                {lang === 'th'
+                  ? 'กำลังบีบอัดและแนบรูปสลิป...'
+                  : 'Compressing & uploading receipt...'}
+              </div>
+            )}
+
             {type === 'transfer' ? (
-              /* ==================== TRANSFER CARD (ตรงตามวิดีโอ 00:02 - 00:08) ==================== */
+              /* ==================== TRANSFER CARD ==================== */
               <div className="pt-4 pb-2">
                 <div className="rounded-[28px] bg-[#F7F7F6] px-4 py-6 sm:p-7 ring-1 ring-[#18181B]/8 grid grid-cols-11 items-start gap-2">
                   {/* Left: Payment account */}
@@ -997,10 +1023,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             )}
           </div>
 
-          {/* ==================== 3. FLOATING QUICK-ACTION BAR (เหนือเครื่องคิดเลข) ==================== */}
+          {/* ==================== 3. FLOATING QUICK-ACTION BAR ==================== */}
           <div className="shrink-0 bg-white px-3.5 sm:px-4 pt-2 pb-2.5 border-t border-[#18181B]/6">
             {type === 'transfer' ? (
-              /* แถบปุ่ม Tag + Fee ฝั่งซ้ายตามวิดีโอ */
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -1039,7 +1064,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 </button>
               </div>
             ) : (
-              /* แถบปุ่มเลือกบัญชี + FX + ไอคอน Tag ขวาสุด สำหรับ Expense / Income */
               <div className="flex items-center gap-2">
                 <div className="flex items-center gap-2 min-w-0 flex-1 overflow-x-auto no-scrollbar">
                   <button
@@ -1130,7 +1154,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               date={date}
               onOpenDatePicker={() => setDatePickerOpen(true)}
               receiptImages={receiptImages}
-              onAddReceiptFiles={handleAddReceiptFiles}
+              onAddReceiptFiles={(files) => {
+                void handleAddReceiptFiles(files);
+              }}
               onRemoveReceiptImage={handleRemoveReceiptImage}
               onInspectReceiptImage={(url) => setInspectReceiptUrl(url)}
               onSubmitConfirm={handleSubmitTransaction}
@@ -1140,7 +1166,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         </div>
       </div>
 
-      {/* Sub-Modal 1: Account Picker (แสดงโลโก้แบงค์วงกลม + External account ในโหมด Transfer) */}
+      {/* Sub-Modal 1: Account Picker */}
       <TransactionAccountPickerModal
         open={accountPickerTarget !== null}
         accounts={profileAccounts}
@@ -1184,7 +1210,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         onClose={() => setAccountPickerTarget(null)}
       />
 
-      {/* Sub-Modal 2: Transfer Fee Modal (เหมือนในวิดีโอ 00:09 - 00:14 + ใช้ Mini Calculator) */}
+      {/* Sub-Modal 2: Transfer Fee Modal */}
       {feeModalOpen && (
         <div
           onClick={() => setFeeModalOpen(false)}
@@ -1201,7 +1227,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               {lang === 'th' ? 'ค่าธรรมเนียม (Fee)' : 'Fee'}
             </h3>
 
-            {/* Amount Field (แตะเพื่อเปิด Mini Calculator ของเว็บ) */}
             <div className="flex items-center gap-3">
               <span className="text-base text-[#18181B] font-medium shrink-0">
                 {currency === 'THB' ? '฿' : currency}
@@ -1226,7 +1251,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               </button>
             </div>
 
-            {/* Fee Payment Account Underline Selector (Payment account | Receive account) */}
             <div className="space-y-2 pt-1">
               <p className="text-xs text-[#71717A]">
                 {lang === 'th'
@@ -1271,7 +1295,6 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               </div>
             </div>
 
-            {/* Bottom ✕ and ✓ Actions */}
             <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#18181B]/8">
               <button
                 type="button"

@@ -10,6 +10,7 @@ import {
 import { AccountRevenuePie3D } from '../components/AccountRevenuePie3D';
 import { MiniCalculatorModal } from '../components/MiniCalculatorModal';
 import { SmoothReveal } from '../components/motion/SmoothReveal';
+import { migrateDataUrlToCloudStorage } from '../lib/cloudStorage';
 import { useFinance } from '../store/financeStore';
 import { AccountKind, FinanceAccount } from '../types/finance';
 import {
@@ -101,6 +102,7 @@ export const AccountsPage: React.FC = () => {
   const {
     state,
     activeProfile,
+    authUserId,
     addAccount,
     updateAccount,
     deleteAccount,
@@ -139,6 +141,7 @@ export const AccountsPage: React.FC = () => {
   const frontCardHostRef = useRef<HTMLDivElement | null>(null);
   const frontCardTiltRef = useRef<HTMLDivElement | null>(null);
   const hoverRafRef = useRef<number | null>(null);
+  const isSavingAccountRef = useRef<boolean>(false);
 
   const [deckMotion, setDeckMotion] = useState<{
     fromId: string;
@@ -451,89 +454,124 @@ export const AccountsPage: React.FC = () => {
     setEditingAccountId(null);
   };
 
-  const handleModalSubmit = (values: AccountFormValues) => {
-    const storedKind: AccountKind =
-      values.kind === 'debit_card' ? 'bank' : values.kind;
-    const linkedId =
-      values.kind === 'debit_card' && values.linkedAccountId
-        ? values.linkedAccountId
+  // บีบอัดรูปพื้นหลังบัตร (720px) และโลโก้ธนาคาร (160px) อัตโนมัติแล้วอัปโหลดขึ้น Supabase Storage
+  const handleModalSubmit = async (values: AccountFormValues) => {
+    if (isSavingAccountRef.current) return;
+    isSavingAccountRef.current = true;
+
+    try {
+      const storedKind: AccountKind =
+        values.kind === 'debit_card' ? 'bank' : values.kind;
+      const linkedId =
+        values.kind === 'debit_card' && values.linkedAccountId
+          ? values.linkedAccountId
+          : undefined;
+      const linkedBank = linkedId
+        ? profileAccounts.find((a) => a.id === linkedId)
         : undefined;
-    const linkedBank = linkedId
-      ? profileAccounts.find((a) => a.id === linkedId)
-      : undefined;
 
-    const parsedBalance = linkedBank
-      ? linkedBank.balance
-      : Number(values.balanceStr);
-    const resolvedCurrency = linkedBank ? linkedBank.currency : values.currency;
-    const parsedLimit = Number(values.creditLimitStr);
-    const cleanLast4 = supportsLast4(values.kind)
-      ? values.last4.replace(/\D/g, '').slice(0, 4) || undefined
-      : undefined;
-    const cleanExpiry = supportsExpiry(values.kind)
-      ? values.expiry.trim() || undefined
-      : undefined;
-    const cleanBankLogo = (values.bankLogoUrl || '').trim() || undefined;
+      const parsedBalance = linkedBank
+        ? linkedBank.balance
+        : Number(values.balanceStr);
+      const resolvedCurrency = linkedBank
+        ? linkedBank.currency
+        : values.currency;
+      const parsedLimit = Number(values.creditLimitStr);
+      const cleanLast4 = supportsLast4(values.kind)
+        ? values.last4.replace(/\D/g, '').slice(0, 4) || undefined
+        : undefined;
+      const cleanExpiry = supportsExpiry(values.kind)
+        ? values.expiry.trim() || undefined
+        : undefined;
 
-    if (modalMode === 'edit' && editingAccountId) {
-      updateAccount(editingAccountId, {
-        name: values.name,
-        kind: storedKind,
-        cardSubKind: values.kind,
-        linkedAccountId: linkedId,
-        colorMode: 'solid',
-        accentColor: values.color,
-        accentColor2: values.color2,
-        accentColor3: values.color3,
-        gradientAngle: values.gradientAngle,
-        textColor: values.textColor || undefined,
-        last4: cleanLast4,
-        expiry: cleanExpiry,
-        currency: resolvedCurrency,
-        bankLogoUrl: cleanBankLogo,
-        ...(Number.isFinite(parsedBalance) ? { balance: parsedBalance } : {}),
-        ...(values.kind === 'credit_card' &&
-        Number.isFinite(parsedLimit) &&
-        parsedLimit >= 0
-          ? { creditLimit: parsedLimit }
-          : values.kind !== 'credit_card'
-            ? { creditLimit: undefined }
-            : {}),
-        iconType: values.artworkUrl ? 'custom' : 'preset',
-        iconValue: values.artworkUrl || storedKind,
-      });
-    } else {
-      const hasLimit =
-        values.kind === 'credit_card' &&
-        Number.isFinite(parsedLimit) &&
-        parsedLimit > 0;
+      let resolvedArtworkUrl = (values.artworkUrl || '').trim();
+      if (resolvedArtworkUrl.startsWith('data:image/')) {
+        resolvedArtworkUrl = await migrateDataUrlToCloudStorage({
+          userId: authUserId,
+          dataUrl: resolvedArtworkUrl,
+          folder: 'cards',
+          preset: 'card_artwork',
+          fixedName: editingAccountId ? `card_${editingAccountId}` : undefined,
+        });
+      }
 
-      const payload: Omit<FinanceAccount, 'id' | 'profileId'> = {
-        name: values.name,
-        kind: storedKind,
-        cardSubKind: values.kind,
-        linkedAccountId: linkedId,
-        colorMode: 'solid',
-        accentColor: values.color,
-        accentColor2: values.color2,
-        accentColor3: values.color3,
-        gradientAngle: values.gradientAngle,
-        textColor: values.textColor || undefined,
-        last4: cleanLast4,
-        expiry: cleanExpiry,
-        currency: resolvedCurrency,
-        balance: Number.isFinite(parsedBalance) ? parsedBalance : 0,
-        archived: false,
-        iconType: values.artworkUrl ? 'custom' : 'preset',
-        iconValue: values.artworkUrl || storedKind,
-        bankLogoUrl: cleanBankLogo,
-        ...(hasLimit ? { creditLimit: parsedLimit } : {}),
-      };
+      let resolvedBankLogoUrl = (values.bankLogoUrl || '').trim();
+      if (resolvedBankLogoUrl.startsWith('data:image/')) {
+        resolvedBankLogoUrl = await migrateDataUrlToCloudStorage({
+          userId: authUserId,
+          dataUrl: resolvedBankLogoUrl,
+          folder: 'icons',
+          preset: 'icon',
+          fixedName: editingAccountId
+            ? `banklogo_${editingAccountId}`
+            : undefined,
+        });
+      }
 
-      addAccount(payload);
+      const cleanBankLogo = resolvedBankLogoUrl || undefined;
+
+      if (modalMode === 'edit' && editingAccountId) {
+        updateAccount(editingAccountId, {
+          name: values.name,
+          kind: storedKind,
+          cardSubKind: values.kind,
+          linkedAccountId: linkedId,
+          colorMode: 'solid',
+          accentColor: values.color,
+          accentColor2: values.color2,
+          accentColor3: values.color3,
+          gradientAngle: values.gradientAngle,
+          textColor: values.textColor || undefined,
+          last4: cleanLast4,
+          expiry: cleanExpiry,
+          currency: resolvedCurrency,
+          bankLogoUrl: cleanBankLogo,
+          ...(Number.isFinite(parsedBalance) ? { balance: parsedBalance } : {}),
+          ...(values.kind === 'credit_card' &&
+          Number.isFinite(parsedLimit) &&
+          parsedLimit >= 0
+            ? { creditLimit: parsedLimit }
+            : values.kind !== 'credit_card'
+              ? { creditLimit: undefined }
+              : {}),
+          iconType: resolvedArtworkUrl ? 'custom' : 'preset',
+          iconValue: resolvedArtworkUrl || storedKind,
+        });
+      } else {
+        const hasLimit =
+          values.kind === 'credit_card' &&
+          Number.isFinite(parsedLimit) &&
+          parsedLimit > 0;
+
+        const payload: Omit<FinanceAccount, 'id' | 'profileId'> = {
+          name: values.name,
+          kind: storedKind,
+          cardSubKind: values.kind,
+          linkedAccountId: linkedId,
+          colorMode: 'solid',
+          accentColor: values.color,
+          accentColor2: values.color2,
+          accentColor3: values.color3,
+          gradientAngle: values.gradientAngle,
+          textColor: values.textColor || undefined,
+          last4: cleanLast4,
+          expiry: cleanExpiry,
+          currency: resolvedCurrency,
+          balance: Number.isFinite(parsedBalance) ? parsedBalance : 0,
+          archived: false,
+          iconType: resolvedArtworkUrl ? 'custom' : 'preset',
+          iconValue: resolvedArtworkUrl || storedKind,
+          bankLogoUrl: cleanBankLogo,
+          ...(hasLimit ? { creditLimit: parsedLimit } : {}),
+        };
+
+        addAccount(payload);
+      }
+
+      handleCloseModal();
+    } finally {
+      isSavingAccountRef.current = false;
     }
-
-    handleCloseModal();
   };
 
   const handleApplyAdjust = (sign: 1 | -1) => {
@@ -1143,7 +1181,9 @@ export const AccountsPage: React.FC = () => {
         bankAccounts={linkableBankAccounts}
         initialValues={modalInitialValues}
         onClose={handleCloseModal}
-        onSubmit={handleModalSubmit}
+        onSubmit={(vals) => {
+          void handleModalSubmit(vals);
+        }}
       />
 
       {/* Mini Calculator สำหรับช่องปรับยอดเงินด่วน */}

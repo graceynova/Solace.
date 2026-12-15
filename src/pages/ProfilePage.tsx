@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { BigFloatingAvatarStage } from '../components/BigFloatingAvatarStage';
 import { SmoothReveal } from '../components/motion/SmoothReveal';
 import { ProfileActionModal } from '../components/ProfileActionModal';
+import { uploadCompressedMediaFile } from '../lib/cloudStorage';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { useFinance } from '../store/financeStore';
 import { LanguageCode } from '../types/finance';
@@ -13,7 +14,7 @@ export const CUTOUT_AVATARS_STORAGE_KEY = 'grace_finance_cutout_avatars_v1';
 export const PROFILE_DESCRIPTIONS_STORAGE_KEY =
   'grace_finance_profile_descriptions_v1';
 const AUTH_SESSION_STORAGE_KEY = 'grace_finance_auth_session_v1';
-const MAX_AVATAR_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_RAW_AVATAR_BYTES = 15 * 1024 * 1024; // รับไฟล์ต้นฉบับจากมือถือได้ถึง 15 MB แล้วบีบอัดอัตโนมัติ
 
 export function loadProfileAvatars(): Record<string, string> {
   if (typeof window === 'undefined') return {};
@@ -117,6 +118,10 @@ function formatLastSyncLabel(
   });
 }
 
+function formatKb(bytes: number): string {
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
 interface ProfilePageProps {
   onOpenAuthModal?: () => void;
   onAvatarsChanged?: (next: Record<string, string>) => void;
@@ -129,10 +134,12 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   const {
     state,
     activeProfile,
+    authUserId,
     isAuthenticated,
     cloudStatus,
     cloudError,
     lastSyncAt,
+    pendingSyncCount,
     syncNow,
     switchProfile,
     addProfile,
@@ -223,8 +230,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     setStatusMsg('');
   };
 
-  // อัปโหลดรูป Profile ปกติ + บันทึกลง profile เพื่อซิงก์ข้ามอุปกรณ์
-  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // อัปโหลดรูป Profile ปกติ: ย่อขนาด 256×256 + บีบอัดอัตโนมัติ + อัปโหลดขึ้น Supabase Storage
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
@@ -233,41 +240,60 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
       setStatusKind('err');
       setStatusMsg(
         lang === 'th'
-          ? 'กรุณาเลือกไฟล์รูปภาพเท่านั้นครับ (ไม่เกิน 5 MB)'
-          : 'Please select an image file (under 5 MB).'
+          ? 'กรุณาเลือกไฟล์รูปภาพเท่านั้นครับ'
+          : 'Please select an image file.'
       );
       return;
     }
 
-    if (file.size > MAX_AVATAR_BYTES) {
+    if (file.size > MAX_RAW_AVATAR_BYTES) {
       setStatusKind('err');
       setStatusMsg(
         lang === 'th'
-          ? 'ขนาดไฟล์เกิน 5 MB กรุณาเลือกรูปที่ขนาดไม่เกิน 5 MB ครับ'
-          : 'File size exceeds 5 MB. Please choose an image under 5 MB.'
+          ? 'ขนาดไฟล์ต้นฉบับเกิน 15 MB กรุณาเลือกรูปที่เล็กลงครับ'
+          : 'Original file exceeds 15 MB. Please choose a smaller image.'
       );
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result !== 'string') return;
+    setStatusKind('ok');
+    setStatusMsg(
+      lang === 'th'
+        ? 'กำลังบีบอัดและอัปโหลดรูปโปรไฟล์...'
+        : 'Compressing & uploading profile photo...'
+    );
+
+    try {
+      const uploaded = await uploadCompressedMediaFile({
+        userId: authUserId,
+        file,
+        folder: 'avatars',
+        preset: 'avatar',
+        fixedName: `${activeProfile.id}_avatar`,
+      });
+
       const nextAvatars = {
         ...avatars,
-        [activeProfile.id]: reader.result,
+        [activeProfile.id]: uploaded.url,
       };
       setAvatars(nextAvatars);
       saveProfileAvatars(nextAvatars);
-      updateProfile(activeProfile.id, { avatarUrl: reader.result });
+      updateProfile(activeProfile.id, { avatarUrl: uploaded.url });
       onAvatarsChanged?.(nextAvatars);
       setStatusKind('ok');
       setStatusMsg(
         lang === 'th'
-          ? 'อัปเดตรูปโปรไฟล์เรียบร้อยแล้วครับ'
-          : 'Profile photo updated.'
+          ? `อัปเดตรูปโปรไฟล์เรียบร้อยแล้ว (${formatKb(uploaded.byteSize)})`
+          : `Profile photo updated (${formatKb(uploaded.byteSize)}).`
       );
-    };
-    reader.readAsDataURL(file);
+    } catch {
+      setStatusKind('err');
+      setStatusMsg(
+        lang === 'th'
+          ? 'ไม่สามารถอัปโหลดรูปโปรไฟล์ได้ กรุณาลองอีกครั้ง'
+          : 'Could not upload profile photo. Please try again.'
+      );
+    }
   };
 
   const handleRemoveAvatar = () => {
@@ -283,52 +309,77 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     );
   };
 
-  // อัปโหลด Avatar PNG ไดคัท สำหรับวางข้างอีเมล + บันทึกลง profile เพื่อซิงก์ข้ามอุปกรณ์
-  const handleCutoutAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // อัปโหลด Avatar PNG ไดคัท (ข้างอีเมล): ย่อ 320×320 คงพื้นหลังใส + อัปโหลดขึ้น Supabase Storage
+  const handleCutoutAvatarUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
 
-    const isPng =
-      file.type === 'image/png' || file.name.toLowerCase().endsWith('.png');
-    if (!isPng) {
+    const isTransparentCapable =
+      file.type === 'image/png' ||
+      file.type === 'image/webp' ||
+      file.name.toLowerCase().endsWith('.png') ||
+      file.name.toLowerCase().endsWith('.webp');
+
+    if (!isTransparentCapable) {
       setStatusKind('err');
       setStatusMsg(
         lang === 'th'
-          ? 'กรุณาเลือกไฟล์ .png ที่ไดคัทพื้นหลังโปร่งใสแล้วครับ'
-          : 'Please select a .png image file with a transparent background.'
+          ? 'กรุณาเลือกไฟล์ .png หรือ .webp ที่ไดคัทพื้นหลังโปร่งใสแล้วครับ'
+          : 'Please select a .png or .webp file with a transparent background.'
       );
       return;
     }
 
-    if (file.size > MAX_AVATAR_BYTES) {
+    if (file.size > MAX_RAW_AVATAR_BYTES) {
       setStatusKind('err');
       setStatusMsg(
         lang === 'th'
-          ? 'ขนาดไฟล์เกิน 5 MB กรุณาเลือกไฟล์ PNG ที่ขนาดไม่เกิน 5 MB ครับ'
-          : 'File size exceeds 5 MB. Please choose a PNG under 5 MB.'
+          ? 'ขนาดไฟล์ต้นฉบับเกิน 15 MB กรุณาเลือกไฟล์ที่เล็กลงครับ'
+          : 'Original file exceeds 15 MB. Please choose a smaller file.'
       );
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result !== 'string') return;
+    setStatusKind('ok');
+    setStatusMsg(
+      lang === 'th'
+        ? 'กำลังบีบอัดและอัปโหลด Avatar PNG...'
+        : 'Compressing & uploading cutout avatar...'
+    );
+
+    try {
+      const uploaded = await uploadCompressedMediaFile({
+        userId: authUserId,
+        file,
+        folder: 'cutouts',
+        preset: 'cutout',
+        fixedName: `${activeProfile.id}_cutout`,
+      });
+
       const nextCutouts = {
         ...cutoutAvatars,
-        [activeProfile.id]: reader.result,
+        [activeProfile.id]: uploaded.url,
       };
       setCutoutAvatars(nextCutouts);
       saveCutoutAvatars(nextCutouts);
-      updateProfile(activeProfile.id, { cutoutAvatarUrl: reader.result });
+      updateProfile(activeProfile.id, { cutoutAvatarUrl: uploaded.url });
       setStatusKind('ok');
       setStatusMsg(
         lang === 'th'
-          ? 'อัปเดต Avatar PNG ข้างอีเมลเรียบร้อยแล้วครับ'
-          : 'Cutout PNG avatar next to email updated.'
+          ? `อัปเดต Avatar PNG ข้างอีเมลเรียบร้อยแล้ว (${formatKb(uploaded.byteSize)})`
+          : `Cutout PNG avatar updated (${formatKb(uploaded.byteSize)}).`
       );
-    };
-    reader.readAsDataURL(file);
+    } catch {
+      setStatusKind('err');
+      setStatusMsg(
+        lang === 'th'
+          ? 'ไม่สามารถอัปโหลด Avatar PNG ได้ กรุณาลองอีกครั้ง'
+          : 'Could not upload cutout PNG avatar. Please try again.'
+      );
+    }
   };
 
   const handleRemoveCutoutAvatar = () => {
@@ -447,11 +498,13 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   const syncDotClass =
     cloudStatus === 'syncing'
       ? 'bg-amber-500 animate-pulse'
-      : cloudStatus === 'synced'
+      : cloudStatus === 'synced' && pendingSyncCount === 0
         ? 'bg-[#16A34A]'
         : cloudStatus === 'error'
           ? 'bg-[#E11D48]'
-          : 'bg-[#A1A1AA]';
+          : pendingSyncCount > 0
+            ? 'bg-amber-500'
+            : 'bg-[#A1A1AA]';
 
   return (
     <div className="space-y-6 pb-24 lg:pb-8">
@@ -491,7 +544,9 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                     ? lang === 'th'
                       ? 'กำลังซิงก์...'
                       : 'Syncing...'
-                    : '↻ Sync Now'}
+                    : pendingSyncCount > 0
+                      ? `↻ Sync (${pendingSyncCount})`
+                      : '↻ Sync Now'}
                 </span>
               </button>
             )}
@@ -782,9 +837,9 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
         currentAvatar={currentAvatar}
         currentCutoutAvatar={currentCutoutAvatar}
         profileInitial={profileInitial}
-        onAvatarUpload={handleAvatarUpload}
+        onAvatarUpload={(ev) => void handleAvatarUpload(ev)}
         onRemoveAvatar={handleRemoveAvatar}
-        onCutoutAvatarUpload={handleCutoutAvatarUpload}
+        onCutoutAvatarUpload={(ev) => void handleCutoutAvatarUpload(ev)}
         onRemoveCutoutAvatar={handleRemoveCutoutAvatar}
         onSubmitEdit={handleSaveCurrentProfile}
         newProfileName={newProfileName}

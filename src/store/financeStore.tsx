@@ -7,7 +7,6 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   BehaviorTag,
   BillingCycle,
@@ -32,18 +31,7 @@ import {
   SubscriptionItem,
 } from '../types/finance';
 import { PresetCategoryTemplate } from '../data/presetCategories';
-import {
-  CALENDAR_COLORS_STORAGE_PREFIX,
-  CALENDAR_COLORS_UPDATED_EVENT,
-  CalendarThemeColors,
-  loadCalendarColors,
-  saveCalendarColors,
-} from '../utils/calendarColors';
-import {
-  CustomChartColorSettings,
-  loadCustomChartColors,
-  saveCustomChartColors,
-} from '../utils/chartColors';
+import { CALENDAR_COLORS_UPDATED_EVENT } from '../utils/calendarColors';
 import { convertCurrencyAmount } from '../utils/financeCalc';
 import {
   createSeedFinanceState,
@@ -51,30 +39,42 @@ import {
   getTodayDateString,
 } from './seedData';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { migrateDataUrlToCloudStorage } from '../lib/cloudStorage';
+import {
+  enqueuePendingTxOp,
+  getPendingTxOpsForUser,
+  loadLocalSyncMeta,
+  loadLocalWorkspaceFromIdb,
+  saveLocalSyncMeta,
+  saveLocalWorkspaceToIdb,
+} from '../lib/localDb';
+import {
+  applyCloudThemeColors,
+  applyPendingOpsOverTransactions,
+  CloudBackupSummary,
+  collectLocalThemeColors,
+  ensureDailyCloudBackup,
+  fetchAllCloudTransactions,
+  fetchLegacyMonolithicState,
+  flushPendingTxOps,
+  listCloudBackups,
+  pushWorkspaceToCloud,
+  restoreCloudBackup,
+  syncTransactionDelete,
+  syncTransactionUpsert,
+  WorkspaceCloudPayload,
+} from '../lib/cloudSync';
 
 const LEGACY_STORAGE_KEY = 'grace_finance_state_v1';
 const LEGACY_SUBCAT_STORAGE_KEY = 'grace_finance_subcategories_v1';
 const GUEST_LANG_KEY = 'grace_finance_guest_lang_v1';
 
-// Storage keys แยกสำหรับรูปภาพ (ไม่นำไปรวมใน JSONB หลัก เพื่อป้องกัน localStorage เต็มและป้องกัน Supabase statement timeout)
+// Storage keys สำหรับรูป Profile Photo, Cutout PNG ข้างอีเมล, Big Floating Avatar และคำอธิบายโปรไฟล์
 const AVATARS_KEY = 'grace_finance_profile_avatars_v1';
 const CUTOUTS_KEY = 'grace_finance_cutout_avatars_v1';
 const BIG_AVATARS_KEY = 'grace_finance_big_floating_avatars_v1';
 const DESCRIPTIONS_KEY = 'grace_finance_profile_descriptions_v1';
-
-// Storage keys & events สำหรับสีกราฟ 3D Pie Chart
-const PIE3D_STORAGE_KEY = 'grace_finance_pie3d_material_v1';
 const PIE3D_COLORS_UPDATED_EVENT = 'gf-pie3d-colors-updated';
-
-interface SyncedThemeColorsPayload {
-  chartColors?: CustomChartColorSettings;
-  calendarColorsByProfile?: Record<string, CalendarThemeColors>;
-  pie3dMaterial?: Record<string, unknown> | null;
-}
-
-type CloudFinancePayload = FinanceState & {
-  syncedThemeColors?: SyncedThemeColorsPayload;
-};
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -99,396 +99,6 @@ function writeStringMap(key: string, map: Record<string, string>): void {
   } catch {
     // ignore storage quota errors
   }
-}
-
-function isLargeDataUrl(val: unknown): val is string {
-  return typeof val === 'string' && val.startsWith('data:') && val.length > 8192;
-}
-
-/**
- * แยกไฟล์รูปภาพขนาดใหญ่ออกจาก FinanceState ก่อนบันทึกลง localStorage หรือส่งขึ้น Supabase
- * เพื่อป้องกัน QuotaExceededError บนมือถือ และป้องกัน statement timeout บน Supabase
- */
-function stripHeavyMediaFromState(base: FinanceState): FinanceState {
-  const nextAvatars = { ...readStringMap(AVATARS_KEY) };
-  const nextCutouts = { ...readStringMap(CUTOUTS_KEY) };
-  const nextBigAvatars = { ...readStringMap(BIG_AVATARS_KEY) };
-  const nextDescs = { ...readStringMap(DESCRIPTIONS_KEY) };
-
-  let avatarDirty = false;
-  let cutoutDirty = false;
-  let bigDirty = false;
-  let descDirty = false;
-  let profilesChanged = false;
-
-  const cleanProfiles = base.profiles.map((prof) => {
-    let pChanged = false;
-    let nextAvatarUrl = prof.avatarUrl;
-    let nextCutoutUrl = prof.cutoutAvatarUrl;
-    let nextBigUrl = prof.bigFloatingAvatarUrl;
-
-    if (isLargeDataUrl(prof.avatarUrl)) {
-      if (nextAvatars[prof.id] !== prof.avatarUrl) {
-        nextAvatars[prof.id] = prof.avatarUrl;
-        avatarDirty = true;
-      }
-      nextAvatarUrl = undefined;
-      pChanged = true;
-    }
-
-    if (isLargeDataUrl(prof.cutoutAvatarUrl)) {
-      if (nextCutouts[prof.id] !== prof.cutoutAvatarUrl) {
-        nextCutouts[prof.id] = prof.cutoutAvatarUrl;
-        cutoutDirty = true;
-      }
-      nextCutoutUrl = undefined;
-      pChanged = true;
-    }
-
-    if (isLargeDataUrl(prof.bigFloatingAvatarUrl)) {
-      if (nextBigAvatars[prof.id] !== prof.bigFloatingAvatarUrl) {
-        nextBigAvatars[prof.id] = prof.bigFloatingAvatarUrl;
-        bigDirty = true;
-      }
-      nextBigUrl = undefined;
-      pChanged = true;
-    }
-
-    if (prof.subtitle && nextDescs[prof.id] !== prof.subtitle) {
-      nextDescs[prof.id] = prof.subtitle;
-      descDirty = true;
-    }
-
-    if (pChanged) {
-      profilesChanged = true;
-      return {
-        ...prof,
-        avatarUrl: nextAvatarUrl,
-        cutoutAvatarUrl: nextCutoutUrl,
-        bigFloatingAvatarUrl: nextBigUrl,
-      };
-    }
-    return prof;
-  });
-
-  if (avatarDirty) writeStringMap(AVATARS_KEY, nextAvatars);
-  if (cutoutDirty) writeStringMap(CUTOUTS_KEY, nextCutouts);
-  if (bigDirty) writeStringMap(BIG_AVATARS_KEY, nextBigAvatars);
-  if (descDirty) writeStringMap(DESCRIPTIONS_KEY, nextDescs);
-
-  // ล้างรูปใบเสร็จขนาดใหญ่ที่อาจติดอยู่ในรายการเก่าออกจาก payload คลาวด์หากใหญ่เกินไป
-  let txChanged = false;
-  const cleanTransactions = (base.transactions || []).map((tx) => {
-    if (
-      Array.isArray(tx.receiptImages) &&
-      tx.receiptImages.some((img) => isLargeDataUrl(img))
-    ) {
-      txChanged = true;
-      return {
-        ...tx,
-        receiptImages: tx.receiptImages.filter((img) => !isLargeDataUrl(img)),
-      };
-    }
-    return tx;
-  });
-
-  if (!profilesChanged && !txChanged) {
-    return base;
-  }
-
-  return {
-    ...base,
-    profiles: cleanProfiles,
-    transactions: cleanTransactions,
-  };
-}
-
-/**
- * ตรวจสอบว่าเป็นข้อมูลเริ่มต้น (Seed / Empty) ที่ยังไม่มีรายการจริงหรือไม่
- */
-function isDefaultOrEmptySeedState(
-  st: FinanceState | undefined | null
-): boolean {
-  if (!st || !Array.isArray(st.profiles) || st.profiles.length === 0) {
-    return true;
-  }
-  const hasAnyTx = Array.isArray(st.transactions) && st.transactions.length > 0;
-  if (hasAnyTx) return false;
-
-  const hasCustomProfile = st.profiles.some(
-    (p) => p.id !== 'prof-personal' && p.id !== 'guest-unknown'
-  );
-  if (hasCustomProfile) return false;
-
-  const hasCommitments =
-    (st.debts?.length ?? 0) > 0 ||
-    (st.subscriptions?.length ?? 0) > 0 ||
-    (st.sinkingFunds?.length ?? 0) > 0 ||
-    (st.insurances?.length ?? 0) > 0 ||
-    (st.savingsPlans?.length ?? 0) > 0;
-  if (hasCommitments) return false;
-
-  return true;
-}
-
-/**
- * รวบรวมสีกราฟทั้งหมด สีวันที่ปฏิทินของทุกโปรไฟล์ และสี 3D Pie Chart เพื่อส่งซิงก์ขึ้น Cloud
- */
-function collectLocalThemeColors(
-  profiles: FinanceProfile[]
-): SyncedThemeColorsPayload {
-  const calendarColorsByProfile: Record<string, CalendarThemeColors> = {};
-  for (const prof of profiles) {
-    calendarColorsByProfile[prof.id] = loadCalendarColors(prof.id);
-  }
-
-  try {
-    for (let i = 0; i < localStorage.length; i += 1) {
-      const k = localStorage.key(i);
-      if (k && k.startsWith(CALENDAR_COLORS_STORAGE_PREFIX)) {
-        const profId = k.slice(CALENDAR_COLORS_STORAGE_PREFIX.length);
-        if (profId && !calendarColorsByProfile[profId]) {
-          calendarColorsByProfile[profId] = loadCalendarColors(profId);
-        }
-      }
-    }
-  } catch {
-    // ignore storage iteration errors
-  }
-
-  let pie3dMaterial: Record<string, unknown> | null = null;
-  try {
-    const rawPie = localStorage.getItem(PIE3D_STORAGE_KEY);
-    if (rawPie) {
-      const parsed = JSON.parse(rawPie);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        pie3dMaterial = parsed as Record<string, unknown>;
-      }
-    }
-  } catch {
-    pie3dMaterial = null;
-  }
-
-  return {
-    chartColors: loadCustomChartColors(),
-    calendarColorsByProfile,
-    pie3dMaterial,
-  };
-}
-
-/**
- * กระจายสีกราฟ สีวันที่ปฏิทิน และสี 3D Pie Chart ที่ดึงมาจาก Cloud ลง localStorage และอัปเดต UI ทุกจุดทันที
- */
-function applyCloudThemeColors(
-  synced: SyncedThemeColorsPayload | undefined
-): void {
-  if (!synced || typeof window === 'undefined') return;
-
-  if (synced.chartColors && typeof synced.chartColors === 'object') {
-    saveCustomChartColors({
-      ...loadCustomChartColors(),
-      ...synced.chartColors,
-    });
-  }
-
-  if (
-    synced.calendarColorsByProfile &&
-    typeof synced.calendarColorsByProfile === 'object'
-  ) {
-    for (const [profileId, colors] of Object.entries(
-      synced.calendarColorsByProfile
-    )) {
-      if (colors && typeof colors === 'object') {
-        saveCalendarColors(profileId, colors);
-      }
-    }
-  }
-
-  if (synced.pie3dMaterial && typeof synced.pie3dMaterial === 'object') {
-    try {
-      window.localStorage.setItem(
-        PIE3D_STORAGE_KEY,
-        JSON.stringify(synced.pie3dMaterial)
-      );
-      window.dispatchEvent(new Event(PIE3D_COLORS_UPDATED_EVENT));
-    } catch {
-      // ignore storage quota errors
-    }
-  }
-}
-
-type CloudTableConfig = {
-  table: 'grace_finance_states' | 'user_finance_states';
-  column: 'payload' | 'state_json';
-};
-
-const CLOUD_TABLE_CANDIDATES: CloudTableConfig[] = [
-  { table: 'grace_finance_states', column: 'payload' },
-  { table: 'user_finance_states', column: 'state_json' },
-];
-
-function isMissingTableError(
-  error: { code?: string; message?: string } | null | undefined
-): boolean {
-  if (!error) return false;
-  const code = String(error.code || '');
-  const msg = String(error.message || '').toLowerCase();
-  return (
-    code === 'PGRST205' ||
-    code === '42P01' ||
-    msg.includes('could not find the table') ||
-    msg.includes('does not exist')
-  );
-}
-
-function getOrderedCandidates(preferred: CloudTableConfig): CloudTableConfig[] {
-  return [
-    preferred,
-    ...CLOUD_TABLE_CANDIDATES.filter((c) => c.table !== preferred.table),
-  ];
-}
-
-async function fetchCloudStateRow(
-  client: SupabaseClient,
-  userId: string,
-  preferred: CloudTableConfig
-): Promise<{
-  payload?: CloudFinancePayload;
-  updatedAt?: string;
-  matchedConfig?: CloudTableConfig;
-  error?: string;
-}> {
-  const candidates = getOrderedCandidates(preferred);
-  let lastError = '';
-  let allMissing = true;
-  let firstAccessibleConfig: CloudTableConfig | undefined;
-  let fallbackEmptyRow: {
-    payload?: CloudFinancePayload;
-    updatedAt?: string;
-    matchedConfig: CloudTableConfig;
-  } | null = null;
-
-  for (const cfg of candidates) {
-    const { data, error } = await client
-      .from(cfg.table)
-      .select(`${cfg.column}, updated_at`)
-      .eq('user_id', userId)
-      .maybeSingle();
-
-    if (error) {
-      lastError = error.message;
-      if (isMissingTableError(error)) {
-        continue;
-      }
-      allMissing = false;
-      continue;
-    }
-
-    allMissing = false;
-    if (!firstAccessibleConfig) {
-      firstAccessibleConfig = cfg;
-    }
-
-    const row = data as Record<string, unknown> | null;
-    const payload = row
-      ? (row[cfg.column] as CloudFinancePayload | undefined)
-      : undefined;
-    const updatedAt =
-      row && typeof row.updated_at === 'string' ? row.updated_at : undefined;
-
-    if (
-      payload &&
-      Array.isArray(payload.profiles) &&
-      payload.profiles.length > 0
-    ) {
-      if (!isDefaultOrEmptySeedState(payload)) {
-        return {
-          payload,
-          updatedAt,
-          matchedConfig: cfg,
-        };
-      }
-      if (!fallbackEmptyRow) {
-        fallbackEmptyRow = { payload, updatedAt, matchedConfig: cfg };
-      }
-    }
-  }
-
-  if (fallbackEmptyRow) {
-    return fallbackEmptyRow;
-  }
-
-  if (firstAccessibleConfig) {
-    return {
-      payload: undefined,
-      matchedConfig: firstAccessibleConfig,
-    };
-  }
-
-  if (allMissing) {
-    return {
-      error:
-        'ยังไม่พบตารางเก็บข้อมูลบน Supabase (กรุณารันคำสั่ง SQL สร้างตาราง grace_finance_states ใน Supabase SQL Editor 1 ครั้ง)',
-    };
-  }
-
-  return { error: lastError || 'Cloud fetch failed' };
-}
-
-async function upsertCloudStateRow(
-  client: SupabaseClient,
-  userId: string,
-  statePayload: FinanceState,
-  updatedAtIso: string,
-  preferred: CloudTableConfig
-): Promise<{
-  ok: boolean;
-  matchedConfig?: CloudTableConfig;
-  error?: string;
-}> {
-  const candidates = getOrderedCandidates(preferred);
-  let lastError = '';
-  let allMissing = true;
-
-  // ตัดไฟล์รูปขนาดใหญ่ออกก่อนส่งขึ้น Supabase เพื่อให้ข้อมูลเบา (< 100 KB) และไม่มีทางติด statement timeout
-  const lightweightState = stripHeavyMediaFromState(statePayload);
-  const enrichedPayload: CloudFinancePayload = {
-    ...lightweightState,
-    syncedThemeColors: collectLocalThemeColors(lightweightState.profiles),
-  };
-
-  for (const cfg of candidates) {
-    const record: Record<string, unknown> = {
-      user_id: userId,
-      [cfg.column]: enrichedPayload,
-      updated_at: updatedAtIso,
-    };
-
-    const { error } = await client
-      .from(cfg.table)
-      .upsert(record, { onConflict: 'user_id' });
-
-    if (error) {
-      lastError = error.message;
-      if (isMissingTableError(error)) {
-        continue;
-      }
-      allMissing = false;
-      return { ok: false, error: error.message };
-    }
-
-    return { ok: true, matchedConfig: cfg };
-  }
-
-  if (allMissing) {
-    return {
-      ok: false,
-      error:
-        'ยังไม่พบตารางเก็บข้อมูลบน Supabase (กรุณารันคำสั่ง SQL สร้างตาราง grace_finance_states ใน Supabase SQL Editor 1 ครั้ง)',
-    };
-  }
-
-  return { ok: false, error: lastError || 'Cloud save failed' };
 }
 
 function getUserStorageKey(userId: string): string {
@@ -554,6 +164,7 @@ function hydrateWithSubCategories(base: FinanceState): FinanceState {
     subscriptions: Array.isArray(base.subscriptions) ? base.subscriptions : [],
     sinkingFunds: Array.isArray(base.sinkingFunds) ? base.sinkingFunds : [],
     insurances: Array.isArray(base.insurances) ? base.insurances : [],
+    transactions: Array.isArray(base.transactions) ? base.transactions : [],
   };
 
   if (
@@ -567,6 +178,203 @@ function hydrateWithSubCategories(base: FinanceState): FinanceState {
     ...withArrays,
     subCategories: legacySubs,
   };
+}
+
+function isDefaultOrEmptySeedState(
+  st: FinanceState | undefined | null
+): boolean {
+  if (!st || !Array.isArray(st.profiles) || st.profiles.length === 0) {
+    return true;
+  }
+  const hasAnyTx = Array.isArray(st.transactions) && st.transactions.length > 0;
+  if (hasAnyTx) return false;
+
+  const hasCustomProfile = st.profiles.some(
+    (p) => p.id !== 'prof-personal' && p.id !== 'guest-unknown'
+  );
+  if (hasCustomProfile) return false;
+
+  const hasCommitments =
+    (st.debts?.length ?? 0) > 0 ||
+    (st.subscriptions?.length ?? 0) > 0 ||
+    (st.sinkingFunds?.length ?? 0) > 0 ||
+    (st.insurances?.length ?? 0) > 0 ||
+    (st.savingsPlans?.length ?? 0) > 0;
+  if (hasCommitments) return false;
+
+  return true;
+}
+
+/**
+ * นำรูป Profile / Cutout PNG / Big Floating Avatar (URL สั้นจาก Storage) จาก Cloud ลง localStorage
+ * และแจ้งให้ UI ทุกจุดอัปเดตทันที
+ */
+function syncRemoteMediaToLocalStorage(profiles: FinanceProfile[]): void {
+  const nextAvatars = { ...readStringMap(AVATARS_KEY) };
+  const nextCutouts = { ...readStringMap(CUTOUTS_KEY) };
+  const nextBigAvatars = { ...readStringMap(BIG_AVATARS_KEY) };
+  const nextDescs = { ...readStringMap(DESCRIPTIONS_KEY) };
+
+  let avatarChanged = false;
+  let cutoutChanged = false;
+  let bigChanged = false;
+  let descChanged = false;
+
+  for (const prof of profiles) {
+    if (prof.avatarUrl !== undefined) {
+      if (prof.avatarUrl) {
+        if (nextAvatars[prof.id] !== prof.avatarUrl) {
+          nextAvatars[prof.id] = prof.avatarUrl;
+          avatarChanged = true;
+        }
+      } else if (prof.id in nextAvatars) {
+        delete nextAvatars[prof.id];
+        avatarChanged = true;
+      }
+    }
+
+    if (prof.cutoutAvatarUrl !== undefined) {
+      if (prof.cutoutAvatarUrl) {
+        if (nextCutouts[prof.id] !== prof.cutoutAvatarUrl) {
+          nextCutouts[prof.id] = prof.cutoutAvatarUrl;
+          cutoutChanged = true;
+        }
+      } else if (prof.id in nextCutouts) {
+        delete nextCutouts[prof.id];
+        cutoutChanged = true;
+      }
+    }
+
+    if (prof.bigFloatingAvatarUrl !== undefined) {
+      if (prof.bigFloatingAvatarUrl) {
+        if (nextBigAvatars[prof.id] !== prof.bigFloatingAvatarUrl) {
+          nextBigAvatars[prof.id] = prof.bigFloatingAvatarUrl;
+          bigChanged = true;
+        }
+      } else if (prof.id in nextBigAvatars) {
+        delete nextBigAvatars[prof.id];
+        bigChanged = true;
+      }
+    }
+
+    if (prof.subtitle !== undefined) {
+      if (prof.subtitle) {
+        if (nextDescs[prof.id] !== prof.subtitle) {
+          nextDescs[prof.id] = prof.subtitle;
+          descChanged = true;
+        }
+      } else if (prof.id in nextDescs) {
+        delete nextDescs[prof.id];
+        descChanged = true;
+      }
+    }
+  }
+
+  if (avatarChanged) {
+    writeStringMap(AVATARS_KEY, nextAvatars);
+    window.dispatchEvent(new Event('gf-profile-avatars-updated'));
+  }
+  if (cutoutChanged) {
+    writeStringMap(CUTOUTS_KEY, nextCutouts);
+    window.dispatchEvent(new Event('gf-cutout-avatars-updated'));
+  }
+  if (bigChanged) {
+    writeStringMap(BIG_AVATARS_KEY, nextBigAvatars);
+    window.dispatchEvent(new Event('gf-big-avatars-updated'));
+  }
+  if (descChanged) {
+    writeStringMap(DESCRIPTIONS_KEY, nextDescs);
+  }
+}
+
+/**
+ * บีบอัดและย้ายรูปโปรไฟล์ที่ยังค้างเป็น Base64 ใน localStorage ขึ้น Supabase Storage
+ * เพื่อลดขนาด localStorage บน iPhone/iPad และซิงก์รูปข้ามเครื่องได้จริง
+ */
+async function migrateLocalProfileMapsToCloud(
+  userId: string,
+  profiles: FinanceProfile[]
+): Promise<FinanceProfile[]> {
+  const localAvatars = { ...readStringMap(AVATARS_KEY) };
+  const localCutouts = { ...readStringMap(CUTOUTS_KEY) };
+  const localBigAvatars = { ...readStringMap(BIG_AVATARS_KEY) };
+  const localDescs = readStringMap(DESCRIPTIONS_KEY);
+
+  let avatarDirty = false;
+  let cutoutDirty = false;
+  let bigDirty = false;
+
+  const updatedProfiles = await Promise.all(
+    profiles.map(async (prof) => {
+      let avatarUrl = prof.avatarUrl ?? localAvatars[prof.id];
+      let cutoutAvatarUrl = prof.cutoutAvatarUrl ?? localCutouts[prof.id];
+      let bigFloatingAvatarUrl =
+        prof.bigFloatingAvatarUrl ?? localBigAvatars[prof.id];
+      const subtitle = prof.subtitle ?? localDescs[prof.id];
+
+      if (avatarUrl && avatarUrl.startsWith('data:image/')) {
+        avatarUrl = await migrateDataUrlToCloudStorage({
+          userId,
+          dataUrl: avatarUrl,
+          folder: 'avatars',
+          preset: 'avatar',
+          fixedName: `${prof.id}_avatar`,
+        });
+        localAvatars[prof.id] = avatarUrl;
+        avatarDirty = true;
+      }
+
+      if (cutoutAvatarUrl && cutoutAvatarUrl.startsWith('data:image/')) {
+        cutoutAvatarUrl = await migrateDataUrlToCloudStorage({
+          userId,
+          dataUrl: cutoutAvatarUrl,
+          folder: 'cutouts',
+          preset: 'cutout',
+          fixedName: `${prof.id}_cutout`,
+        });
+        localCutouts[prof.id] = cutoutAvatarUrl;
+        cutoutDirty = true;
+      }
+
+      if (
+        bigFloatingAvatarUrl &&
+        bigFloatingAvatarUrl.startsWith('data:image/')
+      ) {
+        bigFloatingAvatarUrl = await migrateDataUrlToCloudStorage({
+          userId,
+          dataUrl: bigFloatingAvatarUrl,
+          folder: 'big-avatars',
+          preset: 'big_avatar',
+          fixedName: `${prof.id}_big`,
+        });
+        localBigAvatars[prof.id] = bigFloatingAvatarUrl;
+        bigDirty = true;
+      }
+
+      return {
+        ...prof,
+        avatarUrl,
+        cutoutAvatarUrl,
+        bigFloatingAvatarUrl,
+        subtitle,
+      };
+    })
+  );
+
+  if (avatarDirty) {
+    writeStringMap(AVATARS_KEY, localAvatars);
+    window.dispatchEvent(new Event('gf-profile-avatars-updated'));
+  }
+  if (cutoutDirty) {
+    writeStringMap(CUTOUTS_KEY, localCutouts);
+    window.dispatchEvent(new Event('gf-cutout-avatars-updated'));
+  }
+  if (bigDirty) {
+    writeStringMap(BIG_AVATARS_KEY, localBigAvatars);
+    window.dispatchEvent(new Event('gf-big-avatars-updated'));
+  }
+
+  return updatedProfiles;
 }
 
 function createGuestEmptyState(
@@ -610,40 +418,7 @@ function createGuestEmptyState(
   };
 }
 
-function persistLightStateToLocalStorage(
-  userId: string,
-  rawState: FinanceState
-): void {
-  const light = stripHeavyMediaFromState(rawState);
-  const serialized = JSON.stringify(light);
-  try {
-    localStorage.setItem(getUserStorageKey(userId), serialized);
-  } catch {
-    // หากพื้นที่เต็ม ให้ลบ key เก่าบางตัวที่ไม่จำเป็นแล้วลองบันทึกใหม่
-    try {
-      localStorage.removeItem(LEGACY_STORAGE_KEY);
-      localStorage.setItem(getUserStorageKey(userId), serialized);
-    } catch {
-      // ignore
-    }
-  }
-
-  try {
-    localStorage.setItem(LEGACY_STORAGE_KEY, serialized);
-  } catch {
-    // ignore
-  }
-
-  if (!isDefaultOrEmptySeedState(light)) {
-    try {
-      localStorage.setItem(getUserBackupStorageKey(userId), serialized);
-    } catch {
-      // ignore
-    }
-  }
-}
-
-function loadUserStateFromLocal(userId: string): FinanceState {
+function loadLegacyLocalStorageFallback(userId: string): FinanceState {
   try {
     const keysToTry = [
       getUserStorageKey(userId),
@@ -651,7 +426,7 @@ function loadUserStateFromLocal(userId: string): FinanceState {
       LEGACY_STORAGE_KEY,
     ];
 
-    let firstValidAny: FinanceState | null = null;
+    let firstValid: FinanceState | null = null;
 
     for (const k of keysToTry) {
       const raw = localStorage.getItem(k);
@@ -662,30 +437,52 @@ function loadUserStateFromLocal(userId: string): FinanceState {
         Array.isArray(parsed.profiles) &&
         parsed.profiles.length > 0
       ) {
-        const hydrated = stripHeavyMediaFromState(
-          hydrateWithSubCategories({
-            ...createSeedFinanceState(),
-            ...parsed,
-          })
-        );
-        if (!firstValidAny) {
-          firstValidAny = hydrated;
-        }
+        const hydrated = hydrateWithSubCategories({
+          ...createSeedFinanceState(),
+          ...parsed,
+        });
+        if (!firstValid) firstValid = hydrated;
         if (!isDefaultOrEmptySeedState(hydrated)) {
           return hydrated;
         }
       }
     }
 
-    if (firstValidAny) {
-      return firstValidAny;
-    }
+    if (firstValid) return firstValid;
   } catch {
     // ignore storage errors
   }
-  return stripHeavyMediaFromState(
-    hydrateWithSubCategories(createSeedFinanceState())
-  );
+  return hydrateWithSubCategories(createSeedFinanceState());
+}
+
+/**
+ * เคลียร์คีย์เก่าขนาดใหญ่ใน localStorage หลังจากย้ายไปเก็บใน IndexedDB เรียบร้อยแล้ว
+ * เพื่อไม่ให้ Safari iOS ติด QuotaExceededError อีกต่อไป
+ */
+function cleanupBloatedLocalStorageKeys(userId: string): void {
+  try {
+    const keys = [
+      getUserStorageKey(userId),
+      getUserBackupStorageKey(userId),
+      LEGACY_STORAGE_KEY,
+    ];
+    for (const k of keys) {
+      const raw = localStorage.getItem(k);
+      if (raw && raw.length > 500_000) {
+        localStorage.removeItem(k);
+      }
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function buildTxMap(list: FinanceTransaction[]): Map<string, FinanceTransaction> {
+  const map = new Map<string, FinanceTransaction>();
+  for (const tx of list) {
+    map.set(tx.id, tx);
+  }
+  return map;
 }
 
 function roundMoney2(value: number): number {
@@ -835,13 +632,19 @@ interface FinanceProviderProps {
 interface FinanceContextValue {
   state: FinanceState;
   activeProfile: FinanceProfile;
+  authUserId: string | null;
   isAuthenticated: boolean;
   selectedYearMonth: string;
   setSelectedYearMonth: (ym: string) => void;
   cloudStatus: 'local' | 'syncing' | 'synced' | 'error';
   cloudError: string | null;
   lastSyncAt: string | null;
+  pendingSyncCount: number;
   syncNow: (mode?: 'auto' | 'push' | 'pull') => Promise<SyncNowResult>;
+  listBackups: () => Promise<CloudBackupSummary[]>;
+  restoreBackup: (
+    backupId: string
+  ) => Promise<{ ok: boolean; error?: string }>;
 
   // Profile actions
   switchProfile: (profileId: string) => void;
@@ -1110,7 +913,9 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
 }) => {
   const isAuthenticated = Boolean(authUserId);
   const [state, setState] = useState<FinanceState>(() =>
-    authUserId ? loadUserStateFromLocal(authUserId) : createGuestEmptyState()
+    authUserId
+      ? loadLegacyLocalStorageFallback(authUserId)
+      : createGuestEmptyState()
   );
   const [selectedYearMonth, setSelectedYearMonth] =
     useState<string>(getCurrentYearMonth);
@@ -1121,19 +926,17 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(() =>
     authUserId ? loadLocalUpdatedAt(authUserId) : null
   );
-  const [activeCloudTable, setActiveCloudTable] = useState<CloudTableConfig>(
-    CLOUD_TABLE_CANDIDATES[0]
-  );
+  const [pendingSyncCount, setPendingSyncCount] = useState<number>(0);
   const [themeSyncTick, setThemeSyncTick] = useState<number>(0);
 
   const stateRef = useRef<FinanceState>(state);
-  const activeCloudTableRef = useRef<CloudTableConfig>(
-    CLOUD_TABLE_CANDIDATES[0]
-  );
-  const hydratedCloudUserRef = useRef<string | null>(null);
-  const isApplyingCloudRef = useRef<boolean>(false);
+  const prevTransactionsMapRef = useRef(buildTxMap(state.transactions));
+  const prevWorkspaceFingerprintRef = useRef<string>('');
+  const hydratedUserRef = useRef<string | null>(null);
+  const isApplyingExternalRef = useRef<boolean>(false);
   const isApplyingCloudThemeRef = useRef<boolean>(false);
-  const hasPendingLocalSaveRef = useRef<boolean>(false);
+  const workspaceSyncTimerRef = useRef<number | null>(null);
+  const workspaceWriteQueueRef = useRef(Promise.resolve<unknown>(undefined));
   const lastSyncAtRef = useRef<string | null>(
     authUserId ? loadLocalUpdatedAt(authUserId) : null
   );
@@ -1143,12 +946,77 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
     stateRef.current = state;
   }, [state]);
 
-  // ดักฟังเมื่อผู้ใช้เปลี่ยนสีกราฟ สีปฏิทิน หรือสี 3D Pie เพื่อสั่งซิงก์ขึ้น Cloud อัตโนมัติ
+  const computeWorkspaceFingerprint = useCallback((st: FinanceState): string => {
+    const { transactions: _omit, ...rest } = st;
+    try {
+      return JSON.stringify(rest);
+    } catch {
+      return String(Date.now());
+    }
+  }, []);
+
+  const refreshPendingCount = useCallback(async (userId: string | null) => {
+    if (!userId) {
+      setPendingSyncCount(0);
+      return;
+    }
+    const list = await getPendingTxOpsForUser(userId);
+    setPendingSyncCount(list.length);
+  }, []);
+
+  const commitExternalState = useCallback(
+    (userId: string, nextState: FinanceState, syncTs?: string) => {
+      const hydrated = hydrateWithSubCategories(nextState);
+      syncRemoteMediaToLocalStorage(hydrated.profiles);
+
+      isApplyingExternalRef.current = true;
+      prevTransactionsMapRef.current = buildTxMap(hydrated.transactions);
+      prevWorkspaceFingerprintRef.current =
+        computeWorkspaceFingerprint(hydrated);
+      stateRef.current = hydrated;
+      setState(hydrated);
+
+      void saveLocalWorkspaceToIdb(userId, hydrated);
+
+      if (syncTs) {
+        lastSyncAtRef.current = syncTs;
+        setLastSyncAt(syncTs);
+        saveLocalUpdatedAt(userId, syncTs);
+      }
+    },
+    [computeWorkspaceFingerprint]
+  );
+
+  const enqueueWorkspacePush = useCallback(
+    (userId: string, targetState: FinanceState, updatedAtIso: string) => {
+      const task = workspaceWriteQueueRef.current.then(() =>
+        pushWorkspaceToCloud(userId, targetState, updatedAtIso)
+      );
+      workspaceWriteQueueRef.current = task.catch(() => {});
+      return task;
+    },
+    []
+  );
+
+  const enqueueAndFlushAllTransactions = useCallback(
+    async (userId: string, txs: FinanceTransaction[]) => {
+      for (const tx of txs) {
+        await enqueuePendingTxOp(userId, 'upsert', tx);
+      }
+      await refreshPendingCount(userId);
+      const res = await flushPendingTxOps(userId);
+      await refreshPendingCount(userId);
+      return res;
+    },
+    [refreshPendingCount]
+  );
+
+  // ดักฟังเมื่อผู้ใช้เปลี่ยนสีกราฟ สีปฏิทิน หรือสี 3D Pie เพื่อสั่งซิงก์ Workspace ขึ้น Cloud อัตโนมัติ
   useEffect(() => {
     if (!authUserId) return;
     const handleThemeColorUpdated = () => {
       if (isApplyingCloudThemeRef.current) return;
-      if (hydratedCloudUserRef.current !== authUserId) return;
+      if (hydratedUserRef.current !== authUserId) return;
       saveLocalUpdatedAt(authUserId, new Date().toISOString());
       setThemeSyncTick((t) => t + 1);
     };
@@ -1182,292 +1050,553 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
     };
   }, [authUserId]);
 
-  const rememberCloudTable = useCallback((cfg?: CloudTableConfig) => {
-    if (!cfg) return;
-    if (activeCloudTableRef.current.table !== cfg.table) {
-      activeCloudTableRef.current = cfg;
-      setActiveCloudTable(cfg);
-    }
-  }, []);
-
-  const applyRemoteCloudPayload = useCallback(
-    (
-      userId: string,
-      remotePayload: CloudFinancePayload,
-      remoteUpdatedAt: string
-    ) => {
-      if (
-        !remotePayload ||
-        !Array.isArray(remotePayload.profiles) ||
-        remotePayload.profiles.length === 0
-      ) {
-        return false;
-      }
-
-      const { syncedThemeColors, ...pureFinanceState } = remotePayload;
-
-      const hydrated = stripHeavyMediaFromState(
-        hydrateWithSubCategories({
-          ...createSeedFinanceState(),
-          ...pureFinanceState,
-        })
-      );
-
-      // นำสีกราฟ สีวันที่ปฏิทิน และสี 3D Pie Chart จาก Cloud ลง localStorage และแจ้ง UI ทันที
-      if (syncedThemeColors) {
-        isApplyingCloudThemeRef.current = true;
-        try {
-          applyCloudThemeColors(syncedThemeColors);
-        } finally {
-          isApplyingCloudThemeRef.current = false;
-        }
-      }
-
-      isApplyingCloudRef.current = true;
-      stateRef.current = hydrated;
-      setState(hydrated);
-
-      const ts = remoteUpdatedAt || new Date().toISOString();
-      lastSyncAtRef.current = ts;
-      setLastSyncAt(ts);
-      saveLocalUpdatedAt(userId, ts);
-      persistLightStateToLocalStorage(userId, hydrated);
-
-      setCloudError(null);
-      setCloudStatus('synced');
-      return true;
-    },
-    []
-  );
-
-  // 1. สลับข้อมูลและซิงก์แบบเทียบเวลา 2 ทาง
+  // 1. โหลดข้อมูลจาก IndexedDB ทันที แล้วซิงก์กับตารางใหม่บน Supabase (พร้อม Auto-Migration จากตารางเดิม)
   useEffect(() => {
     if (!authUserId) {
-      hydratedCloudUserRef.current = null;
-      isApplyingCloudRef.current = false;
-      hasPendingLocalSaveRef.current = false;
+      hydratedUserRef.current = null;
+      isApplyingExternalRef.current = false;
       lastSyncAtRef.current = null;
       setCloudStatus('local');
       setCloudError(null);
       setLastSyncAt(null);
-      setState(createGuestEmptyState(loadGuestLanguage()));
+      setPendingSyncCount(0);
+      const guest = createGuestEmptyState(loadGuestLanguage());
+      prevTransactionsMapRef.current = new Map();
+      prevWorkspaceFingerprintRef.current = computeWorkspaceFingerprint(guest);
+      stateRef.current = guest;
+      setState(guest);
       return;
     }
 
-    const localState = loadUserStateFromLocal(authUserId);
-    const localTs = loadLocalUpdatedAt(authUserId);
-    isApplyingCloudRef.current = true;
-    stateRef.current = localState;
-    setState(localState);
-    lastSyncAtRef.current = localTs;
-    setLastSyncAt(localTs);
-
-    if (!isSupabaseConfigured || !supabase || !UUID_REGEX.test(authUserId)) {
-      hydratedCloudUserRef.current = authUserId;
-      setCloudStatus('local');
-      setCloudError(null);
-      return;
-    }
-
-    const client = supabase;
     let active = true;
-    setCloudStatus('syncing');
-    setCloudError(null);
 
-    fetchCloudStateRow(client, authUserId, activeCloudTableRef.current).then(
-      async (res) => {
+    const bootstrapUserData = async () => {
+      const idbState = await loadLocalWorkspaceFromIdb(authUserId);
+      const pendingOps = await getPendingTxOpsForUser(authUserId);
+      if (!active) return;
+
+      setPendingSyncCount(pendingOps.length);
+
+      let localCandidate = idbState
+        ? hydrateWithSubCategories({
+            ...createSeedFinanceState(),
+            ...idbState,
+          })
+        : loadLegacyLocalStorageFallback(authUserId);
+
+      if (pendingOps.length > 0) {
+        localCandidate = {
+          ...localCandidate,
+          transactions: applyPendingOpsOverTransactions(
+            localCandidate.transactions,
+            pendingOps
+          ),
+        };
+      }
+
+      const localMeta = await loadLocalSyncMeta(authUserId);
+      const localTs =
+        localMeta.workspaceUpdatedAt || loadLocalUpdatedAt(authUserId);
+
+      commitExternalState(authUserId, localCandidate, localTs || undefined);
+      cleanupBloatedLocalStorageKeys(authUserId);
+
+      if (!isSupabaseConfigured || !supabase || !UUID_REGEX.test(authUserId)) {
+        hydratedUserRef.current = authUserId;
+        setCloudStatus('local');
+        setCloudError(null);
+        return;
+      }
+
+      setCloudStatus('syncing');
+      setCloudError(null);
+
+      try {
+        if (pendingOps.length > 0) {
+          await flushPendingTxOps(authUserId);
+          if (!active) return;
+          await refreshPendingCount(authUserId);
+        }
+
+        const [wsRes, txRes] = await Promise.all([
+          supabase
+            .from('finance_workspace')
+            .select('payload, updated_at')
+            .eq('user_id', authUserId)
+            .maybeSingle(),
+          fetchAllCloudTransactions(authUserId),
+        ]);
+
         if (!active) return;
-        hydratedCloudUserRef.current = authUserId;
 
-        if (res.error) {
-          console.error('[silkysolace] Supabase fetch failed:', res.error);
-          setCloudError(res.error);
+        if (wsRes.error || !txRes.ok) {
+          const errMsg =
+            wsRes.error?.message || txRes.error || 'Cloud fetch failed';
+          console.error('[silkysolace] Normalized cloud fetch error:', errMsg);
+          hydratedUserRef.current = authUserId;
+          setCloudError(errMsg);
           setCloudStatus('error');
           return;
         }
 
-        rememberCloudTable(res.matchedConfig);
-        const targetCfg = res.matchedConfig || activeCloudTableRef.current;
+        const remoteWsRow = wsRes.data as {
+          payload?: WorkspaceCloudPayload;
+          updated_at?: string;
+        } | null;
 
-        const remotePayload = res.payload;
-        const hasValidRemote = Boolean(
-          remotePayload &&
-            Array.isArray(remotePayload.profiles) &&
-            remotePayload.profiles.length > 0
+        const hasRemoteWorkspace = Boolean(
+          remoteWsRow?.payload &&
+            Array.isArray(remoteWsRow.payload.profiles) &&
+            remoteWsRow.payload.profiles.length > 0
         );
-        const remoteIsRealData =
-          hasValidRemote && !isDefaultOrEmptySeedState(remotePayload);
-        const localIsRealData = !isDefaultOrEmptySeedState(localState);
-        const remoteMs = parseIsoMs(res.updatedAt);
-        const localMs = parseIsoMs(localTs);
 
-        if (hasValidRemote && remotePayload) {
-          const shouldPushLocalOverRemote =
-            localIsRealData &&
-            (!remoteIsRealData || (localMs > 0 && localMs > remoteMs + 2000));
-
-          if (shouldPushLocalOverRemote) {
-            const pushIso = new Date().toISOString();
-            const pushRes = await upsertCloudStateRow(
-              client,
-              authUserId,
-              localState,
-              pushIso,
-              targetCfg
-            );
-            if (!active) return;
-            if (!pushRes.ok) {
-              setCloudError(pushRes.error || 'Cloud push failed');
-              setCloudStatus('error');
-            } else {
-              rememberCloudTable(pushRes.matchedConfig);
-              lastSyncAtRef.current = pushIso;
-              setLastSyncAt(pushIso);
-              saveLocalUpdatedAt(authUserId, pushIso);
-              setCloudError(null);
-              setCloudStatus('synced');
-            }
-          } else {
-            applyRemoteCloudPayload(
-              authUserId,
-              remotePayload,
-              res.updatedAt || new Date().toISOString()
-            );
-          }
-        } else if (localIsRealData) {
-          const nowIso = new Date().toISOString();
-          const upsertRes = await upsertCloudStateRow(
-            client,
-            authUserId,
-            localState,
-            nowIso,
-            targetCfg
-          );
+        // กรณีอัปเกรดครั้งแรก → ย้ายข้อมูลเก่ามาใส่ตารางใหม่อัตโนมัติ
+        if (!hasRemoteWorkspace) {
+          const legacyCloud = await fetchLegacyMonolithicState(authUserId);
           if (!active) return;
-          if (!upsertRes.ok) {
-            console.error(
-              '[silkysolace] Initial cloud push failed:',
-              upsertRes.error
+
+          const legacyHasReal =
+            legacyCloud && !isDefaultOrEmptySeedState(legacyCloud);
+          const localHasReal = !isDefaultOrEmptySeedState(localCandidate);
+
+          let seedSource = localCandidate;
+          if (legacyHasReal && legacyCloud && !localHasReal) {
+            seedSource = hydrateWithSubCategories({
+              ...createSeedFinanceState(),
+              ...legacyCloud,
+            });
+          } else if (
+            legacyHasReal &&
+            legacyCloud &&
+            localHasReal &&
+            (legacyCloud.transactions?.length || 0) >
+              (localCandidate.transactions?.length || 0)
+          ) {
+            seedSource = hydrateWithSubCategories({
+              ...createSeedFinanceState(),
+              ...legacyCloud,
+            });
+          }
+
+          const migratedProfiles = await migrateLocalProfileMapsToCloud(
+            authUserId,
+            seedSource.profiles
+          );
+          seedSource = { ...seedSource, profiles: migratedProfiles };
+
+          const nowIso = new Date().toISOString();
+          const wsPush = await enqueueWorkspacePush(
+            authUserId,
+            seedSource,
+            nowIso
+          );
+          const txPush = await enqueueAndFlushAllTransactions(
+            authUserId,
+            seedSource.transactions
+          );
+
+          if (!active) return;
+
+          hydratedUserRef.current = authUserId;
+          commitExternalState(authUserId, seedSource, nowIso);
+
+          if (!wsPush.ok || !txPush.ok) {
+            setCloudError(
+              wsPush.error || txPush.error || 'Initial migration sync failed'
             );
-            setCloudError(upsertRes.error || 'Initial cloud push failed');
             setCloudStatus('error');
           } else {
-            rememberCloudTable(upsertRes.matchedConfig);
-            lastSyncAtRef.current = nowIso;
-            setLastSyncAt(nowIso);
-            saveLocalUpdatedAt(authUserId, nowIso);
             setCloudError(null);
             setCloudStatus('synced');
+            void ensureDailyCloudBackup(
+              authUserId,
+              seedSource,
+              getTodayDateString()
+            );
+          }
+          return;
+        }
+
+        const { syncedThemeColors, ...remoteWorkspaceData } =
+          remoteWsRow!.payload!;
+        const remainingPending = await getPendingTxOpsForUser(authUserId);
+        if (!active) return;
+
+        const mergedTransactions = applyPendingOpsOverTransactions(
+          txRes.transactions,
+          remainingPending
+        );
+
+        const remoteFullState: FinanceState = hydrateWithSubCategories({
+          ...createSeedFinanceState(),
+          ...(remoteWorkspaceData as FinanceState),
+          transactions: mergedTransactions,
+        });
+
+        const remoteMs = parseIsoMs(remoteWsRow?.updated_at);
+        const localMs = parseIsoMs(localTs);
+        const remoteIsReal = !isDefaultOrEmptySeedState(remoteFullState);
+        const localIsReal = !isDefaultOrEmptySeedState(localCandidate);
+
+        const shouldPreferLocalWorkspace =
+          localIsReal &&
+          (!remoteIsReal || (localMs > 0 && localMs > remoteMs + 2500));
+
+        if (shouldPreferLocalWorkspace) {
+          const migratedProfiles = await migrateLocalProfileMapsToCloud(
+            authUserId,
+            localCandidate.profiles
+          );
+          const nextLocalMerged: FinanceState = {
+            ...localCandidate,
+            profiles: migratedProfiles,
+            transactions: applyPendingOpsOverTransactions(
+              mergedTransactions.length > localCandidate.transactions.length
+                ? mergedTransactions
+                : localCandidate.transactions,
+              remainingPending
+            ),
+          };
+          const nowIso = new Date().toISOString();
+          const wsPush = await enqueueWorkspacePush(
+            authUserId,
+            nextLocalMerged,
+            nowIso
+          );
+          if (!active) return;
+          hydratedUserRef.current = authUserId;
+          commitExternalState(authUserId, nextLocalMerged, nowIso);
+          if (!wsPush.ok) {
+            setCloudError(wsPush.error || 'Workspace push failed');
+            setCloudStatus('error');
+          } else {
+            setCloudError(null);
+            setCloudStatus('synced');
+            void ensureDailyCloudBackup(
+              authUserId,
+              nextLocalMerged,
+              getTodayDateString()
+            );
           }
         } else {
+          if (syncedThemeColors) {
+            isApplyingCloudThemeRef.current = true;
+            try {
+              applyCloudThemeColors(syncedThemeColors);
+            } finally {
+              isApplyingCloudThemeRef.current = false;
+            }
+          }
+
+          const finalTs = remoteWsRow?.updated_at || new Date().toISOString();
+          hydratedUserRef.current = authUserId;
+          commitExternalState(authUserId, remoteFullState, finalTs);
+          await saveLocalSyncMeta({
+            ...localMeta,
+            workspaceUpdatedAt: finalTs,
+          });
           setCloudError(null);
           setCloudStatus('synced');
+          void ensureDailyCloudBackup(
+            authUserId,
+            remoteFullState,
+            getTodayDateString()
+          );
         }
+      } catch (err: unknown) {
+        if (!active) return;
+        hydratedUserRef.current = authUserId;
+        const msg =
+          err instanceof Error ? err.message : 'Unexpected cloud sync error';
+        setCloudError(msg);
+        setCloudStatus('error');
       }
-    );
+    };
+
+    void bootstrapUserData();
 
     return () => {
       active = false;
     };
-  }, [authUserId, applyRemoteCloudPayload, rememberCloudTable]);
+  }, [
+    authUserId,
+    commitExternalState,
+    computeWorkspaceFingerprint,
+    enqueueWorkspacePush,
+    enqueueAndFlushAllTransactions,
+    refreshPendingCount,
+  ]);
 
-  // 2. Supabase Realtime + Focus / Online Sync
+  // 2. Supabase Realtime + Focus/Online Sync
   useEffect(() => {
     if (!authUserId || !isSupabaseConfigured || !supabase) return;
     if (!UUID_REGEX.test(authUserId)) return;
     const client = supabase;
 
-    const pullLatestIfNewer = () => {
-      if (hydratedCloudUserRef.current !== authUserId) return;
-      if (hasPendingLocalSaveRef.current) return;
+    const pullOnFocusOrOnline = async () => {
+      if (hydratedUserRef.current !== authUserId) return;
       const nowMs = Date.now();
-      if (nowMs - lastFocusPullMsRef.current < 3000) return;
+      if (nowMs - lastFocusPullMsRef.current < 3500) return;
       lastFocusPullMsRef.current = nowMs;
 
-      fetchCloudStateRow(client, authUserId, activeCloudTableRef.current).then(
-        (res) => {
-          if (res.error || !res.payload) return;
-          rememberCloudTable(res.matchedConfig);
-          const remoteMs = parseIsoMs(res.updatedAt);
-          const localMs = parseIsoMs(lastSyncAtRef.current);
-          if (remoteMs > 0 && localMs > 0 && remoteMs <= localMs + 1000) return;
+      await flushPendingTxOps(authUserId);
+      await refreshPendingCount(authUserId);
 
-          applyRemoteCloudPayload(
-            authUserId,
-            res.payload,
-            res.updatedAt || new Date().toISOString()
-          );
-        }
+      const [wsRes, txRes] = await Promise.all([
+        client
+          .from('finance_workspace')
+          .select('payload, updated_at')
+          .eq('user_id', authUserId)
+          .maybeSingle(),
+        fetchAllCloudTransactions(authUserId),
+      ]);
+
+      if (wsRes.error || !txRes.ok) return;
+
+      const remoteWsRow = wsRes.data as {
+        payload?: WorkspaceCloudPayload;
+        updated_at?: string;
+      } | null;
+      if (!remoteWsRow?.payload) return;
+
+      const remainingPending = await getPendingTxOpsForUser(authUserId);
+      const mergedTx = applyPendingOpsOverTransactions(
+        txRes.transactions,
+        remainingPending
       );
+
+      const remoteMs = parseIsoMs(remoteWsRow.updated_at);
+      const localMs = parseIsoMs(lastSyncAtRef.current);
+
+      if (remoteMs > localMs + 1000) {
+        const { syncedThemeColors, ...pureWs } = remoteWsRow.payload;
+        if (syncedThemeColors) {
+          isApplyingCloudThemeRef.current = true;
+          try {
+            applyCloudThemeColors(syncedThemeColors);
+          } finally {
+            isApplyingCloudThemeRef.current = false;
+          }
+        }
+        commitExternalState(
+          authUserId,
+          {
+            ...createSeedFinanceState(),
+            ...(pureWs as FinanceState),
+            transactions: mergedTx,
+          },
+          remoteWsRow.updated_at
+        );
+      } else {
+        const curIds = stateRef.current.transactions.map((t) => t.id).join(',');
+        const nextIds = mergedTx.map((t) => t.id).join(',');
+        if (curIds !== nextIds) {
+          commitExternalState(authUserId, {
+            ...stateRef.current,
+            transactions: mergedTx,
+          });
+        }
+      }
     };
 
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
-        pullLatestIfNewer();
+        void pullOnFocusOrOnline();
       }
     };
 
-    const channel = client
-      .channel(`gf-sync-${activeCloudTable.table}-${authUserId}`)
+    const wsChannel = client
+      .channel(`gf-ws-${authUserId}`)
       .on(
         'postgres_changes',
         {
           event: '*',
           schema: 'public',
-          table: activeCloudTable.table,
+          table: 'finance_workspace',
           filter: `user_id=eq.${authUserId}`,
         },
         (change: any) => {
-          if (hasPendingLocalSaveRef.current) return;
           const nextRow = change?.new;
-          const nextPayload = (nextRow?.payload ??
-            nextRow?.state_json) as CloudFinancePayload | undefined;
-          if (!nextPayload) return;
+          const nextPayload = nextRow?.payload as
+            | WorkspaceCloudPayload
+            | undefined;
+          if (!nextPayload || !Array.isArray(nextPayload.profiles)) return;
           const remoteMs = parseIsoMs(nextRow?.updated_at);
           const localMs = parseIsoMs(lastSyncAtRef.current);
           if (remoteMs > 0 && localMs > 0 && remoteMs <= localMs + 1000) return;
-          applyRemoteCloudPayload(
+
+          const { syncedThemeColors, ...pureWs } = nextPayload;
+          if (syncedThemeColors) {
+            isApplyingCloudThemeRef.current = true;
+            try {
+              applyCloudThemeColors(syncedThemeColors);
+            } finally {
+              isApplyingCloudThemeRef.current = false;
+            }
+          }
+
+          commitExternalState(
             authUserId,
-            nextPayload,
+            {
+              ...createSeedFinanceState(),
+              ...(pureWs as FinanceState),
+              transactions: stateRef.current.transactions,
+            },
             nextRow?.updated_at || new Date().toISOString()
           );
         }
       )
       .subscribe();
 
-    window.addEventListener('focus', pullLatestIfNewer);
-    window.addEventListener('online', pullLatestIfNewer);
+    const txChannel = client
+      .channel(`gf-tx-${authUserId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'finance_transactions',
+          filter: `user_id=eq.${authUserId}`,
+        },
+        async (change: any) => {
+          const nextRow = change?.new;
+          if (!nextRow || !nextRow.id) return;
+
+          const txId = String(nextRow.id);
+          const pending = await getPendingTxOpsForUser(authUserId);
+          if (pending.some((p) => p.txId === txId)) return;
+
+          const currentList = stateRef.current.transactions;
+          let nextList: FinanceTransaction[];
+
+          if (nextRow.deleted_at) {
+            nextList = currentList.filter((t) => t.id !== txId);
+          } else if (nextRow.payload && typeof nextRow.payload === 'object') {
+            const incomingTx = nextRow.payload as FinanceTransaction;
+            const exists = currentList.some((t) => t.id === txId);
+            nextList = exists
+              ? currentList.map((t) => (t.id === txId ? incomingTx : t))
+              : [incomingTx, ...currentList];
+            nextList.sort((a, b) => {
+              const dCmp = (b.date || '').localeCompare(a.date || '');
+              if (dCmp !== 0) return dCmp;
+              return (b.createdAt || '').localeCompare(a.createdAt || '');
+            });
+          } else {
+            return;
+          }
+
+          commitExternalState(authUserId, {
+            ...stateRef.current,
+            transactions: nextList,
+          });
+        }
+      )
+      .subscribe();
+
+    window.addEventListener('focus', pullOnFocusOrOnline);
+    window.addEventListener('online', pullOnFocusOrOnline);
     document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
-      window.removeEventListener('focus', pullLatestIfNewer);
-      window.removeEventListener('online', pullLatestIfNewer);
+      window.removeEventListener('focus', pullOnFocusOrOnline);
+      window.removeEventListener('online', pullOnFocusOrOnline);
       document.removeEventListener('visibilitychange', handleVisibility);
-      void client.removeChannel(channel);
+      void client.removeChannel(wsChannel);
+      void client.removeChannel(txChannel);
     };
-  }, [
-    authUserId,
-    activeCloudTable.table,
-    applyRemoteCloudPayload,
-    rememberCloudTable,
-  ]);
+  }, [authUserId, commitExternalState, refreshPendingCount]);
 
-  // 3. บันทึกลง localStorage ทันทีแบบก้อนข้อมูลเบา (< 100 KB ไม่มีวันเกินโควต้า 5 MB)
-  useEffect(() => {
-    if (!authUserId) return;
-    persistLightStateToLocalStorage(authUserId, state);
-  }, [state, authUserId]);
-
-  // 4. ซิงก์ขึ้น Supabase อัตโนมัติทุกครั้งที่มีการแก้ไขในเครื่องนี้ (Debounce 700ms)
+  // 3. บันทึกลง IndexedDB ทันทีทุกครั้งที่ state เปลี่ยน + ส่งเฉพาะรายการธุรกรรมที่เปลี่ยนและ Workspace ขึ้น Cloud
   useEffect(() => {
     if (!authUserId) return;
 
-    if (isApplyingCloudRef.current) {
-      isApplyingCloudRef.current = false;
+    void saveLocalWorkspaceToIdb(authUserId, state);
+
+    if (isApplyingExternalRef.current) {
+      isApplyingExternalRef.current = false;
+      prevTransactionsMapRef.current = buildTxMap(state.transactions);
+      prevWorkspaceFingerprintRef.current = computeWorkspaceFingerprint(state);
       return;
     }
 
-    if (hydratedCloudUserRef.current !== authUserId) return;
+    if (hydratedUserRef.current !== authUserId) return;
+
+    const prevTxMap = prevTransactionsMapRef.current;
+    const nextTxMap = buildTxMap(state.transactions);
+
+    const upsertedTxs: FinanceTransaction[] = [];
+    const deletedTxIds: string[] = [];
+
+    for (const [id, tx] of nextTxMap.entries()) {
+      const prevTx = prevTxMap.get(id);
+      if (!prevTx || prevTx !== tx) {
+        upsertedTxs.push(tx);
+      }
+    }
+    for (const id of prevTxMap.keys()) {
+      if (!nextTxMap.has(id)) {
+        deletedTxIds.push(id);
+      }
+    }
+
+    prevTransactionsMapRef.current = nextTxMap;
+
+    if (upsertedTxs.length > 0 || deletedTxIds.length > 0) {
+      const runTxSync = async () => {
+        if (isSupabaseConfigured && supabase && UUID_REGEX.test(authUserId)) {
+          setCloudStatus('syncing');
+        }
+
+        let lastErr = '';
+        if (upsertedTxs.length > 5) {
+          for (const tx of upsertedTxs) {
+            await enqueuePendingTxOp(authUserId, 'upsert', tx);
+          }
+          for (const id of deletedTxIds) {
+            await enqueuePendingTxOp(authUserId, 'delete', id);
+          }
+          await refreshPendingCount(authUserId);
+          const batchRes = await flushPendingTxOps(authUserId);
+          if (!batchRes.ok && batchRes.error) lastErr = batchRes.error;
+        } else {
+          for (const tx of upsertedTxs) {
+            const res = await syncTransactionUpsert(authUserId, tx);
+            if (!res.ok && res.error) lastErr = res.error;
+          }
+          for (const id of deletedTxIds) {
+            const res = await syncTransactionDelete(authUserId, id);
+            if (!res.ok && res.error) lastErr = res.error;
+          }
+        }
+
+        await refreshPendingCount(authUserId);
+
+        if (isSupabaseConfigured && supabase && UUID_REGEX.test(authUserId)) {
+          if (lastErr) {
+            setCloudError(lastErr);
+            setCloudStatus('error');
+          } else {
+            const nowIso = new Date().toISOString();
+            lastSyncAtRef.current = nowIso;
+            setLastSyncAt(nowIso);
+            saveLocalUpdatedAt(authUserId, nowIso);
+            setCloudError(null);
+            setCloudStatus('synced');
+          }
+        }
+      };
+
+      void runTxSync();
+    }
+
+    const nextFingerprint = computeWorkspaceFingerprint(state);
+    const workspaceChanged =
+      nextFingerprint !== prevWorkspaceFingerprintRef.current ||
+      themeSyncTick > 0;
+
+    if (!workspaceChanged) return;
+    prevWorkspaceFingerprintRef.current = nextFingerprint;
 
     const localEditIso = new Date().toISOString();
     saveLocalUpdatedAt(authUserId, localEditIso);
@@ -1476,25 +1605,20 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
       return;
     }
 
-    const client = supabase;
-    hasPendingLocalSaveRef.current = true;
-    const timer = window.setTimeout(() => {
+    if (workspaceSyncTimerRef.current !== null) {
+      window.clearTimeout(workspaceSyncTimerRef.current);
+    }
+
+    workspaceSyncTimerRef.current = window.setTimeout(() => {
+      workspaceSyncTimerRef.current = null;
       setCloudStatus('syncing');
       const nowIso = new Date().toISOString();
-      upsertCloudStateRow(
-        client,
-        authUserId,
-        stateRef.current,
-        nowIso,
-        activeCloudTableRef.current
-      ).then((res) => {
-        hasPendingLocalSaveRef.current = false;
+      enqueueWorkspacePush(authUserId, stateRef.current, nowIso).then((res) => {
         if (!res.ok) {
-          console.error('[silkysolace] Auto-sync failed:', res.error);
-          setCloudError(res.error || 'Auto-sync failed');
+          console.error('[silkysolace] Workspace auto-sync failed:', res.error);
+          setCloudError(res.error || 'Workspace sync failed');
           setCloudStatus('error');
         } else {
-          rememberCloudTable(res.matchedConfig);
           lastSyncAtRef.current = nowIso;
           setLastSyncAt(nowIso);
           saveLocalUpdatedAt(authUserId, nowIso);
@@ -1504,8 +1628,20 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
       });
     }, 700);
 
-    return () => window.clearTimeout(timer);
-  }, [state, themeSyncTick, authUserId, rememberCloudTable]);
+    return () => {
+      if (workspaceSyncTimerRef.current !== null) {
+        window.clearTimeout(workspaceSyncTimerRef.current);
+        workspaceSyncTimerRef.current = null;
+      }
+    };
+  }, [
+    state,
+    themeSyncTick,
+    authUserId,
+    computeWorkspaceFingerprint,
+    enqueueWorkspacePush,
+    refreshPendingCount,
+  ]);
 
   const activeProfile = useMemo(() => {
     return (
@@ -1514,7 +1650,6 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
     );
   }, [state.profiles, state.activeProfileId]);
 
-  // Two-Way Smart Sync เมื่อผู้ใช้กดปุ่ม Sync Now
   const syncNow = useCallback(
     async (mode: 'auto' | 'push' | 'pull' = 'auto'): Promise<SyncNowResult> => {
       if (!authUserId || !isSupabaseConfigured || !supabase) {
@@ -1526,12 +1661,16 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
         };
       }
 
-      const client = supabase;
+      if (workspaceSyncTimerRef.current !== null) {
+        window.clearTimeout(workspaceSyncTimerRef.current);
+        workspaceSyncTimerRef.current = null;
+      }
+
       setCloudStatus('syncing');
       setCloudError(null);
 
       try {
-        const { data: sessionData } = await client.auth.getSession();
+        const { data: sessionData } = await supabase.auth.getSession();
         const verifiedUserId = sessionData.session?.user?.id || authUserId;
 
         if (!UUID_REGEX.test(verifiedUserId)) {
@@ -1542,73 +1681,125 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
           return { ok: false, error: msg };
         }
 
-        if (mode !== 'push') {
-          const fetchRes = await fetchCloudStateRow(
-            client,
-            verifiedUserId,
-            activeCloudTableRef.current
-          );
+        const flushRes = await flushPendingTxOps(verifiedUserId);
+        await refreshPendingCount(verifiedUserId);
+        if (!flushRes.ok) {
+          setCloudStatus('error');
+          setCloudError(flushRes.error || 'Failed to sync queued transactions');
+          return { ok: false, error: flushRes.error };
+        }
 
-          if (fetchRes.error) {
+        if (mode !== 'push') {
+          const [wsRes, txRes] = await Promise.all([
+            supabase
+              .from('finance_workspace')
+              .select('payload, updated_at')
+              .eq('user_id', verifiedUserId)
+              .maybeSingle(),
+            fetchAllCloudTransactions(verifiedUserId),
+          ]);
+
+          if (wsRes.error || !txRes.ok) {
+            const errMsg =
+              wsRes.error?.message || txRes.error || 'Cloud fetch failed';
             setCloudStatus('error');
-            setCloudError(fetchRes.error);
-            return { ok: false, error: fetchRes.error };
+            setCloudError(errMsg);
+            return { ok: false, error: errMsg };
           }
 
-          rememberCloudTable(fetchRes.matchedConfig);
+          const remoteWsRow = wsRes.data as {
+            payload?: WorkspaceCloudPayload;
+            updated_at?: string;
+          } | null;
 
-          const remotePayload = fetchRes.payload;
           const hasValidRemote = Boolean(
-            remotePayload &&
-              Array.isArray(remotePayload.profiles) &&
-              remotePayload.profiles.length > 0
+            remoteWsRow?.payload &&
+              Array.isArray(remoteWsRow.payload.profiles) &&
+              remoteWsRow.payload.profiles.length > 0
           );
-          const remoteIsReal =
-            hasValidRemote && !isDefaultOrEmptySeedState(remotePayload);
-          const localIsReal = !isDefaultOrEmptySeedState(stateRef.current);
-          const remoteMs = parseIsoMs(fetchRes.updatedAt);
+
+          const remainingPending = await getPendingTxOpsForUser(verifiedUserId);
+          const mergedTx = applyPendingOpsOverTransactions(
+            txRes.transactions,
+            remainingPending
+          );
+
+          const remoteMs = parseIsoMs(remoteWsRow?.updated_at);
           const localMs = parseIsoMs(
             loadLocalUpdatedAt(verifiedUserId) || lastSyncAtRef.current
           );
 
           if (
             hasValidRemote &&
-            remotePayload &&
-            (mode === 'pull' ||
-              (!localIsReal && remoteIsReal) ||
-              remoteMs > localMs + 1500)
+            remoteWsRow?.payload &&
+            (mode === 'pull' || remoteMs > localMs + 1500)
           ) {
-            applyRemoteCloudPayload(
-              verifiedUserId,
-              remotePayload,
-              fetchRes.updatedAt || new Date().toISOString()
-            );
+            const { syncedThemeColors, ...pureWs } = remoteWsRow.payload;
+            if (syncedThemeColors) {
+              isApplyingCloudThemeRef.current = true;
+              try {
+                applyCloudThemeColors(syncedThemeColors);
+              } finally {
+                isApplyingCloudThemeRef.current = false;
+              }
+            }
+
+            const pulledState: FinanceState = hydrateWithSubCategories({
+              ...createSeedFinanceState(),
+              ...(pureWs as FinanceState),
+              transactions: mergedTx,
+            });
+            const ts = remoteWsRow.updated_at || new Date().toISOString();
+            commitExternalState(verifiedUserId, pulledState, ts);
+            setCloudError(null);
+            setCloudStatus('synced');
             return { ok: true, action: 'pulled' };
           }
         }
 
-        const nowIso = new Date().toISOString();
-        const upsertRes = await upsertCloudStateRow(
-          client,
+        const migratedProfiles = await migrateLocalProfileMapsToCloud(
           verifiedUserId,
-          stateRef.current,
-          nowIso,
-          activeCloudTableRef.current
+          stateRef.current.profiles
         );
+        const stateToPush: FinanceState = {
+          ...stateRef.current,
+          profiles: migratedProfiles,
+        };
 
-        if (!upsertRes.ok) {
-          console.error('[silkysolace] Manual syncNow failed:', upsertRes.error);
+        const nowIso = new Date().toISOString();
+        const wsPush = await enqueueWorkspacePush(
+          verifiedUserId,
+          stateToPush,
+          nowIso
+        );
+        if (!wsPush.ok) {
           setCloudStatus('error');
-          setCloudError(upsertRes.error || 'Cloud sync failed');
-          return { ok: false, error: upsertRes.error || 'Cloud sync failed' };
+          setCloudError(wsPush.error || 'Cloud sync failed');
+          return { ok: false, error: wsPush.error || 'Cloud sync failed' };
         }
 
-        rememberCloudTable(upsertRes.matchedConfig);
+        if (mode === 'push' && stateToPush.transactions.length > 0) {
+          const allPush = await enqueueAndFlushAllTransactions(
+            verifiedUserId,
+            stateToPush.transactions
+          );
+          if (!allPush.ok) {
+            setCloudStatus('error');
+            setCloudError(allPush.error || 'Transaction push failed');
+            return { ok: false, error: allPush.error };
+          }
+        }
+
         lastSyncAtRef.current = nowIso;
         setLastSyncAt(nowIso);
         saveLocalUpdatedAt(verifiedUserId, nowIso);
         setCloudError(null);
         setCloudStatus('synced');
+        void ensureDailyCloudBackup(
+          verifiedUserId,
+          stateToPush,
+          getTodayDateString()
+        );
         return { ok: true, action: 'pushed' };
       } catch (err: unknown) {
         const msg =
@@ -1618,7 +1809,44 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
         return { ok: false, error: msg };
       }
     },
-    [authUserId, applyRemoteCloudPayload, rememberCloudTable]
+    [
+      authUserId,
+      commitExternalState,
+      enqueueWorkspacePush,
+      enqueueAndFlushAllTransactions,
+      refreshPendingCount,
+    ]
+  );
+
+  const listBackups = useCallback(async (): Promise<CloudBackupSummary[]> => {
+    if (!authUserId) return [];
+    return listCloudBackups(authUserId);
+  }, [authUserId]);
+
+  const restoreBackup = useCallback(
+    async (backupId: string): Promise<{ ok: boolean; error?: string }> => {
+      if (!authUserId) {
+        return { ok: false, error: 'กรุณาเข้าสู่ระบบก่อนกู้คืนข้อมูล' };
+      }
+      setCloudStatus('syncing');
+      const restored = await restoreCloudBackup(authUserId, backupId);
+      if (!restored) {
+        setCloudStatus('error');
+        return { ok: false, error: 'ไม่พบข้อมูลสำรองที่เลือก' };
+      }
+      const nowIso = new Date().toISOString();
+      commitExternalState(authUserId, restored, nowIso);
+      await enqueueWorkspacePush(authUserId, restored, nowIso);
+      await enqueueAndFlushAllTransactions(authUserId, restored.transactions);
+      setCloudStatus('synced');
+      return { ok: true };
+    },
+    [
+      authUserId,
+      commitExternalState,
+      enqueueWorkspacePush,
+      enqueueAndFlushAllTransactions,
+    ]
   );
 
   const switchProfile = useCallback((profileId: string) => {
@@ -2085,10 +2313,11 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
     setState((prev) => ({
       ...prev,
       tags: prev.tags.filter((t) => t.id !== tagId),
-      transactions: prev.transactions.map((tx) => ({
-        ...tx,
-        tagIds: tx.tagIds.filter((id) => id !== tagId),
-      })),
+      transactions: prev.transactions.map((tx) =>
+        tx.tagIds.includes(tagId)
+          ? { ...tx, tagIds: tx.tagIds.filter((id) => id !== tagId) }
+          : tx
+      ),
     }));
   }, []);
 
@@ -3472,10 +3701,9 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
   }, []);
 
   const exportStateJson = useCallback(() => {
-    const cleanState = stripHeavyMediaFromState(state);
-    const payloadWithColors: CloudFinancePayload = {
-      ...cleanState,
-      syncedThemeColors: collectLocalThemeColors(cleanState.profiles),
+    const payloadWithColors = {
+      ...state,
+      syncedThemeColors: collectLocalThemeColors(state.profiles),
     };
     return JSON.stringify(payloadWithColors, null, 2);
   }, [state]);
@@ -3483,7 +3711,9 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
   const importStateJson = useCallback(
     (jsonText: string): { ok: boolean; error?: string } => {
       try {
-        const parsed = JSON.parse(jsonText) as CloudFinancePayload;
+        const parsed = JSON.parse(jsonText) as FinanceState & {
+          syncedThemeColors?: WorkspaceCloudPayload['syncedThemeColors'];
+        };
         if (
           !parsed ||
           !Array.isArray(parsed.profiles) ||
@@ -3495,12 +3725,11 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
           };
         }
         const { syncedThemeColors, ...pureFinanceState } = parsed;
-        const hydrated = stripHeavyMediaFromState(
-          hydrateWithSubCategories({
-            ...createSeedFinanceState(),
-            ...pureFinanceState,
-          })
-        );
+        const hydrated = hydrateWithSubCategories({
+          ...createSeedFinanceState(),
+          ...pureFinanceState,
+        });
+        syncRemoteMediaToLocalStorage(hydrated.profiles);
         if (syncedThemeColors) {
           applyCloudThemeColors(syncedThemeColors);
         }
@@ -3517,9 +3746,7 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
   );
 
   const resetDemoData = useCallback(() => {
-    const fresh = stripHeavyMediaFromState(
-      hydrateWithSubCategories(createSeedFinanceState())
-    );
+    const fresh = hydrateWithSubCategories(createSeedFinanceState());
     setState(fresh);
     setSelectedYearMonth(getCurrentYearMonth());
   }, []);
@@ -3528,13 +3755,17 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
     () => ({
       state,
       activeProfile,
+      authUserId,
       isAuthenticated,
       selectedYearMonth,
       setSelectedYearMonth,
       cloudStatus,
       cloudError,
       lastSyncAt,
+      pendingSyncCount,
       syncNow,
+      listBackups,
+      restoreBackup,
       switchProfile,
       addProfile,
       updateProfile,
@@ -3600,12 +3831,16 @@ export const FinanceProvider: React.FC<FinanceProviderProps> = ({
     [
       state,
       activeProfile,
+      authUserId,
       isAuthenticated,
       selectedYearMonth,
       cloudStatus,
       cloudError,
       lastSyncAt,
+      pendingSyncCount,
       syncNow,
+      listBackups,
+      restoreBackup,
       switchProfile,
       addProfile,
       updateProfile,
