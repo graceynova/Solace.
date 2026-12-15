@@ -599,8 +599,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                   )}
                 </span>
                 <span className="text-white/90">
-                  Net:{' '}
-                  {hoveredBarTooltipMeta.netVal >= 0 ? '+' : '-'}
+                  Net: {hoveredBarTooltipMeta.netVal >= 0 ? '+' : '-'}
                   {formatMoney(
                     Math.abs(hoveredBarTooltipMeta.netVal),
                     currency,
@@ -670,7 +669,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
         </div>
       </section>
 
-      {/* 2. Cumulative Net Trend / Daily Expense Curve (Color Picker แทน Preset) */}
+      {/* 2. Cumulative Net Trend / Daily Expense Curve */}
       <section className="rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -736,7 +735,6 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
           </div>
         </div>
 
-        {/* Color Picker สำหรับ Cumulative Net Trend (ไม่ใช้ Preset Swatches) */}
         {trendPickerOpen && (
           <div className="rounded-2xl bg-[#F7F7F6] p-3 ring-1 ring-[#18181B]/8 flex flex-wrap items-center justify-between gap-3 text-xs">
             <label className="inline-flex items-center gap-2.5 rounded-xl bg-white px-3 py-1.5 ring-1 ring-[#18181B]/8 cursor-pointer">
@@ -861,12 +859,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                     }
                     className="cursor-pointer"
                   >
-                    <circle
-                      cx={pt.x}
-                      cy={pt.y}
-                      r={10}
-                      fill="transparent"
-                    />
+                    <circle cx={pt.x} cy={pt.y} r={10} fill="transparent" />
                     <circle
                       cx={pt.x}
                       cy={pt.y}
@@ -895,10 +888,10 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
         )}
       </section>
 
-      {/* 3. Category Breakdown Donut (มี Color Picker ครบทุกชิ้น) + Drill-down Transactions */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <div className="lg:col-span-7 rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
+      {/* 3. Category Breakdown Donut + Top Transactions (ความสูงเท่ากันขนานกันบนคอม & iPad) */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        <div className="lg:col-span-7 h-full rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 flex flex-col justify-start space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 shrink-0">
             <div>
               <h3 className="text-base sm:text-lg font-medium text-[#18181B]">
                 {lang === 'th'
@@ -954,9 +947,8 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
             </div>
           </div>
 
-          {/* Color Picker ครบทุกชิ้นของ Donut หน้า Analytics */}
           {donutPickerOpen && donutSegments.length > 0 && (
-            <div className="rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/8 p-3.5 space-y-2.5">
+            <div className="rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/8 p-3.5 space-y-2.5 shrink-0">
               <div className="flex items-center justify-between text-xs">
                 <span className="text-[#18181B]">
                   {lang === 'th'
@@ -1001,14 +993,14 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
           )}
 
           {donutTotal <= 0 || donutSegments.length === 0 ? (
-            <div className="rounded-2xl bg-[#F7F7F6] p-8 text-center text-xs text-[#71717A]">
+            <div className="flex-1 flex items-center justify-center rounded-2xl bg-[#F7F7F6] p-8 text-center text-xs text-[#71717A]">
               {lang === 'th'
                 ? 'ไม่มีข้อมูลหมวดหมู่ในช่วงเวลานี้'
                 : 'No category data in this period'}
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 items-center">
-              <div className="sm:col-span-5 flex items-center justify-center">
+            <div className="flex-1 grid grid-cols-1 sm:grid-cols-12 gap-5 items-start">
+              <div className="sm:col-span-5 flex items-start justify-center pt-1">
                 <div className="relative h-52 w-52 flex items-center justify-center">
                   <svg
                     viewBox="0 0 200 200"
@@ -1084,9 +1076,13 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                 </div>
               </div>
 
-              <div className="sm:col-span-7 max-h-60 overflow-y-auto pr-1 space-y-1.5 tabular-nums">
+              {/* รายการ Breakdown ข้างๆ: ใช้ Tint สีหม่นลงแทนขอบดำเมื่อ Selected เพื่อไม่ให้ขอบล้น/โดนตัด */}
+              <div className="sm:col-span-7 max-h-[280px] overflow-y-auto pr-1 space-y-1 tabular-nums">
                 {donutSegments.map((seg) => {
                   const isSelected = drillCategoryId === seg.id;
+                  const isDimmed =
+                    Boolean(drillCategoryId) && !isSelected;
+
                   return (
                     <button
                       key={seg.id}
@@ -1096,10 +1092,12 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                       onClick={() =>
                         onSelectDrillCategory(isSelected ? null : seg.id)
                       }
-                      className={`w-full flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-xs transition cursor-pointer ${
+                      className={`w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs transition cursor-pointer focus:outline-none ${
                         isSelected
-                          ? 'bg-[#F7F7F6] ring-1 ring-[#18181B] font-medium'
-                          : 'hover:bg-[#F7F7F6]/80'
+                          ? 'bg-[#18181B]/[0.09] font-medium'
+                          : isDimmed
+                            ? 'opacity-65 hover:opacity-100 hover:bg-[#18181B]/[0.04]'
+                            : 'hover:bg-[#18181B]/[0.04]'
                       }`}
                     >
                       <span className="flex items-center gap-2 min-w-0">
@@ -1127,9 +1125,9 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
           )}
         </div>
 
-        {/* Drill-down Top Transactions Panel */}
-        <div className="lg:col-span-5 rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 space-y-3.5">
-          <div className="flex items-center justify-between gap-2">
+        {/* Drill-down Top Transactions Panel (ความสูงขนานเท่ากับ Category Breakdown Card) */}
+        <div className="lg:col-span-5 h-full rounded-3xl bg-white p-5 sm:p-6 ring-1 ring-[#18181B]/8 flex flex-col justify-start space-y-3.5">
+          <div className="flex items-center justify-between gap-2 shrink-0">
             <div className="min-w-0">
               <h3 className="text-base font-medium text-[#18181B] truncate">
                 {drillCategoryId
@@ -1157,13 +1155,13 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
           </div>
 
           {drillTransactions.length === 0 ? (
-            <div className="rounded-2xl bg-[#F7F7F6] p-6 text-center text-xs text-[#71717A]">
+            <div className="flex-1 flex items-center justify-center rounded-2xl bg-[#F7F7F6] p-6 text-center text-xs text-[#71717A]">
               {lang === 'th'
                 ? 'ไม่มีรายการธุรกรรมที่ตรงกับเงื่อนไข'
                 : 'No matching transactions'}
             </div>
           ) : (
-            <div className="divide-y divide-[#18181B]/6 max-h-[280px] overflow-y-auto pr-1 tabular-nums">
+            <div className="flex-1 divide-y divide-[#18181B]/6 max-h-[280px] overflow-y-auto pr-1 tabular-nums">
               {drillTransactions.map((tx) => {
                 const cat = categoryById.get(tx.categoryId);
                 const catLabel =

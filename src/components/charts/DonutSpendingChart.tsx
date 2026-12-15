@@ -227,7 +227,7 @@ export const DonutSpendingChart: React.FC<DonutSpendingChartProps> = ({
   );
 
   return (
-    <div className="rounded-3xl gf-frosted-bevel p-5 sm:p-6 flex flex-col justify-between space-y-4">
+    <div className="h-full rounded-3xl gf-frosted-bevel p-5 sm:p-6 flex flex-col justify-start space-y-4">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-base font-bold text-[#18181B]">{title}</h3>
 
@@ -306,11 +306,14 @@ export const DonutSpendingChart: React.FC<DonutSpendingChartProps> = ({
           {emptyText}
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 items-center">
-          {/* 2D Thick-Ring Rounded Donut Pie Chart */}
-          <div className="sm:col-span-5 flex items-center justify-center">
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 items-start">
+          {/* 2D Thick-Ring Rounded Donut Pie Chart (Top Aligned) */}
+          <div className="sm:col-span-5 flex items-start justify-center pt-1">
             <div className="relative h-48 w-48 flex items-center justify-center">
-              <svg viewBox="0 0 200 200" className="h-full w-full overflow-visible">
+              <svg
+                viewBox="0 0 200 200"
+                className="h-full w-full overflow-visible"
+              >
                 {segments.map((seg) => {
                   const isHovered = hoveredId === seg.id;
                   return (
@@ -369,8 +372,8 @@ export const DonutSpendingChart: React.FC<DonutSpendingChartProps> = ({
                 onMouseLeave={() => setHoveredId(null)}
                 className={`flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-xs transition cursor-pointer ${
                   hoveredId === seg.id
-                    ? 'bg-[#F7F7F6] ring-1 ring-[#18181B]/10'
-                    : 'hover:bg-[#F7F7F6]/70'
+                    ? 'bg-[#18181B]/[0.07]'
+                    : 'hover:bg-[#18181B]/[0.04]'
                 }`}
               >
                 <div className="flex items-center gap-2 min-w-0">

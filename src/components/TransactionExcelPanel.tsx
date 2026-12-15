@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { DropdownSelect } from './DropdownSelect';
 import {
   AccountMappingChoice,
@@ -10,7 +11,7 @@ import { MinimalDatePicker } from './MinimalDatePicker';
 import { saveNoSpendDates } from '../pages/CalendarPage';
 import { useFinance } from '../store/financeStore';
 import { LanguageCode } from '../types/finance';
-import { convertCurrencyAmount } from '../utils/financeCalc';
+import { convertCurrencyAmount, formatMoney } from '../utils/financeCalc';
 import {
   ExportBillType,
   ParsedImportResult,
@@ -117,14 +118,11 @@ function buildTransactionFingerprint(params: {
 export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
   onStatusMessage,
 }) => {
-  const {
-    state,
-    activeProfile,
-    exportStateJson,
-    importStateJson,
-  } = useFinance();
+  const { state, activeProfile, exportStateJson, importStateJson } =
+    useFinance();
 
   const lang: LanguageCode = activeProfile.language;
+  const locale = lang === 'th' ? 'th-TH' : 'en-US';
   const baseCurrency = activeProfile.baseCurrency || 'THB';
 
   const profileAccounts = useMemo(
@@ -171,7 +169,6 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
     [state.transactions, activeProfile.id]
   );
 
-  // สถานะฟิลเตอร์ Export (ค่าเริ่มต้นเป็น All ทุกช่อง)
   const [filters, setFilters] = useState<TransactionExportFilters>({
     startDate: '',
     endDate: '',
@@ -181,11 +178,11 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
     tagId: 'all',
   });
 
-  // สถานะสำหรับ Import Excel / CSV
   const [pendingFileName, setPendingFileName] = useState<string>('');
   const [parsedImport, setParsedImport] = useState<ParsedImportResult | null>(
     null
   );
+  const [previewModalOpen, setPreviewModalOpen] = useState<boolean>(false);
   const [importMode, setImportMode] =
     useState<ImportConflictMode>('skip_duplicates');
   const [updateBalancesOnImport, setUpdateBalancesOnImport] =
@@ -197,6 +194,23 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
     kind: 'ok' | 'err';
     text: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (!previewModalOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !reconcileOpen) {
+        setPreviewModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [previewModalOpen, reconcileOpen]);
 
   const filteredExportTransactions = useMemo(
     () => filterTransactionsForExport(profileTransactions, filters),
@@ -221,7 +235,6 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
     });
   };
 
-  // ล้างข้อมูลเก่าทั้งหมดของโปรไฟล์ปัจจุบัน (Transactions, Accounts/Cards, Categories, Sub-categories, Budgets & Targets, Tags, No-spend)
   const handleClearAllProfileData = () => {
     try {
       const clonedState = JSON.parse(exportStateJson());
@@ -353,6 +366,7 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
       if (result.rows.length === 0) {
         setParsedImport(null);
         setPendingFileName('');
+        setPreviewModalOpen(false);
         notify(
           'err',
           lang === 'th'
@@ -364,9 +378,11 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
 
       setPendingFileName(file.name);
       setParsedImport(result);
+      setPreviewModalOpen(true);
     } catch {
       setParsedImport(null);
       setPendingFileName('');
+      setPreviewModalOpen(false);
       notify(
         'err',
         lang === 'th'
@@ -378,7 +394,6 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
     }
   };
 
-  // คำนวณรายการใหม่ vs รายการซ้ำ สำหรับโหมด Replace / ไม่นับรายการซ้ำ
   const duplicatePreview = useMemo(() => {
     if (!parsedImport) {
       return { newRows: [], duplicateCount: 0 };
@@ -428,12 +443,12 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
     return { newRows, duplicateCount };
   }, [parsedImport, profileTransactions, state.categories, baseCurrency]);
 
-  // หาหมวดหมู่หลัก, หมวดหมู่ย่อย และบัตร/บัญชีที่ไม่ตรงกับของเดิม เพื่อแสดง Pop-up Reconcile
   const unmatchedItems = useMemo(() => {
     if (!parsedImport) {
       return {
         unmatchedCategories: [] as string[],
-        unmatchedSubcategories: [] as ParsedImportResult['summary']['uniqueSubcategories'],
+        unmatchedSubcategories:
+          [] as ParsedImportResult['summary']['uniqueSubcategories'],
         unmatchedAccounts: [] as string[],
       };
     }
@@ -456,7 +471,8 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
         const accName = String(a.name || '').trim().toLowerCase();
         const accLast4 = String((a as any).last4 || '').trim();
         if (accName === lower) return true;
-        if (last4 && (accLast4 === last4 || accName.endsWith(last4))) return true;
+        if (last4 && (accLast4 === last4 || accName.endsWith(last4)))
+          return true;
         return false;
       });
     };
@@ -478,12 +494,7 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
       unmatchedSubcategories,
       unmatchedAccounts,
     };
-  }, [
-    parsedImport,
-    profileCategories,
-    profileSubcategories,
-    profileAccounts,
-  ]);
+  }, [parsedImport, profileCategories, profileSubcategories, profileAccounts]);
 
   const effectiveRowsToImport = useMemo(() => {
     if (!parsedImport) return [];
@@ -517,7 +528,6 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
       const rates: Record<string, number> =
         clonedState.exchangeRatesToTHB || state.exchangeRatesToTHB || { THB: 1 };
 
-      // หากเลือก Empty & Import ให้ล้างข้อมูลเก่าของโปรไฟล์นี้ครบทั้งหมดก่อน
       if (importMode === 'empty_and_replace') {
         transactions = transactions.filter(
           (tx) => tx.profileId !== activeProfile.id
@@ -637,7 +647,9 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
           iconType: 'preset',
           iconValue: '•',
           color:
-            AUTO_PALETTE[(categories.length + autoCatCount) % AUTO_PALETTE.length],
+            AUTO_PALETTE[
+              (categories.length + autoCatCount) % AUTO_PALETTE.length
+            ],
         });
         autoCatCount += 1;
         return newId;
@@ -701,7 +713,8 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
           id: newId,
           profileId: activeProfile.id,
           name: trimmed,
-          color: AUTO_PALETTE[(tags.length + autoTagCount) % AUTO_PALETTE.length],
+          color:
+            AUTO_PALETTE[(tags.length + autoTagCount) % AUTO_PALETTE.length],
         });
         autoTagCount += 1;
         return newId;
@@ -771,7 +784,6 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
           createdAt: nowIso,
         });
 
-        // อัปเดตยอดคงเหลือเฉพาะรายการที่ผูกกับบัญชี/บัตร
         if (updateBalancesOnImport && fromAccountId) {
           const map = accountById();
           const fromAcc = map.get(fromAccountId);
@@ -828,6 +840,7 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
         importMode === 'skip_duplicates' ? duplicatePreview.duplicateCount : 0;
       setParsedImport(null);
       setPendingFileName('');
+      setPreviewModalOpen(false);
       setReconcileOpen(false);
 
       if (importMode === 'empty_and_replace') {
@@ -877,8 +890,8 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
     profileBudgets.length > 0;
 
   return (
-    <div className="pt-5 border-t border-[#18181B]/8 space-y-5">
-      <div>
+    <div className="pt-5 border-t border-[#18181B]/8 space-y-5 min-w-0">
+      <div className="min-w-0">
         <h3 className="text-base text-[#18181B]">
           {lang === 'th'
             ? 'ส่งออก / นำเข้ารายการรายรับ-รายจ่าย (Excel .xlsx & CSV)'
@@ -902,14 +915,14 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
       )}
 
       {/* ส่วนที่ 1: Export Transactions เป็น Excel (.xlsx) */}
-      <div className="rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/6 p-4 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-sm text-[#18181B]">
+      <div className="rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/6 p-4 space-y-4 min-w-0">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 min-w-0">
+          <div className="text-sm text-[#18181B] min-w-0">
             {lang === 'th'
               ? 'ตั้งค่าการส่งออกไฟล์ Excel (.xlsx)'
               : 'Export Transactions to Excel (.xlsx)'}
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <span className="text-xs text-[#71717A] tabular-nums">
               {lang === 'th'
                 ? `ตรงเงื่อนไข ${filteredExportTransactions.length} รายการ`
@@ -927,7 +940,7 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {/* Start Time */}
-          <div className="space-y-1">
+          <div className="space-y-1 min-w-0">
             <div className="flex items-center justify-between text-xs text-[#71717A]">
               <label>
                 {lang === 'th' ? 'วันที่เริ่มต้น (Start time)' : 'Start time'}
@@ -963,7 +976,7 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
           </div>
 
           {/* End Time */}
-          <div className="space-y-1">
+          <div className="space-y-1 min-w-0">
             <div className="flex items-center justify-between text-xs text-[#71717A]">
               <label>
                 {lang === 'th' ? 'วันที่สิ้นสุด (End time)' : 'End time'}
@@ -999,7 +1012,7 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
           </div>
 
           {/* Accounts */}
-          <div className="space-y-1">
+          <div className="space-y-1 min-w-0">
             <label className="block text-xs text-[#71717A]">
               {lang === 'th' ? 'บัญชี / บัตร (Accounts)' : 'Accounts'}
             </label>
@@ -1020,7 +1033,7 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
           </div>
 
           {/* Bill type */}
-          <div className="space-y-1">
+          <div className="space-y-1 min-w-0">
             <label className="block text-xs text-[#71717A]">
               {lang === 'th' ? 'ประเภทรายการ (Bill type)' : 'Bill type'}
             </label>
@@ -1052,7 +1065,7 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
           </div>
 
           {/* Category */}
-          <div className="space-y-1">
+          <div className="space-y-1 min-w-0">
             <label className="block text-xs text-[#71717A]">
               {lang === 'th' ? 'หมวดหมู่ (Category)' : 'Category'}
             </label>
@@ -1073,7 +1086,7 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
           </div>
 
           {/* Tags */}
-          <div className="space-y-1">
+          <div className="space-y-1 min-w-0">
             <label className="block text-xs text-[#71717A]">
               {lang === 'th' ? 'แท็ก (Tags)' : 'Tags'}
             </label>
@@ -1098,7 +1111,7 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
           <button
             type="button"
             onClick={handleExportExcel}
-            className="rounded-xl gf-tactile-dark px-4 py-2 text-xs cursor-pointer"
+            className="w-full sm:w-auto rounded-xl gf-tactile-dark px-4 py-2 text-xs cursor-pointer text-center"
           >
             {lang === 'th'
               ? `ส่งออก Excel (.xlsx) · ${filteredExportTransactions.length} รายการ`
@@ -1107,43 +1120,43 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
         </div>
       </div>
 
-      {/* ส่วนที่ 2: Import Transactions จากไฟล์ Excel (.xlsx / .xls) หรือ CSV */}
-      <div className="rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/6 p-4 space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
+      {/* ส่วนที่ 2: Import Transactions จากไฟล์ Excel / CSV (แก้ปุ่มไม่ให้เกยขอบบนมือถือ) */}
+      <div className="rounded-2xl bg-[#F7F7F6] ring-1 ring-[#18181B]/6 p-4 space-y-3.5 min-w-0 overflow-hidden">
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="text-sm text-[#18181B]">
               {lang === 'th'
                 ? 'นำเข้าข้อมูลจากไฟล์ Excel หรือ CSV'
                 : 'Import Transactions from Excel / CSV'}
             </div>
-            <p className="text-xs text-[#71717A] mt-0.5">
+            <p className="text-xs text-[#71717A] mt-0.5 leading-relaxed">
               {lang === 'th'
                 ? 'รายการที่ไม่ได้ระบุบัญชีจะถูกคำนวณยอดรวมปกติโดยไม่ผูกกับบัตรใด ส่วนรายการที่มีบัตร หมวดหลัก หรือหมวดย่อยใหม่จะเลือกจับคู่หรือเพิ่มใหม่ได้'
                 : 'Rows without an account are counted in totals without binding to any card; unmatched categories, sub-categories, or cards can be mapped or created.'}
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="w-full sm:w-auto flex flex-wrap items-center gap-2 min-w-0 sm:shrink-0">
             {hasAnyProfileData && (
               <button
                 type="button"
                 onClick={() => setConfirmClearOpen((prev) => !prev)}
-                className="rounded-xl bg-white text-[#E11D48] ring-1 ring-[#E11D48]/20 hover:bg-rose-50 px-3.5 py-2 text-xs transition cursor-pointer"
+                className="flex-1 sm:flex-none rounded-xl bg-white text-[#E11D48] ring-1 ring-[#E11D48]/20 hover:bg-rose-50 px-3 py-2 text-xs transition cursor-pointer text-center max-w-full"
               >
-                {lang === 'th'
-                  ? 'Clear Old Data (ล้างทั้งหมด)'
-                  : 'Clear Old Data'}
+                {lang === 'th' ? 'ล้างข้อมูลเก่า' : 'Clear Old Data'}
               </button>
             )}
 
-            <label className="inline-flex items-center rounded-xl gf-tactile-light px-3.5 py-2 text-xs cursor-pointer">
-              {isParsingFile
-                ? lang === 'th'
-                  ? 'กำลังอ่านไฟล์...'
-                  : 'Reading file...'
-                : lang === 'th'
-                  ? 'เลือกไฟล์ Excel / CSV'
-                  : 'Choose Excel / CSV'}
+            <label className="flex-1 sm:flex-none inline-flex items-center justify-center rounded-xl gf-tactile-light px-3.5 py-2 text-xs cursor-pointer text-center max-w-full">
+              <span className="truncate">
+                {isParsingFile
+                  ? lang === 'th'
+                    ? 'กำลังอ่านไฟล์...'
+                    : 'Reading file...'
+                  : lang === 'th'
+                    ? 'เลือกไฟล์ Excel / CSV'
+                    : 'Choose Excel / CSV'}
+              </span>
               <input
                 type="file"
                 accept=".xlsx,.xls,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
@@ -1156,13 +1169,13 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
 
         {/* แถบยืนยันก่อนล้างข้อมูลเก่าทั้งหมด */}
         {confirmClearOpen && (
-          <div className="rounded-2xl bg-rose-50/80 ring-1 ring-rose-500/20 p-3.5 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs text-[#9F1239]">
+          <div className="rounded-2xl bg-rose-50/80 ring-1 ring-rose-500/20 p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <p className="text-xs text-[#9F1239] leading-relaxed">
               {lang === 'th'
                 ? `ยืนยันล้างข้อมูลเก่าทั้งหมดของโปรไฟล์ "${activeProfile.name}" (รายการ ${profileTransactions.length}, บัญชี/บัตร ${profileAccounts.length}, หมวดหมู่, หมวดย่อย, งบประมาณและเป้าหมาย ${profileBudgets.length}) ใช่ไหมครับ?`
                 : `Clear ALL data in "${activeProfile.name}" (${profileTransactions.length} transactions, ${profileAccounts.length} cards/accounts, categories, sub-categories, and ${profileBudgets.length} budgets/targets)?`}
             </p>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center justify-end gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setConfirmClearOpen(false)}
@@ -1181,180 +1194,365 @@ export const TransactionExcelPanel: React.FC<TransactionExcelPanelProps> = ({
           </div>
         )}
 
-        {/* แสดงพรีวิวสรุปก่อนกดยืนยันนำเข้าจริง */}
-        {parsedImport && (
-          <div className="rounded-2xl bg-white ring-1 ring-[#18181B]/10 p-4 space-y-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs text-[#18181B]">
-                <span className="text-[#71717A]">
-                  {lang === 'th' ? 'ไฟล์ที่เลือก:' : 'Selected file:'}{' '}
-                </span>
-                <span>{pendingFileName}</span>
-              </div>
-              <span className="text-xs text-[#71717A] tabular-nums">
-                {parsedImport.summary.dateMin} → {parsedImport.summary.dateMax}
-              </span>
+        {/* แถบสถานะย่อเมื่อมีไฟล์ที่โหลดค้างไว้แต่ปิด Modal ชั่วคราว */}
+        {parsedImport && !previewModalOpen && (
+          <div className="rounded-xl bg-white ring-1 ring-[#18181B]/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="min-w-0 truncate text-[#18181B]">
+              📄 {pendingFileName} ({parsedImport.summary.total}{' '}
+              {lang === 'th' ? 'รายการ' : 'rows'})
             </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs tabular-nums">
-              <div className="rounded-xl bg-[#F7F7F6] px-3 py-2">
-                <div className="text-[#71717A]">
-                  {lang === 'th' ? 'ทั้งหมดในไฟล์' : 'Total Rows'}
-                </div>
-                <div className="text-sm text-[#18181B] mt-0.5">
-                  {parsedImport.summary.total}
-                </div>
-              </div>
-              <div className="rounded-xl bg-[#F7F7F6] px-3 py-2">
-                <div className="text-[#71717A]">
-                  {lang === 'th' ? 'รายจ่าย' : 'Expenses'}
-                </div>
-                <div className="text-sm text-[#18181B] mt-0.5">
-                  {parsedImport.summary.expenses}
-                </div>
-              </div>
-              <div className="rounded-xl bg-[#F7F7F6] px-3 py-2">
-                <div className="text-[#71717A]">
-                  {lang === 'th' ? 'รายรับ' : 'Income'}
-                </div>
-                <div className="text-sm text-[#18181B] mt-0.5">
-                  {parsedImport.summary.income}
-                </div>
-              </div>
-              <div className="rounded-xl bg-[#F7F7F6] px-3 py-2">
-                <div className="text-[#71717A]">
-                  {lang === 'th' ? 'โอนย้าย' : 'Transfers'}
-                </div>
-                <div className="text-sm text-[#18181B] mt-0.5">
-                  {parsedImport.summary.transfers}
-                </div>
-              </div>
-            </div>
-
-            {/* ตัวเลือกโหมดการนำเข้า */}
-            <div className="rounded-xl bg-[#F7F7F6] p-3 space-y-2.5">
-              <div className="text-xs text-[#18181B]">
-                {lang === 'th'
-                  ? 'รูปแบบการจัดการข้อมูลเดิมก่อนนำเข้า:'
-                  : 'How to handle existing data:'}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setImportMode('skip_duplicates')}
-                  className={`rounded-xl p-3 text-left transition cursor-pointer ring-1 ${
-                    importMode === 'skip_duplicates'
-                      ? 'bg-[#18181B] text-white ring-[#18181B]'
-                      : 'bg-white text-[#18181B] ring-[#18181B]/10 hover:bg-[#FAFAFA]'
-                  }`}
-                >
-                  <div className="text-xs font-medium">
-                    {lang === 'th'
-                      ? 'Replace (ไม่นับรายการซ้ำ)'
-                      : 'Replace (Skip duplicates)'}
-                  </div>
-                  <div
-                    className={`text-[11px] mt-0.5 tabular-nums ${
-                      importMode === 'skip_duplicates'
-                        ? 'text-white/75'
-                        : 'text-[#71717A]'
-                    }`}
-                  >
-                    {lang === 'th'
-                      ? `นำเข้าใหม่ ${duplicatePreview.newRows.length} รายการ · ข้ามซ้ำ ${duplicatePreview.duplicateCount}`
-                      : `Import ${duplicatePreview.newRows.length} new · Skip ${duplicatePreview.duplicateCount} duplicates`}
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setImportMode('empty_and_replace')}
-                  className={`rounded-xl p-3 text-left transition cursor-pointer ring-1 ${
-                    importMode === 'empty_and_replace'
-                      ? 'bg-[#E11D48] text-white ring-[#E11D48]'
-                      : 'bg-white text-[#18181B] ring-[#18181B]/10 hover:bg-rose-50/60'
-                  }`}
-                >
-                  <div className="text-xs font-medium">
-                    {lang === 'th'
-                      ? 'Empty & Import (ล้างเก่าทั้งหมด)'
-                      : 'Empty & Import (Clear all first)'}
-                  </div>
-                  <div
-                    className={`text-[11px] mt-0.5 tabular-nums ${
-                      importMode === 'empty_and_replace'
-                        ? 'text-white/80'
-                        : 'text-[#71717A]'
-                    }`}
-                  >
-                    {lang === 'th'
-                      ? `ล้างรายการ บัตร หมวดหลัก/ย่อย งบ/เป้าเดิม แล้วนำเข้าใหม่ ${parsedImport.rows.length} รายการ`
-                      : `Clear all old data, import all ${parsedImport.rows.length} rows`}
-                  </div>
-                </button>
-              </div>
-            </div>
-
-            {parsedImport.summary.missingAccountCount > 0 && (
-              <div className="rounded-xl bg-[#F7F7F6] px-3.5 py-2.5 text-xs text-[#52525B]">
-                {lang === 'th'
-                  ? `• มี ${parsedImport.summary.missingAccountCount} รายการที่ไม่ได้ระบุบัญชีในไฟล์: ระบบจะคำนวณยอดรวมปกติโดยไม่ผูกกับบัตรหรือบัญชีใด`
-                  : `• ${parsedImport.summary.missingAccountCount} rows have no account specified: counted in totals without binding to any card or account.`}
-              </div>
-            )}
-
-            <label className="flex items-center gap-2 text-xs text-[#18181B] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={updateBalancesOnImport}
-                onChange={(e) => setUpdateBalancesOnImport(e.target.checked)}
-                className="h-4 w-4 accent-[#18181B] cursor-pointer"
-              />
-              <span>
-                {lang === 'th'
-                  ? 'อัปเดตยอดคงเหลือในบัตร/บัญชีเฉพาะรายการที่ผูกบัญชีไว้'
-                  : 'Update card/account balances for bound transactions'}
-              </span>
-            </label>
-
-            <div className="flex items-center justify-end gap-2.5 pt-1">
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setPreviewModalOpen(true)}
+                className="rounded-lg gf-tactile-dark px-3 py-1 text-xs cursor-pointer"
+              >
+                {lang === 'th' ? 'เปิดดูตัวอย่างข้อมูล' : 'Open Preview'}
+              </button>
               <button
                 type="button"
                 onClick={() => {
                   setParsedImport(null);
                   setPendingFileName('');
                 }}
-                className="rounded-xl px-3.5 py-2 text-xs text-[#71717A] hover:text-[#18181B] hover:bg-[#18181B]/5 transition cursor-pointer"
+                className="text-xs text-[#71717A] hover:text-[#18181B] cursor-pointer"
               >
-                {lang === 'th' ? 'ยกเลิก' : 'Cancel'}
-              </button>
-              <button
-                type="button"
-                disabled={effectiveRowsToImport.length === 0}
-                onClick={handleClickConfirmImport}
-                className={`rounded-xl px-4 py-2 text-xs transition ${
-                  effectiveRowsToImport.length === 0
-                    ? 'bg-[#E4E4E7] text-[#A1A1AA] cursor-not-allowed'
-                    : 'gf-tactile-dark cursor-pointer'
-                }`}
-              >
-                {effectiveRowsToImport.length === 0
-                  ? lang === 'th'
-                    ? 'ไม่มีรายการใหม่ (ซ้ำทั้งหมด)'
-                    : 'No new rows (all duplicates)'
-                  : importMode === 'empty_and_replace'
-                    ? lang === 'th'
-                      ? `ล้างข้อมูลเก่าและนำเข้า ${effectiveRowsToImport.length} รายการ`
-                      : `Empty & Import (${effectiveRowsToImport.length} rows)`
-                    : lang === 'th'
-                      ? `ยืนยันนำเข้า ${effectiveRowsToImport.length} รายการใหม่`
-                      : `Confirm Import (${effectiveRowsToImport.length} new rows)`}
+                ✕
               </button>
             </div>
           </div>
         )}
       </div>
+
+      {/* Full-Screen / Wide Modal สำหรับดูตัวอย่างและตั้งค่าก่อน Import Excel / CSV */}
+      {parsedImport &&
+        previewModalOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => setPreviewModalOpen(false)}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Import Preview"
+            className="fixed inset-0 z-[140] bg-black/45 backdrop-blur-xs flex items-center justify-center p-0 md:p-5"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full h-[100dvh] md:h-auto md:max-h-[90dvh] md:max-w-4xl rounded-none md:rounded-[30px] bg-white md:ring-1 md:ring-[#18181B]/12 shadow-2xl flex flex-col overflow-hidden"
+            >
+              {/* Modal Header */}
+              <div className="shrink-0 px-4 sm:px-6 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5 border-b border-[#18181B]/8 flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[11px] uppercase tracking-wider text-[#71717A]">
+                    IMPORT PREVIEW · EXCEL / CSV
+                  </p>
+                  <h3 className="text-base sm:text-lg font-medium text-[#18181B] truncate mt-0.5">
+                    {pendingFileName}
+                  </h3>
+                  <p className="text-xs text-[#71717A] tabular-nums mt-0.5">
+                    {parsedImport.summary.dateMin} →{' '}
+                    {parsedImport.summary.dateMax} ·{' '}
+                    {parsedImport.summary.total}{' '}
+                    {lang === 'th' ? 'รายการในไฟล์' : 'rows detected'}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setPreviewModalOpen(false)}
+                  aria-label="Close preview"
+                  className="h-9 w-9 rounded-full bg-[#F7F7F6] hover:bg-[#EFEFEE] text-xs text-[#18181B] flex items-center justify-center cursor-pointer shrink-0"
+                >
+                  ✕
+                </button>
+              </div>
+
+              {/* Modal Scrollable Body */}
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-4">
+                {/* Summary KPI Strip */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs tabular-nums">
+                  <div className="rounded-2xl bg-[#F7F7F6] px-3.5 py-2.5">
+                    <div className="text-[#71717A]">
+                      {lang === 'th' ? 'ทั้งหมดในไฟล์' : 'Total Rows'}
+                    </div>
+                    <div className="text-base font-medium text-[#18181B] mt-0.5">
+                      {parsedImport.summary.total}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-[#F7F7F6] px-3.5 py-2.5">
+                    <div className="text-[#71717A]">
+                      {lang === 'th' ? 'รายจ่าย' : 'Expenses'}
+                    </div>
+                    <div className="text-base font-medium text-[#E11D48] mt-0.5">
+                      {parsedImport.summary.expenses}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-[#F7F7F6] px-3.5 py-2.5">
+                    <div className="text-[#71717A]">
+                      {lang === 'th' ? 'รายรับ' : 'Income'}
+                    </div>
+                    <div className="text-base font-medium text-[#16A34A] mt-0.5">
+                      {parsedImport.summary.income}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-[#F7F7F6] px-3.5 py-2.5">
+                    <div className="text-[#71717A]">
+                      {lang === 'th' ? 'โอนย้าย' : 'Transfers'}
+                    </div>
+                    <div className="text-base font-medium text-[#18181B] mt-0.5">
+                      {parsedImport.summary.transfers}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Import Mode Selector */}
+                <div className="rounded-2xl bg-[#F7F7F6] p-3.5 space-y-2.5">
+                  <div className="text-xs font-medium text-[#18181B]">
+                    {lang === 'th'
+                      ? 'รูปแบบการจัดการข้อมูลเดิมก่อนนำเข้า:'
+                      : 'How to handle existing data:'}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setImportMode('skip_duplicates')}
+                      className={`rounded-xl p-3 text-left transition cursor-pointer ring-1 ${
+                        importMode === 'skip_duplicates'
+                          ? 'bg-[#18181B] text-white ring-[#18181B]'
+                          : 'bg-white text-[#18181B] ring-[#18181B]/10 hover:bg-[#FAFAFA]'
+                      }`}
+                    >
+                      <div className="text-xs font-medium">
+                        {lang === 'th'
+                          ? 'Replace (ไม่นับรายการซ้ำ)'
+                          : 'Replace (Skip duplicates)'}
+                      </div>
+                      <div
+                        className={`text-[11px] mt-0.5 tabular-nums ${
+                          importMode === 'skip_duplicates'
+                            ? 'text-white/75'
+                            : 'text-[#71717A]'
+                        }`}
+                      >
+                        {lang === 'th'
+                          ? `นำเข้าใหม่ ${duplicatePreview.newRows.length} รายการ · ข้ามซ้ำ ${duplicatePreview.duplicateCount}`
+                          : `Import ${duplicatePreview.newRows.length} new · Skip ${duplicatePreview.duplicateCount} duplicates`}
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setImportMode('empty_and_replace')}
+                      className={`rounded-xl p-3 text-left transition cursor-pointer ring-1 ${
+                        importMode === 'empty_and_replace'
+                          ? 'bg-[#E11D48] text-white ring-[#E11D48]'
+                          : 'bg-white text-[#18181B] ring-[#18181B]/10 hover:bg-rose-50/60'
+                      }`}
+                    >
+                      <div className="text-xs font-medium">
+                        {lang === 'th'
+                          ? 'Empty & Import (ล้างเก่าทั้งหมด)'
+                          : 'Empty & Import (Clear all first)'}
+                      </div>
+                      <div
+                        className={`text-[11px] mt-0.5 tabular-nums ${
+                          importMode === 'empty_and_replace'
+                            ? 'text-white/80'
+                            : 'text-[#71717A]'
+                        }`}
+                      >
+                        {lang === 'th'
+                          ? `ล้างรายการ บัตร หมวดหลัก/ย่อย งบ/เป้าเดิม แล้วนำเข้าใหม่ ${parsedImport.rows.length} รายการ`
+                          : `Clear all old data, import all ${parsedImport.rows.length} rows`}
+                      </div>
+                    </button>
+                  </div>
+                </div>
+
+                {/* ตารางพรีวิวข้อมูลรายการที่จะนำเข้า (กว้าง อ่านง่าย) */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-medium text-[#18181B]">
+                      {lang === 'th'
+                        ? `ตัวอย่างรายการที่จะนำเข้า (${effectiveRowsToImport.length} รายการ)`
+                        : `Rows to import (${effectiveRowsToImport.length})`}
+                    </span>
+                    {effectiveRowsToImport.length > 100 && (
+                      <span className="text-[11px] text-[#71717A]">
+                        {lang === 'th'
+                          ? 'แสดง 100 รายการแรก (นำเข้าครบทั้งหมด)'
+                          : 'Showing first 100 rows (all will be imported)'}
+                      </span>
+                    )}
+                  </div>
+
+                  {effectiveRowsToImport.length === 0 ? (
+                    <div className="rounded-2xl bg-[#F7F7F6] p-6 text-center text-xs text-[#71717A]">
+                      {lang === 'th'
+                        ? 'ไม่พบรายการใหม่ที่จะนำเข้า (รายการทั้งหมดซ้ำกับที่มีอยู่ในระบบแล้ว)'
+                        : 'No new rows to import (all rows match existing transactions).'}
+                    </div>
+                  ) : (
+                    <div className="rounded-2xl ring-1 ring-[#18181B]/10 overflow-hidden">
+                      <div className="max-h-72 overflow-auto">
+                        <table className="w-full text-left border-collapse text-xs tabular-nums min-w-[540px]">
+                          <thead className="sticky top-0 bg-[#F7F7F6] text-[#71717A] border-b border-[#18181B]/8 z-10">
+                            <tr>
+                              <th className="py-2.5 px-3 font-medium whitespace-nowrap">
+                                {lang === 'th' ? 'วันที่' : 'Date'}
+                              </th>
+                              <th className="py-2.5 px-3 font-medium whitespace-nowrap">
+                                {lang === 'th' ? 'ประเภท' : 'Type'}
+                              </th>
+                              <th className="py-2.5 px-3 font-medium">
+                                {lang === 'th' ? 'หมวดหมู่' : 'Category'}
+                              </th>
+                              <th className="py-2.5 px-3 font-medium">
+                                {lang === 'th' ? 'บัญชี' : 'Account'}
+                              </th>
+                              <th className="py-2.5 px-3 font-medium">
+                                {lang === 'th' ? 'โน้ต' : 'Note'}
+                              </th>
+                              <th className="py-2.5 px-3 font-medium text-right whitespace-nowrap">
+                                {lang === 'th' ? 'จำนวนเงิน' : 'Amount'}
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#18181B]/6 bg-white">
+                            {effectiveRowsToImport
+                              .slice(0, 100)
+                              .map((row, idx) => (
+                                <tr
+                                  key={`${row.date}-${idx}`}
+                                  className="hover:bg-[#FAFAFA]"
+                                >
+                                  <td className="py-2 px-3 whitespace-nowrap text-[#52525B]">
+                                    {row.date}
+                                  </td>
+                                  <td className="py-2 px-3 whitespace-nowrap">
+                                    <span
+                                      className={`inline-flex rounded-full px-2 py-0.5 text-[10px] ${
+                                        row.billType === 'income'
+                                          ? 'bg-emerald-50 text-[#15803D]'
+                                          : row.billType === 'expense'
+                                            ? 'bg-rose-50 text-[#E11D48]'
+                                            : 'bg-[#F3F3F1] text-[#18181B]'
+                                      }`}
+                                    >
+                                      {row.billType}
+                                    </span>
+                                  </td>
+                                  <td className="py-2 px-3 max-w-[140px] truncate text-[#18181B]">
+                                    {row.billType === 'transfer'
+                                      ? 'Transfer'
+                                      : [row.categoryName, row.subcategoryName]
+                                          .filter(Boolean)
+                                          .join(' / ') || '—'}
+                                  </td>
+                                  <td className="py-2 px-3 max-w-[130px] truncate text-[#52525B]">
+                                    {row.billType === 'transfer' &&
+                                    row.toAccountName
+                                      ? `${row.accountName || '—'} → ${row.toAccountName}`
+                                      : row.accountName || '—'}
+                                  </td>
+                                  <td className="py-2 px-3 max-w-[180px] truncate text-[#52525B]">
+                                    {row.note || '—'}
+                                  </td>
+                                  <td
+                                    className={`py-2 px-3 text-right whitespace-nowrap font-medium ${
+                                      row.billType === 'income'
+                                        ? 'text-[#16A34A]'
+                                        : row.billType === 'expense'
+                                          ? 'text-[#E11D48]'
+                                          : 'text-[#18181B]'
+                                    }`}
+                                  >
+                                    {row.billType === 'income'
+                                      ? '+'
+                                      : row.billType === 'expense'
+                                        ? '-'
+                                        : ''}
+                                    {formatMoney(
+                                      row.amount,
+                                      row.currency || baseCurrency,
+                                      locale
+                                    )}
+                                  </td>
+                                </tr>
+                              ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {parsedImport.summary.missingAccountCount > 0 && (
+                  <div className="rounded-xl bg-[#F7F7F6] px-3.5 py-2.5 text-xs text-[#52525B]">
+                    {lang === 'th'
+                      ? `• มี ${parsedImport.summary.missingAccountCount} รายการที่ไม่ได้ระบุบัญชีในไฟล์: ระบบจะคำนวณยอดรวมปกติโดยไม่ผูกกับบัตรหรือบัญชีใด`
+                      : `• ${parsedImport.summary.missingAccountCount} rows have no account specified: counted in totals without binding to any card or account.`}
+                  </div>
+                )}
+
+                <label className="flex items-center gap-2 text-xs text-[#18181B] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={updateBalancesOnImport}
+                    onChange={(e) =>
+                      setUpdateBalancesOnImport(e.target.checked)
+                    }
+                    className="h-4 w-4 accent-[#18181B] cursor-pointer"
+                  />
+                  <span>
+                    {lang === 'th'
+                      ? 'อัปเดตยอดคงเหลือในบัตร/บัญชีเฉพาะรายการที่ผูกบัญชีไว้'
+                      : 'Update card/account balances for bound transactions'}
+                  </span>
+                </label>
+              </div>
+
+              {/* Sticky Modal Footer */}
+              <div className="shrink-0 px-4 sm:px-6 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-[#18181B]/8 bg-white flex flex-wrap items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setParsedImport(null);
+                    setPendingFileName('');
+                    setPreviewModalOpen(false);
+                  }}
+                  className="rounded-xl px-3.5 py-2 text-xs text-[#71717A] hover:text-[#18181B] hover:bg-[#18181B]/5 transition cursor-pointer"
+                >
+                  {lang === 'th' ? 'ยกเลิก' : 'Cancel'}
+                </button>
+                <button
+                  type="button"
+                  disabled={effectiveRowsToImport.length === 0}
+                  onClick={handleClickConfirmImport}
+                  className={`rounded-xl px-4 py-2 text-xs transition ${
+                    effectiveRowsToImport.length === 0
+                      ? 'bg-[#E4E4E7] text-[#A1A1AA] cursor-not-allowed'
+                      : 'gf-tactile-dark cursor-pointer'
+                  }`}
+                >
+                  {effectiveRowsToImport.length === 0
+                    ? lang === 'th'
+                      ? 'ไม่มีรายการใหม่ (ซ้ำทั้งหมด)'
+                      : 'No new rows (all duplicates)'
+                    : importMode === 'empty_and_replace'
+                      ? lang === 'th'
+                        ? `ล้างข้อมูลเก่าและนำเข้า ${effectiveRowsToImport.length} รายการ`
+                        : `Empty & Import (${effectiveRowsToImport.length} rows)`
+                      : lang === 'th'
+                        ? `ยืนยันนำเข้า ${effectiveRowsToImport.length} รายการใหม่`
+                        : `Confirm Import (${effectiveRowsToImport.length} new rows)`}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Pop-up เทียบ/จับคู่/แก้ชื่อหมวดหมู่หลัก หมวดหมู่ย่อย และบัตรก่อน Replace CSV */}
       <ImportReconcileModal

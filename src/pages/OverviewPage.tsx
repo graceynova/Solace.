@@ -850,7 +850,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1C1C1E]">
             {activeProfile.name}
           </h1>
-          {/* ป้องกันสัญลักษณ์ ฿ แยกบรรทัดออกจากตัวเลข Carry Over */}
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#6E6E73] mt-1 tabular-nums">
             <span className="whitespace-nowrap">
               {monthNameLabel} {yearNum}
@@ -1003,9 +1002,14 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               <div className="h-2 w-full rounded-full bg-black/10 overflow-hidden">
                 <div
                   className={`h-full rounded-full transition-all duration-300 ${
-                    overallBudgetStats.isOver ? 'bg-[#F582A8]' : 'bg-[#1C1C1E]'
+                    overallBudgetStats.isOver ? 'bg-[#F582A8]' : ''
                   }`}
-                  style={{ width: `${overallBudgetStats.usedPct}%` }}
+                  style={{
+                    width: `${overallBudgetStats.usedPct}%`,
+                    background: overallBudgetStats.isOver
+                      ? undefined
+                      : 'linear-gradient(90deg, #09090B 0%, #27272A 55%, #52525B 100%)',
+                  }}
                 />
               </div>
               <div
@@ -1495,7 +1499,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           />
         </div>
 
-        <div className="lg:col-span-5 rounded-3xl bg-white border border-[#1C1C1E]/10 p-5 sm:p-6 flex flex-col justify-between space-y-4">
+        {/* Budgets & Targets Card: Progress Bar สีดำ Gradient */}
+        <div className="lg:col-span-5 rounded-3xl bg-white border border-[#1C1C1E]/10 p-5 sm:p-6 flex flex-col justify-start space-y-4">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-base font-bold text-[#1C1C1E]">
               {lang === 'th' ? 'งบประมาณและเป้าหมาย' : 'Budgets & Targets'}
@@ -1542,7 +1547,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 return (
                   <div
                     key={item.budget.id}
-                    className="rounded-2xl bg-[#F8F8F7] p-3.5 space-y-1.5"
+                    className="rounded-2xl bg-[#F8F8F7] p-3.5 space-y-2"
                   >
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="font-bold text-[#1C1C1E] truncate">
@@ -1556,10 +1561,14 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                       </span>
                     </div>
 
-                    <div className="h-1.5 w-full rounded-full bg-white overflow-hidden">
+                    <div className="h-2 w-full rounded-full bg-white ring-1 ring-[#18181B]/6 overflow-hidden">
                       <div
-                        className="h-full rounded-full bg-[#1C1C1E]"
-                        style={{ width: `${pct}%` }}
+                        className="h-full rounded-full transition-all duration-500"
+                        style={{
+                          width: `${pct}%`,
+                          background:
+                            'linear-gradient(90deg, #09090B 0%, #27272A 55%, #52525B 100%)',
+                        }}
                       />
                     </div>
                   </div>
@@ -1570,6 +1579,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </div>
       </div>
 
+      {/* Where you're spending + Recent transactions (Top Alignment ทั้งคู่) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch pb-8">
         <DonutSpendingChart
           title={
@@ -1588,8 +1598,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           lang={lang}
         />
 
-        {/* Recent transactions */}
-        <div className="rounded-3xl bg-white border border-[#1C1C1E]/10 p-5 sm:p-6 flex flex-col justify-between space-y-3">
+        {/* Recent transactions (Top Alignment) */}
+        <div className="h-full rounded-3xl bg-white border border-[#1C1C1E]/10 p-5 sm:p-6 flex flex-col justify-start space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="text-base font-bold text-[#1C1C1E]">
               {lang === 'th' ? 'รายการล่าสุด' : 'Recent transactions'}
@@ -1604,7 +1614,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           </div>
 
           {recentTransactions.length === 0 ? (
-            <div className="rounded-2xl bg-[#F8F8F7] p-7 text-center text-xs text-[#6E6E73] my-auto">
+            <div className="rounded-2xl bg-[#F8F8F7] p-7 text-center text-xs text-[#6E6E73]">
               {lang === 'th' ? 'ยังไม่มีรายการ' : 'No transactions yet'}
             </div>
           ) : (

@@ -140,18 +140,6 @@ export const SmartHelperSection: React.FC = () => {
   const [activeIndex, setActiveIndex] = useState<number>(0);
   const [showNarrative, setShowNarrative] = useState<boolean>(false);
 
-  const cardRef = useRef<HTMLDivElement | null>(null);
-  const [tilt, setTilt] = useState<{
-    rx: number;
-    ry: number;
-    gx: number;
-    gy: number;
-  }>({
-    rx: 0,
-    ry: 0,
-    gx: 50,
-    gy: 30,
-  });
   const touchStartXRef = useRef<number | null>(null);
   const touchStartYRef = useRef<number | null>(null);
 
@@ -265,13 +253,7 @@ export const SmartHelperSection: React.FC = () => {
       histAvg: number;
       txCount: number;
     }): SmartInsightCardData => {
-      const {
-        title,
-        actual,
-        budgetOrTarget,
-        histAvg,
-        txCount,
-      } = params;
+      const { title, actual, budgetOrTarget, histAvg, txCount } = params;
 
       let predicted = actual;
       if (elapsedProgressRatio > 0 && elapsedProgressRatio < 1) {
@@ -941,33 +923,6 @@ export const SmartHelperSection: React.FC = () => {
     );
   };
 
-  // 3D Hover Tilt เฉพาะเมาส์บนคอมพิวเตอร์ (ปิดบนมือถือและทัชสกรีน)
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (
-      e.pointerType !== 'mouse' ||
-      (typeof window !== 'undefined' && window.innerWidth < 768)
-    ) {
-      return;
-    }
-    const el = cardRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const px = (e.clientX - rect.left) / rect.width;
-    const py = (e.clientY - rect.top) / rect.height;
-    const ry = (px - 0.5) * 10;
-    const rx = (0.5 - py) * 10;
-    setTilt({
-      rx,
-      ry,
-      gx: Math.round(px * 100),
-      gy: Math.round(py * 100),
-    });
-  };
-
-  const handlePointerLeave = () => {
-    setTilt({ rx: 0, ry: 0, gx: 50, gy: 30 });
-  };
-
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     if (e.touches.length !== 1) return;
     touchStartXRef.current = e.touches[0].clientX;
@@ -1092,23 +1047,15 @@ export const SmartHelperSection: React.FC = () => {
         </div>
       </div>
 
-      {/* 2. Frosted Acrylic Swipeable Smart Helper Card */}
+      {/* 2. Frosted Acrylic Swipeable Smart Helper Card (ไม่มี Hover Tilt) */}
       {activeCard && (
-        <div style={{ perspective: '1100px' }} className="relative">
+        <div className="relative">
           <div
-            ref={cardRef}
-            onPointerMove={handlePointerMove}
-            onPointerLeave={handlePointerLeave}
             onTouchStart={handleTouchStart}
             onTouchEnd={handleTouchEnd}
             onClick={() => setShowNarrative((prev) => !prev)}
             style={{
-              transform: `rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
-              transition:
-                tilt.rx === 0 && tilt.ry === 0
-                  ? 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1)'
-                  : 'transform 80ms linear',
-              backgroundImage: `${toneAccent.glowStyle}, radial-gradient(circle at ${tilt.gx}% ${tilt.gy}%, rgba(255,255,255,0.68), rgba(255,255,255,0.22) 60%)`,
+              backgroundImage: `${toneAccent.glowStyle}, radial-gradient(circle at 50% 18%, rgba(255,255,255,0.68), rgba(255,255,255,0.22) 60%)`,
             }}
             className="gf-frosted relative rounded-[30px] p-5 sm:p-7 select-none cursor-pointer overflow-hidden space-y-5"
           >
@@ -1174,7 +1121,6 @@ export const SmartHelperSection: React.FC = () => {
                   {activeCard.headline}
                 </p>
 
-                {/* 3 Key Behavioral Metrics: แสดงเต็มบรรทัดบนมือถือไม่ตัดเป็น ... และเรียง 3 คอลัมน์บน iPad/Desktop */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-2.5 tabular-nums">
                   <div className="rounded-2xl bg-white/85 px-3.5 py-2.5 sm:p-3 ring-1 ring-[#18181B]/8 flex sm:block items-center justify-between gap-2">
                     <p className="text-xs sm:text-[10px] text-[#71717A] whitespace-nowrap">
