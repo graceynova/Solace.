@@ -1,6 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { LanguageCode } from '../types/finance';
+import {
+  playBubbleSound,
+  playKeycapSound,
+  playSaveConfirmSound,
+} from '../utils/uiSound';
 
 export interface MiniCalculatorModalProps {
   open: boolean;
@@ -114,6 +119,7 @@ export const MiniCalculatorModal: React.FC<MiniCalculatorModalProps> = ({
     if (!open) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        playBubbleSound();
         onClose();
       }
     };
@@ -216,6 +222,7 @@ export const MiniCalculatorModal: React.FC<MiniCalculatorModalProps> = ({
     triggerBounce('key-confirm');
 
     if (hasOperator) {
+      playKeycapSound('op');
       if (evaluatedValue !== null && evaluatedValue >= 0) {
         setExpr(evaluatedValue === 0 ? '' : String(evaluatedValue));
       } else {
@@ -227,6 +234,7 @@ export const MiniCalculatorModal: React.FC<MiniCalculatorModalProps> = ({
 
     const finalNum = evaluatedValue ?? 0;
     if (!allowZero && finalNum <= 0) {
+      playBubbleSound();
       setErrorMsg(
         lang === 'th'
           ? 'กรุณากรอกจำนวนเงินให้มากกว่า 0'
@@ -235,6 +243,7 @@ export const MiniCalculatorModal: React.FC<MiniCalculatorModalProps> = ({
       return;
     }
 
+    playSaveConfirmSound();
     onConfirm(finalNum);
     onClose();
   };
@@ -252,7 +261,10 @@ export const MiniCalculatorModal: React.FC<MiniCalculatorModalProps> = ({
 
   return createPortal(
     <div
-      onClick={onClose}
+      onClick={() => {
+        playBubbleSound();
+        onClose();
+      }}
       role="dialog"
       aria-modal="true"
       aria-label={title || (lang === 'th' ? 'เครื่องคิดเลข' : 'Mini Calculator')}
@@ -313,6 +325,7 @@ export const MiniCalculatorModal: React.FC<MiniCalculatorModalProps> = ({
                 <div className="flex justify-end mt-1.5">
                   <button
                     type="button"
+                    data-sound="keycap"
                     onClick={() => handleKeyPress('EVALUATE', 'eval-pill')}
                     className="rounded-full bg-[#18181B] hover:bg-[#27272A] text-white px-2.5 py-0.5 text-[11px] transition cursor-pointer"
                   >
@@ -454,6 +467,7 @@ export const MiniCalculatorModal: React.FC<MiniCalculatorModalProps> = ({
 
               <button
                 type="button"
+                data-sound="none"
                 style={getKeycapStyle('key-confirm')}
                 onClick={handleConfirm}
                 aria-label={hasOperator ? 'Evaluate Equation' : 'Confirm Amount'}
