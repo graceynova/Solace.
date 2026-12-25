@@ -5,7 +5,6 @@ import { NavTab, Sidebar } from './components/Sidebar';
 import { SolaceLogo } from './components/SolaceLogo';
 import { StarCursorTrail } from './components/StarCursorTrail';
 import { TransactionModal } from './components/TransactionModal';
-import { WelcomeSplashModal } from './components/WelcomeSplashModal';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { AccountsPage } from './pages/AccountsPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
@@ -29,14 +28,6 @@ const AUTH_SESSION_STORAGE_KEY = 'grace_finance_auth_session_v1';
 
 interface StoredAuthRecord extends AuthSession {
   userId: string;
-}
-
-function detectIsIpad(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  const ua = navigator.userAgent || '';
-  if (/iPad/i.test(ua)) return true;
-  if (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1) return true;
-  return false;
 }
 
 function loadSavedAuthRecord(): StoredAuthRecord | null {
@@ -72,6 +63,7 @@ interface AppWorkspaceProps {
 const AppWorkspace: React.FC<AppWorkspaceProps> = ({
   authRecord,
   cutoutAvatars,
+  profileAvatars,
   isPasswordRecovery,
   onClearPasswordRecovery,
   onAvatarsChanged,
@@ -82,7 +74,6 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
   const { activeProfile, isAuthenticated, setLanguage } = useFinance();
   const lang = activeProfile.language;
 
-  const [isIpad] = useState<boolean>(() => detectIsIpad());
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [authViewOpen, setAuthViewOpen] = useState<boolean>(false);
 
@@ -144,6 +135,22 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
     ? cutoutAvatars[activeProfile.id] || ''
     : '';
 
+  const activeProfileAvatar = isAuthenticated
+    ? profileAvatars[activeProfile.id] || ''
+    : '';
+
+  const profileInitial = isAuthenticated
+    ? (activeProfile.name || 'S').trim().charAt(0).toUpperCase()
+    : '?';
+
+  const handleIpadAvatarClick = () => {
+    if (!isAuthenticated) {
+      setAuthViewOpen(true);
+      return;
+    }
+    handleSelectTab('profile');
+  };
+
   return (
     <div className="min-h-screen bg-[#F3F3F1] text-[#18181B] flex flex-col">
       {/* ดันเนื้อหาด้านบนลงมาเท่าความสูงของ Mobile Freeze Header เพื่อไม่ให้บังเนื้อหาช่วงบนของทุกหน้า */}
@@ -160,17 +167,15 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
           <SolaceLogo size="md" />
         </button>
 
-        {/* มุมขวาบนสำหรับ iPad (ทั้งแนวตั้งและแนวนอน): ปุ่มสลับภาษา ไทย / EN (Selected = พื้นหลังสีดำ) */}
-        <div
-          className={`${isIpad ? 'flex' : 'flex xl:hidden'} items-center`}
-        >
+        {/* มุมขวาบนสำหรับ iPad (768px - 1279px): ปุ่มสลับภาษา ไทย / EN + Profile Avatar ลอยได้ */}
+        <div className="flex xl:hidden items-center gap-2.5">
           <div className="inline-flex items-center rounded-full bg-white p-0.5 ring-1 ring-[#18181B]/10 shadow-2xs">
             <button
               type="button"
               onClick={() => setLanguage('th')}
-              className={`rounded-full px-3 py-1 text-xs transition cursor-pointer ${
+              className={`rounded-full px-2.5 py-0.5 text-[11px] transition cursor-pointer ${
                 lang === 'th'
-                  ? 'bg-[#18181B] text-white shadow-2xs'
+                  ? 'bg-[#18181B] text-white'
                   : 'text-[#71717A] hover:text-[#18181B]'
               }`}
             >
@@ -179,69 +184,107 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
             <button
               type="button"
               onClick={() => setLanguage('en')}
-              className={`rounded-full px-3 py-1 text-xs transition cursor-pointer ${
+              className={`rounded-full px-2.5 py-0.5 text-[11px] transition cursor-pointer ${
                 lang === 'en'
-                  ? 'bg-[#18181B] text-white shadow-2xs'
+                  ? 'bg-[#18181B] text-white'
                   : 'text-[#71717A] hover:text-[#18181B]'
               }`}
             >
               EN
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={handleIpadAvatarClick}
+            title={isAuthenticated ? activeProfile.name : topAccountLabel}
+            aria-label={isAuthenticated ? activeProfile.name : topAccountLabel}
+            className="h-12 w-12 flex items-center justify-center shrink-0 bg-transparent hover:scale-105 active:scale-95 transition cursor-pointer"
+          >
+            {activeCutoutAvatar ? (
+              <img
+                src={activeCutoutAvatar}
+                alt={activeProfile.name}
+                style={{
+                  animation: 'avatarFloatSmooth 3.8s ease-in-out infinite',
+                  willChange: 'transform',
+                }}
+                className="h-12 w-12 object-contain bg-transparent pointer-events-none drop-shadow-[0_8px_14px_rgba(24,24,27,0.2)]"
+              />
+            ) : activeProfileAvatar ? (
+              <img
+                src={activeProfileAvatar}
+                alt={activeProfile.name}
+                style={{
+                  animation: 'avatarFloatSmooth 3.8s ease-in-out infinite',
+                  willChange: 'transform',
+                }}
+                className="h-10 w-10 rounded-full object-cover ring-2 ring-white shadow-[0_8px_18px_-4px_rgba(24,24,27,0.22)] pointer-events-none"
+              />
+            ) : (
+              <span
+                style={{
+                  animation: 'avatarFloatSmooth 3.8s ease-in-out infinite',
+                  willChange: 'transform',
+                }}
+                className="h-10 w-10 rounded-full bg-white text-[#18181B] ring-1 ring-[#18181B]/10 shadow-[0_8px_18px_-4px_rgba(24,24,27,0.16)] flex items-center justify-center text-xs pointer-events-none"
+              >
+                {profileInitial}
+              </span>
+            )}
+          </button>
         </div>
 
-        {/* มุมขวาบนสำหรับ Desktop (≥ 1280px และไม่ใช่ iPad): Cutout Avatar PNG + อีเมล */}
-        {!isIpad && (
-          <div className="hidden xl:flex items-center gap-1">
-            {activeCutoutAvatar && (
-              <button
-                type="button"
-                onClick={() => setAuthViewOpen((prev) => !prev)}
-                aria-label={topAccountLabel}
-                className="h-14 w-14 flex items-center justify-center shrink-0 bg-transparent hover:scale-105 transition cursor-pointer"
-              >
-                <img
-                  src={activeCutoutAvatar}
-                  alt={topAccountLabel}
-                  style={{
-                    animation: 'avatarFloatSmooth 3.8s ease-in-out infinite',
-                    willChange: 'transform',
-                  }}
-                  className="h-14 w-14 object-contain bg-transparent pointer-events-none drop-shadow-[0_8px_14px_rgba(24,24,27,0.2)]"
-                />
-              </button>
-            )}
-
+        {/* มุมขวาบนสำหรับ Desktop (≥ 1280px): Cutout Avatar PNG + อีเมล */}
+        <div className="hidden xl:flex items-center gap-1">
+          {activeCutoutAvatar && (
             <button
               type="button"
               onClick={() => setAuthViewOpen((prev) => !prev)}
-              className="group inline-flex items-center gap-2.5 rounded-full bg-[#F5F6FA] hover:bg-white px-4 py-2 text-xs text-[#18181B] ring-1 ring-[#18181B]/10 shadow-2xs transition cursor-pointer"
+              aria-label={topAccountLabel}
+              className="h-14 w-14 flex items-center justify-center shrink-0 bg-transparent hover:scale-105 transition cursor-pointer"
             >
-              <span className="truncate max-w-52 text-[#18181B]">
-                {topAccountLabel}
-              </span>
-              <svg
-                viewBox="0 0 20 20"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                className={`h-3.5 w-3.5 text-[#18181B]/75 transition-transform duration-200 shrink-0 ${
-                  authViewOpen ? 'rotate-180' : ''
-                }`}
-                aria-hidden="true"
-              >
-                <path
-                  d="M5.5 7.75 10 12.25l4.5-4.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
+              <img
+                src={activeCutoutAvatar}
+                alt={topAccountLabel}
+                style={{
+                  animation: 'avatarFloatSmooth 3.8s ease-in-out infinite',
+                  willChange: 'transform',
+                }}
+                className="h-14 w-14 object-contain bg-transparent pointer-events-none drop-shadow-[0_8px_14px_rgba(24,24,27,0.2)]"
+              />
             </button>
-          </div>
-        )}
+          )}
+
+          <button
+            type="button"
+            onClick={() => setAuthViewOpen((prev) => !prev)}
+            className="group inline-flex items-center gap-2.5 rounded-full bg-[#F5F6FA] hover:bg-white px-4 py-2 text-xs text-[#18181B] ring-1 ring-[#18181B]/10 shadow-2xs transition cursor-pointer"
+          >
+            <span className="truncate max-w-52 text-[#18181B]">
+              {topAccountLabel}
+            </span>
+            <svg
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              className={`h-3.5 w-3.5 text-[#18181B]/75 transition-transform duration-200 shrink-0 ${
+                authViewOpen ? 'rotate-180' : ''
+              }`}
+              aria-hidden="true"
+            >
+              <path
+                d="M5.5 7.75 10 12.25l4.5-4.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
+        </div>
       </header>
 
-      {/* ==================== Body Row: Soft Surface Sidebar (ซ้าย) + Main Content (ขวา) ==================== */}
+      {/* ==================== Body Row: Halo Soft-Bevel Sidebar (ซ้าย) + Main Content (ขวา) ==================== */}
       <div className="flex-1 flex flex-col md:flex-row min-w-0">
         <Sidebar
           activeTab={activeTab}
@@ -290,7 +333,7 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
             </div>
           )}
 
-          <main className="gf-compact-footer-main flex-1 px-4 sm:px-6 xl:px-8 pt-2 md:pt-1 pb-0 md:pb-3 max-w-[1400px] w-full mx-auto">
+          <main className="flex-1 px-4 sm:px-6 xl:px-8 pt-2 md:pt-1 pb-2 md:pb-8 max-w-[1400px] w-full mx-auto">
             <PageTransition pageKey={authViewOpen ? 'auth' : activeTab}>
               {authViewOpen ? (
                 <AuthPage
@@ -348,7 +391,7 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
             </PageTransition>
 
             {/* Compact Mobile Footer */}
-            <footer className="md:hidden pt-0 pb-1 text-center text-[11px] leading-none text-[#71717A] tabular-nums select-none">
+            <footer className="md:hidden pt-3 pb-1 text-center text-[11px] text-[#71717A] tabular-nums select-none">
               <span>silkysolace. · © 2026</span>
             </footer>
           </main>
@@ -363,7 +406,7 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
         cutoutAvatarUrl={activeCutoutAvatar}
       />
 
-      {/* Add / Edit Transaction Screen */}
+      {/* Add / Edit Transaction Screen (Fullscreen on Mobile, Modal on iPad & Desktop) */}
       <TransactionModal
         open={modalOpen}
         editingTx={editingTx}
@@ -374,9 +417,6 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
         }}
       />
 
-      {/* Welcome Splash Pop-up */}
-      <WelcomeSplashModal />
-
       <style>{`
         @keyframes avatarFloatSmooth {
           0%, 100% {
@@ -384,21 +424,6 @@ const AppWorkspace: React.FC<AppWorkspaceProps> = ({
           }
           50% {
             transform: translate3d(0, -14px, 0);
-          }
-        }
-
-        /* ลดพื้นที่ว่างด้านล่างเกินความจำเป็นของทุกหน้า */
-        .gf-compact-footer-main > div > div[class*="pb-24"],
-        .gf-compact-footer-main > div > div[class*="pb-28"],
-        .gf-compact-footer-main > div > div[class*="pb-20"] {
-          padding-bottom: 0.75rem !important;
-        }
-
-        @media (max-width: 767px) {
-          .gf-compact-footer-main > div > div[class*="pb-24"],
-          .gf-compact-footer-main > div > div[class*="pb-28"],
-          .gf-compact-footer-main > div > div[class*="pb-20"] {
-            padding-bottom: 0.5rem !important;
           }
         }
       `}</style>

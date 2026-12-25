@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   loadProfileAvatars,
   PROFILE_AVATARS_STORAGE_KEY,
@@ -33,6 +34,12 @@ interface NavGroupItem {
   group: 'main' | 'planning' | 'system';
   labelTh: string;
   labelEn: string;
+}
+
+interface FloatingTooltipState {
+  label: string;
+  top: number;
+  left: number;
 }
 
 const NAV_ITEMS: NavGroupItem[] = [
@@ -196,7 +203,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenAddModal,
   onOpenAuthModal,
   isSignedIn = false,
-  cutoutAvatarUrl,
 }) => {
   const {
     state,
@@ -211,6 +217,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [desktopCollapsed, setDesktopCollapsed] = useState<boolean>(false);
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState<boolean>(false);
+  const [hoveredTooltip, setHoveredTooltip] =
+    useState<FloatingTooltipState | null>(null);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() =>
     isUiSoundEnabled()
   );
@@ -271,6 +279,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
     setSoundEnabled(next);
   };
 
+  const showTooltip = (
+    compact: boolean,
+    label: string,
+    target: HTMLElement
+  ) => {
+    if (!compact) return;
+    const rect = target.getBoundingClientRect();
+    setHoveredTooltip({
+      label,
+      top: rect.top + rect.height / 2,
+      left: rect.right + 12,
+    });
+  };
+
+  const hideTooltip = () => {
+    setHoveredTooltip(null);
+  };
+
   const renderSidebarShell = (
     mode: 'ipad' | 'desktop',
     compact: boolean,
@@ -294,68 +320,68 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           return (
             <div key={item.id} className="space-y-1">
-              <div className="relative group">
-                <button
-                  type="button"
-                  onClick={() => onSelectTab(item.id)}
-                  aria-label={label}
-                  className={`w-full flex items-center gf-halo-nav-item cursor-pointer ${
-                    compact
-                      ? 'h-10 justify-center'
-                      : 'justify-between px-3 py-2 text-xs'
-                  } ${isActive ? 'gf-halo-nav-item-active' : ''}`}
+              <button
+                type="button"
+                onClick={() => {
+                  hideTooltip();
+                  onSelectTab(item.id);
+                }}
+                onMouseEnter={(e) => showTooltip(compact, label, e.currentTarget)}
+                onMouseLeave={hideTooltip}
+                onFocus={(e) => showTooltip(compact, label, e.currentTarget)}
+                onBlur={hideTooltip}
+                aria-label={label}
+                className={`w-full flex items-center gf-halo-nav-item cursor-pointer ${
+                  compact
+                    ? 'h-10 justify-center'
+                    : 'justify-between px-3 py-2 text-xs'
+                } ${isActive ? 'gf-halo-nav-item-active' : ''}`}
+              >
+                {/* ขีด Indicator แนวตั้งฝั่งซ้ายแบบ Halo */}
+                <span
+                  aria-hidden="true"
+                  className={`absolute left-0 top-1/2 -translate-y-1/2 w-[3px] rounded-r-full bg-[#18181B] transition-all duration-200 ${
+                    isActive ? 'h-5 opacity-100' : 'h-0 opacity-0'
+                  }`}
+                />
+
+                <span
+                  className={`flex items-center ${
+                    compact ? 'justify-center' : 'gap-2.5 min-w-0'
+                  }`}
                 >
-                  {/* ขีด Indicator แนวตั้งฝั่งซ้ายแบบ Halo */}
-                  <span
-                    aria-hidden="true"
-                    className={`absolute left-0 top-1/2 -translate-y-1/2 w-[3px] rounded-r-full bg-[#18181B] transition-all duration-200 ${
-                      isActive ? 'h-5 opacity-100' : 'h-0 opacity-0'
-                    }`}
-                  />
+                  {renderNavIcon(item.id, isActive)}
+                  {!compact && (
+                    <span className="truncate whitespace-nowrap">{label}</span>
+                  )}
+                </span>
 
+                {!compact && isSettings && (
                   <span
-                    className={`flex items-center ${
-                      compact ? 'justify-center' : 'gap-2.5 min-w-0'
-                    }`}
-                  >
-                    {renderNavIcon(item.id, isActive)}
-                    {!compact && (
-                      <span className="truncate whitespace-nowrap">
-                        {label}
-                      </span>
-                    )}
-                  </span>
-
-                  {!compact && isSettings && (
-                    <span
-                      role="button"
-                      tabIndex={0}
-                      aria-label={
-                        lang === 'th' ? 'เปิดตั้งค่าด่วน' : 'Toggle quick settings'
-                      }
-                      onClick={(e) => {
+                    role="button"
+                    tabIndex={0}
+                    aria-label={
+                      lang === 'th' ? 'เปิดตั้งค่าด่วน' : 'Toggle quick settings'
+                    }
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSettingsOpen((prev) => !prev);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
                         e.stopPropagation();
                         setSettingsOpen((prev) => !prev);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          setSettingsOpen((prev) => !prev);
-                        }
-                      }}
-                      className={`h-5 w-5 rounded-md hover:bg-[#18181B]/8 flex items-center justify-center text-[10px] text-[#71717A] transition-transform duration-200 ${
-                        settingsOpen ? 'rotate-90' : 'rotate-0'
-                      }`}
-                    >
-                      ▸
-                    </span>
-                  )}
-                </button>
-
-                {/* Floating Tooltip ในโหมดย่อ */}
-                {compact && <span className="gf-halo-tooltip">{label}</span>}
-              </div>
+                      }
+                    }}
+                    className={`h-5 w-5 rounded-md hover:bg-[#18181B]/8 flex items-center justify-center text-[10px] text-[#71717A] transition-transform duration-200 ${
+                      settingsOpen ? 'rotate-90' : 'rotate-0'
+                    }`}
+                  >
+                    ▸
+                  </span>
+                )}
+              </button>
 
               {/* Accordion เมนูย่อยด่วนของ Settings (ภาษา + เสียง UI) */}
               {!compact && isSettings && (
@@ -428,16 +454,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
     );
 
+    const toggleLabel = compact
+      ? lang === 'th'
+        ? 'กางแถบเมนู'
+        : 'Expand sidebar'
+      : lang === 'th'
+        ? 'ย่อแถบเมนู'
+        : 'Collapse sidebar';
+
     return (
       <aside
         aria-label={mode === 'ipad' ? 'iPad Navigation' : 'Desktop Navigation'}
-        className={`${wrapperVisibility} flex-col justify-between shrink-0 self-start sticky top-4 mb-4 ml-4 rounded-[28px] gf-halo-sidebar select-none z-30 ${
-          compact ? 'w-[68px] px-2 py-3.5 items-center' : 'w-[252px] p-3.5'
+        className={`${wrapperVisibility} flex-col shrink-0 self-start sticky top-4 mb-4 ml-4 rounded-[28px] gf-halo-sidebar select-none z-30 ${
+          compact ? 'w-[68px] px-2 py-3 items-center' : 'w-[252px] p-3.5'
         }`}
       >
-        {/* Top Section: Header Toggle + Quick Add + Grouped Nav */}
-        <div className="w-full space-y-3">
-          {/* Top Row: Collapse/Expand Control */}
+        {/* 1. Pinned Top Section: Collapse Toggle + Primary Add */}
+        <div className="w-full shrink-0 space-y-2.5 pb-2.5 border-b border-[#18181B]/8">
           <div
             className={`w-full flex items-center ${
               compact ? 'justify-center' : 'justify-between px-1'
@@ -449,102 +482,117 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </span>
             )}
 
-            <div className="relative group">
-              <button
-                type="button"
-                onClick={() => {
-                  onToggleCompact();
-                  setProfileMenuOpen(false);
-                }}
-                aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'}
-                className="h-8 w-8 rounded-xl bg-white/80 hover:bg-white ring-1 ring-[#18181B]/8 flex items-center justify-center text-[#52525B] hover:text-[#18181B] transition cursor-pointer shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.95)]"
-              >
-                {renderSidebarToggleIcon(compact)}
-              </button>
-              {compact && (
-                <span className="gf-halo-tooltip">
-                  {lang === 'th' ? 'กางแถบเมนู' : 'Expand sidebar'}
-                </span>
-              )}
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                hideTooltip();
+                onToggleCompact();
+                setProfileMenuOpen(false);
+              }}
+              onMouseEnter={(e) =>
+                showTooltip(compact, toggleLabel, e.currentTarget)
+              }
+              onMouseLeave={hideTooltip}
+              onFocus={(e) =>
+                showTooltip(compact, toggleLabel, e.currentTarget)
+              }
+              onBlur={hideTooltip}
+              aria-label={toggleLabel}
+              className="h-8 w-8 rounded-xl bg-white/80 hover:bg-white ring-1 ring-[#18181B]/8 flex items-center justify-center text-[#52525B] hover:text-[#18181B] transition cursor-pointer shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.95)]"
+            >
+              {renderSidebarToggleIcon(compact)}
+            </button>
           </div>
 
           {/* Primary Action: + Add Transaction (Tactile 3D Pill) */}
-          <div className="relative group w-full">
-            <button
-              type="button"
-              onClick={onOpenAddModal}
-              aria-label={t(lang, 'addTransaction')}
-              className={`w-full gf-tactile-dark rounded-2xl flex items-center justify-center gap-2 cursor-pointer ${
-                compact ? 'h-10 text-base' : 'py-2 px-3.5 text-xs'
-              }`}
-            >
-              <span className="leading-none">+</span>
-              {!compact && (
-                <span className="whitespace-nowrap">
-                  {t(lang, 'addTransaction')}
-                </span>
-              )}
-            </button>
-            {compact && (
-              <span className="gf-halo-tooltip">
+          <button
+            type="button"
+            onClick={() => {
+              hideTooltip();
+              onOpenAddModal();
+            }}
+            onMouseEnter={(e) =>
+              showTooltip(compact, t(lang, 'addTransaction'), e.currentTarget)
+            }
+            onMouseLeave={hideTooltip}
+            onFocus={(e) =>
+              showTooltip(compact, t(lang, 'addTransaction'), e.currentTarget)
+            }
+            onBlur={hideTooltip}
+            aria-label={t(lang, 'addTransaction')}
+            className={`w-full gf-tactile-dark rounded-2xl flex items-center justify-center gap-2 cursor-pointer ${
+              compact ? 'h-10 text-base' : 'py-2 px-3.5 text-xs'
+            }`}
+          >
+            <span className="leading-none">+</span>
+            {!compact && (
+              <span className="whitespace-nowrap">
                 {t(lang, 'addTransaction')}
               </span>
             )}
-          </div>
-
-          {/* Grouped Navigation Menu */}
-          <nav className="w-full space-y-2.5" aria-label="Main navigation">
-            {renderGroup(groupedNav.main, 'MAIN')}
-
-            <div className="border-t border-[#18181B]/8 pt-2">
-              {renderGroup(groupedNav.planning, 'PLANNING')}
-            </div>
-
-            <div className="border-t border-[#18181B]/8 pt-2 space-y-1">
-              {renderGroup(groupedNav.system, 'SYSTEM')}
-
-              {/* ปุ่ม Log in / Sign up แสดงเฉพาะตอนยังไม่ล็อกอิน */}
-              {!loggedIn && onOpenAuthModal && (
-                <div className="relative group">
-                  <button
-                    type="button"
-                    onClick={onOpenAuthModal}
-                    aria-label="Log in / Sign up"
-                    className={`w-full flex items-center gf-halo-nav-item cursor-pointer ${
-                      compact
-                        ? 'h-10 justify-center'
-                        : 'justify-between px-3 py-2 text-xs'
-                    }`}
-                  >
-                    <span
-                      className={`flex items-center ${
-                        compact ? 'justify-center' : 'gap-2.5 min-w-0'
-                      }`}
-                    >
-                      {renderLoginIcon()}
-                      {!compact && (
-                        <span className="truncate whitespace-nowrap">
-                          Log in / Sign up
-                        </span>
-                      )}
-                    </span>
-                    {!compact && (
-                      <span className="text-[#71717A] shrink-0">↗</span>
-                    )}
-                  </button>
-                  {compact && (
-                    <span className="gf-halo-tooltip">Log in / Sign up</span>
-                  )}
-                </div>
-              )}
-            </div>
-          </nav>
+          </button>
         </div>
 
-        {/* Footer Section: Clean Profile Switcher Card */}
-        <div className="w-full pt-3 mt-3 border-t border-[#18181B]/8">
-          {/* Profile Switcher Dropdown (Accordion เหนือการ์ดโปรไฟล์เมื่อกางเมนู) */}
+        {/* 2. Independently Scrollable Middle Navigation (ไม่ต้องเลื่อนหน้าจอหลัก) */}
+        <nav
+          onScroll={hideTooltip}
+          className="w-full flex-1 min-h-0 gf-halo-scroll py-2.5 space-y-2.5"
+          aria-label="Main navigation"
+        >
+          {renderGroup(groupedNav.main, 'MAIN')}
+
+          <div className="border-t border-[#18181B]/8 pt-2">
+            {renderGroup(groupedNav.planning, 'PLANNING')}
+          </div>
+
+          <div className="border-t border-[#18181B]/8 pt-2 space-y-1">
+            {renderGroup(groupedNav.system, 'SYSTEM')}
+
+            {/* ปุ่ม Log in / Sign up แสดงเฉพาะตอนยังไม่ล็อกอิน */}
+            {!loggedIn && onOpenAuthModal && (
+              <button
+                type="button"
+                onClick={() => {
+                  hideTooltip();
+                  onOpenAuthModal();
+                }}
+                onMouseEnter={(e) =>
+                  showTooltip(compact, 'Log in / Sign up', e.currentTarget)
+                }
+                onMouseLeave={hideTooltip}
+                onFocus={(e) =>
+                  showTooltip(compact, 'Log in / Sign up', e.currentTarget)
+                }
+                onBlur={hideTooltip}
+                aria-label="Log in / Sign up"
+                className={`w-full flex items-center gf-halo-nav-item cursor-pointer ${
+                  compact
+                    ? 'h-10 justify-center'
+                    : 'justify-between px-3 py-2 text-xs'
+                }`}
+              >
+                <span
+                  className={`flex items-center ${
+                    compact ? 'justify-center' : 'gap-2.5 min-w-0'
+                  }`}
+                >
+                  {renderLoginIcon()}
+                  {!compact && (
+                    <span className="truncate whitespace-nowrap">
+                      Log in / Sign up
+                    </span>
+                  )}
+                </span>
+                {!compact && (
+                  <span className="text-[#71717A] shrink-0">↗</span>
+                )}
+              </button>
+            )}
+          </div>
+        </nav>
+
+        {/* 3. Pinned Footer Section: Clean Profile Switcher (เห็นตลอดเวลาไม่ต้อง scroll หน้าจอหลัก) */}
+        <div className="w-full shrink-0 pt-2.5 border-t border-[#18181B]/8">
           {!compact && loggedIn && (
             <div
               className={`gf-halo-accordion ${
@@ -552,7 +600,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               }`}
             >
               <div>
-                <div className="mb-2 rounded-2xl bg-white/90 ring-1 ring-[#18181B]/8 shadow-sm p-1.5 space-y-0.5">
+                <div className="mb-2 max-h-40 gf-halo-scroll rounded-2xl bg-white/90 ring-1 ring-[#18181B]/8 shadow-sm p-1.5 space-y-0.5">
                   {state.profiles.map((prof) => {
                     const isCurrent = prof.id === activeProfile.id;
                     return (
@@ -592,72 +640,69 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           )}
 
-          <div className="relative group w-full">
-            <button
-              type="button"
-              onClick={() => {
-                if (!loggedIn && onOpenAuthModal) {
-                  onOpenAuthModal();
-                  return;
-                }
-                if (compact) {
-                  onSelectTab('profile');
-                } else {
-                  setProfileMenuOpen((prev) => !prev);
-                }
-              }}
-              aria-label={displayProfileName}
-              className={`w-full flex items-center cursor-pointer transition ${
-                compact
-                  ? 'justify-center h-11 rounded-2xl hover:bg-white/75'
-                  : `gap-2.5 p-2 rounded-2xl bg-white/80 hover:bg-white ring-1 ring-[#18181B]/8 shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] ${
-                      activeTab === 'profile' ? 'ring-[#18181B]/25' : ''
-                    }`
-              }`}
-            >
-              {compact && mode === 'ipad' && cutoutAvatarUrl ? (
-                <img
-                  src={cutoutAvatarUrl}
-                  alt={displayProfileName}
-                  className="gf-avatar-float-rail h-10 w-10 object-contain drop-shadow-[0_6px_10px_rgba(24,24,27,0.18)]"
-                />
-              ) : activeAvatar ? (
-                <img
-                  src={activeAvatar}
-                  alt={displayProfileName}
-                  className="h-9 w-9 rounded-full object-cover ring-1 ring-[#18181B]/10 shrink-0"
-                />
-              ) : (
-                <span
-                  className={`h-9 w-9 rounded-full flex items-center justify-center text-xs shrink-0 ${
-                    loggedIn
-                      ? 'bg-[#18181B] text-white'
-                      : 'bg-[#E4E4E7] text-[#52525B]'
-                  }`}
-                >
-                  {profileInitial}
-                </span>
-              )}
-
-              {!compact && (
-                <>
-                  <div className="min-w-0 flex-1 text-left">
-                    <p className="text-xs text-[#18181B] truncate leading-tight">
-                      {displayProfileName}
-                    </p>
-                    <p className="text-[10px] text-[#71717A] truncate mt-0.5">
-                      {displayProfileSub}
-                    </p>
-                  </div>
-                  <span className="text-[11px] text-[#71717A] shrink-0">↕</span>
-                </>
-              )}
-            </button>
-
-            {compact && (
-              <span className="gf-halo-tooltip">{displayProfileName}</span>
+          <button
+            type="button"
+            onClick={() => {
+              hideTooltip();
+              if (!loggedIn && onOpenAuthModal) {
+                onOpenAuthModal();
+                return;
+              }
+              if (compact) {
+                onSelectTab('profile');
+              } else {
+                setProfileMenuOpen((prev) => !prev);
+              }
+            }}
+            onMouseEnter={(e) =>
+              showTooltip(compact, displayProfileName, e.currentTarget)
+            }
+            onMouseLeave={hideTooltip}
+            onFocus={(e) =>
+              showTooltip(compact, displayProfileName, e.currentTarget)
+            }
+            onBlur={hideTooltip}
+            aria-label={displayProfileName}
+            className={`w-full flex items-center cursor-pointer transition ${
+              compact
+                ? 'justify-center h-10 rounded-2xl hover:bg-white/75'
+                : `gap-2.5 p-2 rounded-2xl bg-white/80 hover:bg-white ring-1 ring-[#18181B]/8 shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] ${
+                    activeTab === 'profile' ? 'ring-[#18181B]/25' : ''
+                  }`
+            }`}
+          >
+            {activeAvatar ? (
+              <img
+                src={activeAvatar}
+                alt={displayProfileName}
+                className="h-9 w-9 rounded-full object-cover ring-1 ring-[#18181B]/10 shrink-0"
+              />
+            ) : (
+              <span
+                className={`h-9 w-9 rounded-full flex items-center justify-center text-xs shrink-0 ${
+                  loggedIn
+                    ? 'bg-[#18181B] text-white'
+                    : 'bg-[#E4E4E7] text-[#52525B]'
+                }`}
+              >
+                {profileInitial}
+              </span>
             )}
-          </div>
+
+            {!compact && (
+              <>
+                <div className="min-w-0 flex-1 text-left">
+                  <p className="text-xs text-[#18181B] truncate leading-tight">
+                    {displayProfileName}
+                  </p>
+                  <p className="text-[10px] text-[#71717A] truncate mt-0.5">
+                    {displayProfileSub}
+                  </p>
+                </div>
+                <span className="text-[11px] text-[#71717A] shrink-0">↕</span>
+              </>
+            )}
+          </button>
         </div>
       </aside>
     );
@@ -671,6 +716,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {renderSidebarShell('desktop', desktopCollapsed, () =>
         setDesktopCollapsed((prev) => !prev)
       )}
+
+      {hoveredTooltip &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <span
+            role="tooltip"
+            style={{
+              top: hoveredTooltip.top,
+              left: hoveredTooltip.left,
+            }}
+            className="gf-halo-tooltip-portal"
+          >
+            {hoveredTooltip.label}
+          </span>,
+          document.body
+        )}
     </>
   );
 };

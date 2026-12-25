@@ -234,6 +234,8 @@
 
 /* ==================== Halo Soft-Bevel Sidebar (iPad & Desktop) ==================== */
 .gf-halo-sidebar {
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
   background:
     linear-gradient(
       180deg,
@@ -258,6 +260,20 @@
   will-change: width;
 }
 
+/* พื้นที่เลื่อนเมนูภายใน Sidebar แยกอิสระจากหน้าจอหลัก (ซ่อนสโครลบาร์ให้คลีน) */
+.gf-halo-scroll {
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.gf-halo-scroll::-webkit-scrollbar {
+  display: none;
+}
+
 .gf-halo-nav-item {
   position: relative;
   border-radius: 15px;
@@ -275,7 +291,11 @@
 
 .gf-halo-nav-item:hover {
   color: #18181b;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(247, 247, 245, 0.82) 100%);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.88) 0%,
+    rgba(247, 247, 245, 0.82) 100%
+  );
   border-color: rgba(255, 255, 255, 0.9);
   box-shadow:
     0 4px 10px -5px rgba(24, 24, 27, 0.14),
@@ -315,37 +335,37 @@
   overflow: hidden;
 }
 
-/* Floating Tooltip on Collapsed Rail */
-.gf-halo-tooltip {
-  position: absolute;
-  left: calc(100% + 12px);
-  top: 50%;
-  transform: translate3d(-6px, -50%, 0);
-  opacity: 0;
+/* Floating Tooltip ผ่าน Portal (ไม่ถูกตัดขอบเมื่อ Sidebar เลื่อนภายใน) */
+@keyframes gfHaloTooltipIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(-6px, -50%, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, -50%, 0);
+  }
+}
+
+.gf-halo-tooltip-portal {
+  position: fixed;
+  transform: translate3d(0, -50%, 0);
   pointer-events: none;
   white-space: nowrap;
-  z-index: 60;
+  z-index: 90;
   padding: 5px 11px;
   border-radius: 11px;
   font-size: 0.8rem;
   line-height: 1.25;
   color: #18181b;
-  background: rgba(255, 255, 255, 0.95);
+  background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border: 1px solid rgba(24, 24, 27, 0.08);
   box-shadow:
     0 10px 24px -8px rgba(24, 24, 27, 0.22),
     inset 0 1px 0 rgba(255, 255, 255, 1);
-  transition:
-    opacity 180ms ease,
-    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.group:hover > .gf-halo-tooltip,
-.group:focus-visible > .gf-halo-tooltip {
-  opacity: 1;
-  transform: translate3d(0, -50%, 0);
+  animation: gfHaloTooltipIn 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* ==================== Legacy Soft Nav Classes (MobileNav) ==================== */
