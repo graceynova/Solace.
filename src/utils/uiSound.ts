@@ -2,8 +2,7 @@ const SOUND_ENABLED_STORAGE_KEY = 'silkysolace_ui_sound_enabled_v1';
 
 let audioCtx: AudioContext | null = null;
 let masterCompressor: DynamicsCompressorNode | null = null;
-let thockImpulseBuffer: AudioBuffer | null = null;
-let popImpulseBuffer: AudioBuffer | null = null;
+let strikeImpulseBuffer: AudioBuffer | null = null;
 let latchNoiseBuffer: AudioBuffer | null = null;
 let globalSoundsInitialized = false;
 let audioHardwarePrimed = false;
@@ -68,11 +67,11 @@ function getMasterOutput(ctx: AudioContext): AudioNode {
   }
   try {
     const comp = ctx.createDynamicsCompressor();
-    comp.threshold.setValueAtTime(-14, ctx.currentTime);
-    comp.knee.setValueAtTime(18, ctx.currentTime);
+    comp.threshold.setValueAtTime(-12, ctx.currentTime);
+    comp.knee.setValueAtTime(16, ctx.currentTime);
     comp.ratio.setValueAtTime(4, ctx.currentTime);
-    comp.attack.setValueAtTime(0.002, ctx.currentTime);
-    comp.release.setValueAtTime(0.08, ctx.currentTime);
+    comp.attack.setValueAtTime(0.0015, ctx.currentTime);
+    comp.release.setValueAtTime(0.07, ctx.currentTime);
     comp.connect(ctx.destination);
     masterCompressor = comp;
     return comp;
@@ -94,7 +93,6 @@ function unlockAudioContext(): void {
       void ctx.resume().catch(() => {});
     }
 
-    // เล่นเฟรมเงียบ 1 เฟรมเพื่อปลุกฮาร์ดแวร์เสียงของ iPhone / iPad ในการแตะครั้งแรก
     if (!audioHardwarePrimed) {
       const silentBuffer = ctx.createBuffer(1, 1, ctx.sampleRate || 44100);
       const source = ctx.createBufferSource();
@@ -145,37 +143,23 @@ function runWithAudioContext(
   }
 }
 
-function getThockImpulseBuffer(ctx: AudioContext): AudioBuffer {
-  if (thockImpulseBuffer && thockImpulseBuffer.sampleRate === ctx.sampleRate) {
-    return thockImpulseBuffer;
+/**
+ * คลื่นแรงกระแทกสั้นเฉียบ (~6ms) สำหรับกระตุ้นโพรงเรโซแนนซ์ของคีย์แคป
+ */
+function getStrikeImpulseBuffer(ctx: AudioContext): AudioBuffer {
+  if (strikeImpulseBuffer && strikeImpulseBuffer.sampleRate === ctx.sampleRate) {
+    return strikeImpulseBuffer;
   }
-  const length = Math.floor(ctx.sampleRate * 0.044);
+  const length = Math.floor(ctx.sampleRate * 0.012);
   const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
   const channel = buffer.getChannelData(0);
   for (let i = 0; i < length; i++) {
     const t = i / ctx.sampleRate;
-    const attack = Math.min(1, t / 0.0008);
-    const env = Math.exp(-t / 0.0068) * attack;
+    const attack = Math.min(1, t / 0.00035);
+    const env = Math.exp(-t / 0.0014) * attack;
     channel[i] = (Math.random() * 2 - 1) * env;
   }
-  thockImpulseBuffer = buffer;
-  return buffer;
-}
-
-function getPopImpulseBuffer(ctx: AudioContext): AudioBuffer {
-  if (popImpulseBuffer && popImpulseBuffer.sampleRate === ctx.sampleRate) {
-    return popImpulseBuffer;
-  }
-  const length = Math.floor(ctx.sampleRate * 0.028);
-  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
-  const channel = buffer.getChannelData(0);
-  for (let i = 0; i < length; i++) {
-    const t = i / ctx.sampleRate;
-    const attack = Math.min(1, t / 0.0005);
-    const env = Math.exp(-t / 0.0038) * attack;
-    channel[i] = (Math.random() * 2 - 1) * env;
-  }
-  popImpulseBuffer = buffer;
+  strikeImpulseBuffer = buffer;
   return buffer;
 }
 
@@ -196,8 +180,40 @@ function getLatchNoiseBuffer(ctx: AudioContext): AudioBuffer {
 }
 
 /**
- * 1. เสียง Ruby Thock (อ้างอิงจากคลิป Ruby Thock)
- * ทุ้ม แห้ง แน่น ก้องโพรงคีย์แคปแบบไม้/เซรามิก สั้นกระชับ
+ * ตัวช่วยสร้างเสียงก้องโพรงคีย์แคป (Filtered Impulse Resonator)
+ */
+function triggerResonator(
+  ctx: AudioContext,
+  dest: AudioNode,
+  buffer: AudioBuffer,
+  startTime: number,
+  freq: number,
+  q: number,
+  gainAmount: number,
+  stopAfterSec: number
+): void {
+  const src = ctx.createBufferSource();
+  src.buffer = buffer;
+
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.frequency.setValueAtTime(freq, startTime);
+  filter.Q.setValueAtTime(q, startTime);
+
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(gainAmount, startTime);
+
+  src.connect(filter);
+  filter.connect(gain);
+  gain.connect(dest);
+
+  src.start(startTime);
+  src.stop(startTime + stopAfterSec);
+}
+
+/**
+ * 1. เสียง Ruby Thock (จูนใหม่ตามคลิป Ruby Thock)
+ * คาแรกเตอร์: เสียง "ต๊อก-ตั๊ก" ก้องโพรงไม้/เซรามิก แห้ง แน่น คม ไม่ทึบเป็นกลองยาง
  * ใช้กับ Mini Calculator, Transaction Keypad และปุ่ม Tactile
  */
 export function playRubyThockSound(
@@ -205,222 +221,124 @@ export function playRubyThockSound(
 ): void {
   runWithAudioContext((ctx, dest) => {
     const now = ctx.currentTime;
+    const impulse = getStrikeImpulseBuffer(ctx);
+
     const pitchScale =
       variant === 'delete'
-        ? 0.84
+        ? 0.87
         : variant === 'tactile'
           ? 0.94
           : variant === 'op'
-            ? 1.07
+            ? 1.06
             : variant === 'confirm'
               ? 1.02
               : 1.0;
-    const jitter = 0.965 + Math.random() * 0.07;
+    const jitter = 0.94 + Math.random() * 0.12;
     const scale = pitchScale * jitter;
 
-    // 1. จังหวะกดหลัก: เสียงโพรงคีย์แคปทุ้มแห้ง (Dry Woody/Ceramic Knock ~780 Hz)
-    const knockSrc = ctx.createBufferSource();
-    knockSrc.buffer = getThockImpulseBuffer(ctx);
+    // 1. จังหวะสัมผัสแห้งคมตอนก้านสวิตช์ลงสุด (Crisp Dry Plastic/Stem Strike)
+    triggerResonator(ctx, dest, impulse, now, 3450 * scale, 1.35, 0.34, 0.014);
 
-    const knockBand = ctx.createBiquadFilter();
-    knockBand.type = 'bandpass';
-    knockBand.frequency.setValueAtTime(810 * scale, now);
-    knockBand.Q.setValueAtTime(3.6, now);
+    // 2. โพรงก้องหลักแบบไม้/เซรามิก "ต๊อก" (Hollow Woody/Marbly Knock ~1080 Hz)
+    triggerResonator(ctx, dest, impulse, now, 1080 * scale, 9.0, 1.35, 0.036);
 
-    const knockGain = ctx.createGain();
-    knockGain.gain.setValueAtTime(0.0001, now);
-    knockGain.gain.linearRampToValueAtTime(0.36, now + 0.0014);
-    knockGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
+    // เนื้อเสียงโพรงก้องสั้นๆ ช่วยให้ได้ยินความกลวงแน่นชัดบนลำโพงมือถือ/iPad
+    const woodOsc = ctx.createOscillator();
+    woodOsc.type = 'sine';
+    woodOsc.frequency.setValueAtTime(1060 * scale, now);
+    woodOsc.frequency.exponentialRampToValueAtTime(940 * scale, now + 0.018);
 
-    knockSrc.connect(knockBand);
-    knockBand.connect(knockGain);
-    knockGain.connect(dest);
-    knockSrc.start(now);
-    knockSrc.stop(now + 0.038);
+    const woodGain = ctx.createGain();
+    woodGain.gain.setValueAtTime(0.0001, now);
+    woodGain.gain.linearRampToValueAtTime(0.105, now + 0.0012);
+    woodGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.022);
 
-    // 2. เสียงเคสคีย์บอร์ดทุ้มต่ำ (Hollow Case Thock ~310 Hz)
-    const caseSrc = ctx.createBufferSource();
-    caseSrc.buffer = getThockImpulseBuffer(ctx);
+    woodOsc.connect(woodGain);
+    woodGain.connect(dest);
+    woodOsc.start(now);
+    woodOsc.stop(now + 0.026);
 
-    const caseBand = ctx.createBiquadFilter();
-    caseBand.type = 'bandpass';
-    caseBand.frequency.setValueAtTime(320 * scale, now);
-    caseBand.Q.setValueAtTime(2.8, now);
+    // 3. โครงเคสทุ้มกลวงช่วงกลาง-ต่ำ (Solid Shell Chest ~445 Hz — ไม่ลึกจนทึบเป็นกลอง)
+    triggerResonator(ctx, dest, impulse, now, 445 * scale, 5.2, 1.15, 0.04);
 
-    const caseGain = ctx.createGain();
-    caseGain.gain.setValueAtTime(0.0001, now);
-    caseGain.gain.linearRampToValueAtTime(0.34, now + 0.002);
-    caseGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.042);
+    const shellOsc = ctx.createOscillator();
+    shellOsc.type = 'triangle';
+    shellOsc.frequency.setValueAtTime(430 * scale, now);
+    shellOsc.frequency.exponentialRampToValueAtTime(345 * scale, now + 0.024);
 
-    caseSrc.connect(caseBand);
-    caseBand.connect(caseGain);
-    caseGain.connect(dest);
-    caseSrc.start(now);
-    caseSrc.stop(now + 0.046);
+    const shellLp = ctx.createBiquadFilter();
+    shellLp.type = 'lowpass';
+    shellLp.frequency.setValueAtTime(850, now);
 
-    // 3. ขอบคมสั้นๆ จากก้านสวิตช์กระทบฐาน (Crisp Stem Bottom-Out ~2350 Hz)
-    const edgeSrc = ctx.createBufferSource();
-    edgeSrc.buffer = getPopImpulseBuffer(ctx);
+    const shellGain = ctx.createGain();
+    shellGain.gain.setValueAtTime(0.0001, now);
+    shellGain.gain.linearRampToValueAtTime(0.115, now + 0.0016);
+    shellGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.03);
 
-    const edgeBand = ctx.createBiquadFilter();
-    edgeBand.type = 'bandpass';
-    edgeBand.frequency.setValueAtTime(2350 * scale, now);
-    edgeBand.Q.setValueAtTime(1.5, now);
+    shellOsc.connect(shellLp);
+    shellLp.connect(shellGain);
+    shellGain.connect(dest);
+    shellOsc.start(now);
+    shellOsc.stop(now + 0.034);
 
-    const edgeGain = ctx.createGain();
-    edgeGain.gain.setValueAtTime(0.0001, now);
-    edgeGain.gain.linearRampToValueAtTime(0.11, now + 0.0009);
-    edgeGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.013);
+    // 4. ขอบคีย์แคป PBT/เซรามิกช่วงกลางบน (~2180 Hz) เพิ่มความชัดแบบคีย์บอร์ดจริง
+    triggerResonator(ctx, dest, impulse, now, 2180 * scale, 4.6, 0.72, 0.024);
 
-    edgeSrc.connect(edgeBand);
-    edgeBand.connect(edgeGain);
-    edgeGain.connect(dest);
-    edgeSrc.start(now);
-    edgeSrc.stop(now + 0.018);
-
-    // 4. น้ำหนักฐานทุ้มสั้นมาก (Micro-Thump ให้ได้ยินความทุ้มชัดบนลำโพงมือถือ/iPad)
-    const thumpOsc = ctx.createOscillator();
-    thumpOsc.type = 'triangle';
-    thumpOsc.frequency.setValueAtTime(178 * scale, now);
-    thumpOsc.frequency.exponentialRampToValueAtTime(80 * scale, now + 0.028);
-
-    const thumpLp = ctx.createBiquadFilter();
-    thumpLp.type = 'lowpass';
-    thumpLp.frequency.setValueAtTime(420, now);
-
-    const thumpGain = ctx.createGain();
-    thumpGain.gain.setValueAtTime(0.0001, now);
-    thumpGain.gain.linearRampToValueAtTime(0.165, now + 0.0018);
-    thumpGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.036);
-
-    thumpOsc.connect(thumpLp);
-    thumpLp.connect(thumpGain);
-    thumpGain.connect(dest);
-    thumpOsc.start(now);
-    thumpOsc.stop(now + 0.042);
-
-    // 5. เสียงก้านปุ่มดีดกลับเบาๆ (Subtle Switch Upstroke ~13ms หลังลงสุด)
-    const upTime = now + 0.013;
-    const upSrc = ctx.createBufferSource();
-    upSrc.buffer = getPopImpulseBuffer(ctx);
-
-    const upBand = ctx.createBiquadFilter();
-    upBand.type = 'bandpass';
-    upBand.frequency.setValueAtTime(1240 * scale, upTime);
-    upBand.Q.setValueAtTime(2.6, upTime);
-
-    const upGain = ctx.createGain();
-    upGain.gain.setValueAtTime(0.0001, upTime);
-    upGain.gain.linearRampToValueAtTime(0.07, upTime + 0.0012);
-    upGain.gain.exponentialRampToValueAtTime(0.0001, upTime + 0.015);
-
-    upSrc.connect(upBand);
-    upBand.connect(upGain);
-    upGain.connect(dest);
-    upSrc.start(upTime);
-    upSrc.stop(upTime + 0.02);
+    // 5. จังหวะคีย์แคปดีดกลับสั้นๆ เบาๆ (Subtle Mechanical Upstroke ~18ms)
+    const upTime = now + 0.018;
+    triggerResonator(ctx, dest, impulse, upTime, 1620 * scale, 4.8, 0.24, 0.018);
   });
 }
 
 /**
- * 2. เสียง Alpine Pop (อ้างอิงจากคลิป Alpine Pop)
- * ป๊อปมาร์เบิลใส เบา เด้ง คมกระชับแบบสวิตช์ PE-Foam
+ * 2. เสียง Alpine Pop (จูนใหม่ตามคลิป Alpine Pop)
+ * คาแรกเตอร์: เสียง "ปิ๊ก/ติ๊ก" สั้น คม เบา โปร่ง และดีดใส (ไม่มีเสียงทุ้มหรือเสียงฟองน้ำ)
  * ใช้กับปุ่มอื่นๆ ทุกปุ่มในแอป ไอคอน แท็บ เมนู และการ์ดที่กดได้
  */
 export function playAlpinePopSound(): void {
   runWithAudioContext((ctx, dest) => {
     const now = ctx.currentTime;
-    const jitter = 0.94 + Math.random() * 0.12;
+    const impulse = getStrikeImpulseBuffer(ctx);
+    const jitter = 0.95 + Math.random() * 0.1;
 
-    // 1. แกนเสียงมาร์เบิลป๊อป (Marbly PE-Foam Pop Resonance ~1260 Hz)
-    const popSrc = ctx.createBufferSource();
-    popSrc.buffer = getPopImpulseBuffer(ctx);
+    // 1. จังหวะคลิกคมเฉียบเบาๆ ด้านบนสุด (Ultra-Crisp Snap ~4750 Hz)
+    triggerResonator(ctx, dest, impulse, now, 4750 * jitter, 1.5, 0.42, 0.012);
 
-    const popBand = ctx.createBiquadFilter();
-    popBand.type = 'bandpass';
-    popBand.frequency.setValueAtTime(1260 * jitter, now);
-    popBand.Q.setValueAtTime(4.4, now);
+    // 2. ขอบเสียงโปร่งคม (Bright Crisp Clack ~3150 Hz)
+    triggerResonator(ctx, dest, impulse, now, 3150 * jitter, 3.6, 0.78, 0.016);
+
+    // 3. แกนป๊อปใสสั้นกระชับ (Tight Alpine Pop ~1780 Hz)
+    triggerResonator(ctx, dest, impulse, now, 1780 * jitter, 7.2, 0.92, 0.022);
+
+    // เนื้อเสียงป๊อปจิ๋วๆ สั้นมาก (11ms) เพื่อความเด้งชัดแบบสวิตช์ตัวจริง
+    const popOsc = ctx.createOscillator();
+    popOsc.type = 'sine';
+    popOsc.frequency.setValueAtTime(1760 * jitter, now);
+    popOsc.frequency.exponentialRampToValueAtTime(1520 * jitter, now + 0.01);
 
     const popGain = ctx.createGain();
     popGain.gain.setValueAtTime(0.0001, now);
-    popGain.gain.linearRampToValueAtTime(0.28, now + 0.001);
-    popGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.021);
+    popGain.gain.linearRampToValueAtTime(0.048, now + 0.0008);
+    popGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.013);
 
-    popSrc.connect(popBand);
-    popBand.connect(popGain);
+    popOsc.connect(popGain);
     popGain.connect(dest);
-    popSrc.start(now);
-    popSrc.stop(now + 0.026);
+    popOsc.start(now);
+    popOsc.stop(now + 0.016);
 
-    // 2. เสียงป๊อปโปร่งคมด้านบน (Crisp Alpine Snap ~2750 Hz)
-    const snapSrc = ctx.createBufferSource();
-    snapSrc.buffer = getPopImpulseBuffer(ctx);
-
-    const snapBand = ctx.createBiquadFilter();
-    snapBand.type = 'bandpass';
-    snapBand.frequency.setValueAtTime(2750 * jitter, now);
-    snapBand.Q.setValueAtTime(2.5, now);
-
-    const snapGain = ctx.createGain();
-    snapGain.gain.setValueAtTime(0.0001, now);
-    snapGain.gain.linearRampToValueAtTime(0.145, now + 0.0008);
-    snapGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.015);
-
-    snapSrc.connect(snapBand);
-    snapBand.connect(snapGain);
-    snapGain.connect(dest);
-    snapSrc.start(now);
-    snapSrc.stop(now + 0.019);
-
-    // 3. เนื้อเสียงป๊อปเด้งสั้นมาก (Tight Marbly Pop Transient 740 -> 410 Hz ใน 16ms)
-    const pingOsc = ctx.createOscillator();
-    pingOsc.type = 'sine';
-    pingOsc.frequency.setValueAtTime(740 * jitter, now);
-    pingOsc.frequency.exponentialRampToValueAtTime(410 * jitter, now + 0.016);
-
-    const pingGain = ctx.createGain();
-    pingGain.gain.setValueAtTime(0.0001, now);
-    pingGain.gain.linearRampToValueAtTime(0.068, now + 0.0012);
-    pingGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.022);
-
-    pingOsc.connect(pingGain);
-    pingGain.connect(dest);
-    pingOsc.start(now);
-    pingOsc.stop(now + 0.026);
-
-    // 4. จังหวะปลายนิ้วดีดขึ้นเบาๆ (Light Crisp Release ~9ms)
-    const relTime = now + 0.009;
-    const relSrc = ctx.createBufferSource();
-    relSrc.buffer = getPopImpulseBuffer(ctx);
-
-    const relBand = ctx.createBiquadFilter();
-    relBand.type = 'bandpass';
-    relBand.frequency.setValueAtTime(3850 * jitter, relTime);
-    relBand.Q.setValueAtTime(1.8, relTime);
-
-    const relGain = ctx.createGain();
-    relGain.gain.setValueAtTime(0.0001, relTime);
-    relGain.gain.linearRampToValueAtTime(0.042, relTime + 0.0008);
-    relGain.gain.exponentialRampToValueAtTime(0.0001, relTime + 0.011);
-
-    relSrc.connect(relBand);
-    relBand.connect(relGain);
-    relGain.connect(dest);
-    relSrc.start(relTime);
-    relSrc.stop(relTime + 0.015);
+    // 4. ฐานเสียงบางเฉียบ (~690 Hz) เพื่อไม่ให้เสียงบางแหลมเกินไป
+    triggerResonator(ctx, dest, impulse, now, 690 * jitter, 3.2, 0.3, 0.016);
   });
 }
 
 /**
- * 3. เสียง Cash Register แบบเบาๆ นุ่มละมุน
- * ลิ้นชักเครื่องคิดเงินกลไกเบาๆ ("กึ๊ก-กริ๊ก") + กระดิ่งทองเหลืองใสๆ ละมุนหู ("ติ๊ง~")
+ * 3. เสียง Cash Register แบบเบาๆ นุ่มละมุน (คงเดิมตามที่ยืนยันแล้ว)
  * ใช้กับปุ่มบันทึกเงิน, ปุ่ม Save / Confirm และปุ่ม ✦✦✦
  */
 export function playSaveConfirmSound(): void {
   runWithAudioContext((ctx, dest) => {
     const now = ctx.currentTime;
 
-    // 1. เสียงกลไกลิ้นชักคิดเงินเปิดเบาๆ 2 จังหวะ (Soft Mechanical Drawer "ka-chk")
     const scheduleLatchClick = (
       offset: number,
       centerFreq: number,
@@ -450,7 +368,6 @@ export function playSaveConfirmSound(): void {
     scheduleLatchClick(0.0, 1750, 0.065);
     scheduleLatchClick(0.026, 2950, 0.055);
 
-    // 2. เสียงกระดิ่ง Cash Register ทองเหลืองแบบเบาๆ นุ่มใส (Soft Vintage Register Bell)
     const bellStart = now + 0.048;
     const bellFilter = ctx.createBiquadFilter();
     bellFilter.type = 'lowpass';
@@ -479,11 +396,10 @@ export function playSaveConfirmSound(): void {
       osc.stop(t0 + decaySec + 0.02);
     };
 
-    // โน้ตกระดิ่งหลัก (F#6 / ~1480 Hz) + ฮาร์โมนิกโลหะระฆังนุ่มๆ ที่เบาลงตามธรรมชาติ
-    scheduleBellPartial(1479.98, 0.062, 0.36); // เสียงกระดิ่งหลักนุ่มๆ
-    scheduleBellPartial(2959.96, 0.024, 0.24); // ประกายใส 2x
-    scheduleBellPartial(4080.0, 0.011, 0.14); // สีสันโลหะระฆัง ~2.76x (เอกลักษณ์กระดิ่งเครื่องคิดเงิน)
-    scheduleBellPartial(1975.53, 0.032, 0.26, 0.068); // โน้ตหางใสเบาๆ (B6) เพิ่มความน่ารักละมุน
+    scheduleBellPartial(1479.98, 0.062, 0.36);
+    scheduleBellPartial(2959.96, 0.024, 0.24);
+    scheduleBellPartial(4080.0, 0.011, 0.14);
+    scheduleBellPartial(1975.53, 0.032, 0.26, 0.068);
   });
 }
 
@@ -522,7 +438,6 @@ function isSaveLikeButton(el: Element): boolean {
     .trim()
     .toLowerCase();
 
-  // ปุ่มลบ ล้าง หรือยกเลิก ไม่เล่นเสียง Cash Register
   if (
     text.includes('ลบ') ||
     text.includes('ล้าง') ||
@@ -586,7 +501,6 @@ function playMechKeyElementSound(mechEl: Element): void {
 function findInteractiveTarget(rawTarget: EventTarget | null): Element | null {
   if (!(rawTarget instanceof Element)) return null;
 
-  // ไม่เล่นเสียงเวลาแตะช่องพิมพ์ข้อความปกติ
   const tag = rawTarget.tagName;
   if (tag === 'TEXTAREA') return null;
   if (tag === 'INPUT') {
@@ -605,7 +519,6 @@ function findInteractiveTarget(rawTarget: EventTarget | null): Element | null {
     }
   }
 
-  // 1. ปุ่มคีย์แคปเครื่องคิดเลข / ปุ่ม Tactile / ปุ่มและองค์ประกอบมาตรฐาน
   const semanticMatch = rawTarget.closest(
     '.gf-mech-key, .gf-tactile-dark, .gf-tactile-light, button, a, summary, select, label, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], [role="option"], [data-sound]'
   );
@@ -625,7 +538,6 @@ function findInteractiveTarget(rawTarget: EventTarget | null): Element | null {
     return semanticMatch;
   }
 
-  // 2. ไอคอนหรือการ์ดที่กำหนด cursor-pointer ไว้ (ไม่รวมฉากหลัง Modal dialog)
   let current: Element | null = rawTarget;
   let depth = 0;
   while (current && depth < 4) {
@@ -653,7 +565,6 @@ export function initGlobalUiSounds(): void {
   if (typeof window === 'undefined' || globalSoundsInitialized) return;
   globalSoundsInitialized = true;
 
-  // กู้คืนเสียงบน iOS / iPadOS เมื่อกลับมาเปิดหน้าแอป PWA จากพื้นหลัง
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       audioHardwarePrimed = false;
@@ -663,7 +574,6 @@ export function initGlobalUiSounds(): void {
     }
   });
 
-  // ปลดล็อกเสียงล่วงหน้าบนมือถือ/iPad และคอมพิวเตอร์
   document.addEventListener('touchstart', unlockAudioContext, {
     capture: true,
     passive: true,
@@ -677,7 +587,6 @@ export function initGlobalUiSounds(): void {
     passive: true,
   });
 
-  // 1. pointerdown: เล่นเสียง Ruby Thock บนปุ่มเครื่องคิดเลขแบบไร้ดีเลย์
   document.addEventListener(
     'pointerdown',
     (event: PointerEvent) => {
@@ -695,7 +604,6 @@ export function initGlobalUiSounds(): void {
     { capture: true, passive: true }
   );
 
-  // 2. click: แยกเสียง Ruby Thock (Tactile) / Cash Register เบาๆ (Save) / Alpine Pop (ปุ่มอื่นๆ ทั้งหมด)
   document.addEventListener(
     'click',
     (event: MouseEvent) => {
@@ -705,7 +613,6 @@ export function initGlobalUiSounds(): void {
       const interactiveEl = findInteractiveTarget(event.target);
       if (!interactiveEl || isElementDisabled(interactiveEl)) return;
 
-      // ข้ามถ้าถูกเล่นไปแล้วจาก pointerdown บนคีย์แคป
       if (
         lastPointerKeyEl &&
         (interactiveEl === lastPointerKeyEl ||
@@ -746,13 +653,11 @@ export function initGlobalUiSounds(): void {
         return;
       }
 
-      // ปุ่มคีย์แคปที่ถูกกดผ่านคีย์บอร์ด (Enter / Space)
       if (interactiveEl.classList.contains('gf-mech-key')) {
         playMechKeyElementSound(interactiveEl);
         return;
       }
 
-      // ปุ่ม Tactile (.gf-tactile-dark / .gf-tactile-light) -> Cash Register เบาๆ (ถ้าเป็นปุ่มบันทึก) หรือ Ruby Thock
       if (
         interactiveEl.classList.contains('gf-tactile-dark') ||
         interactiveEl.classList.contains('gf-tactile-light')
@@ -766,14 +671,12 @@ export function initGlobalUiSounds(): void {
         return;
       }
 
-      // ปุ่ม Submit / บันทึกทั่วไป -> Cash Register เบาๆ
       if (isSaveLikeButton(interactiveEl)) {
         lastSoundPlayedAt = nowMs;
         playSaveConfirmSound();
         return;
       }
 
-      // ปุ่มอื่นๆ ทุกปุ่ม ไอคอน แท็บ เมนู ลิงก์ และการ์ดที่กดได้ -> Alpine Pop
       lastSoundPlayedAt = nowMs;
       playAlpinePopSound();
     },
