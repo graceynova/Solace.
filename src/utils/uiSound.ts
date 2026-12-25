@@ -1,5 +1,12 @@
 const SOUND_ENABLED_STORAGE_KEY = 'silkysolace_ui_sound_enabled_v1';
 
+type SampleKey = 'rubyThock' | 'alpinePop';
+
+const SAMPLE_URLS: Record<SampleKey, string> = {
+  rubyThock: '/sounds/ruby-thock.mp3',
+  alpinePop: '/sounds/alpine-pop.mp3',
+};
+
 let audioCtx: AudioContext | null = null;
 let masterCompressor: DynamicsCompressorNode | null = null;
 let strikeImpulseBuffer: AudioBuffer | null = null;
@@ -9,6 +16,12 @@ let audioHardwarePrimed = false;
 let lastSoundPlayedAt = 0;
 let lastPointerKeyEl: Element | null = null;
 let lastPointerKeyAt = 0;
+
+// เก็บข้อมูลไฟล์เสียงจริง (.mp3) และ AudioBuffer ที่ถอดรหัส+ตัดช่วงเงียบแล้ว
+const rawSampleBytes: Partial<Record<SampleKey, ArrayBuffer | null>> = {};
+const decodedSampleBuffers: Partial<Record<SampleKey, AudioBuffer>> = {};
+const fetchingSamples: Partial<Record<SampleKey, Promise<void>>> = {};
+const decodingSamples: Partial<Record<SampleKey, Promise<void>>> = {};
 
 export type KeycapSoundVariant =
   | 'number'
@@ -51,6 +64,8 @@ function getOrCreateAudioContext(): AudioContext | null {
       audioCtx = new AudioCtx();
       masterCompressor = null;
       audioHardwarePrimed = false;
+      delete decodedSampleBuffers.rubyThock;
+      delete decodedSampleBuffers.alpinePop;
     }
     return audioCtx;
   } catch {
@@ -81,6 +96,125 @@ function getMasterOutput(ctx: AudioContext): AudioNode {
 }
 
 /**
+ * ตัดช่วงเงียบด้านหน้าไฟล์ .mp3 (รวมถึง MP3 encoder padding) อัตโนมัติ
+ * เพื่อให้จังหวะกดปุ่มตรงกับเสียงทันที ไม่มีอาการหน่วง
+ */
+function trimLeadingSilence(
+  ctx: AudioContext,
+  buffer: AudioBuffer,
+  threshold = 0.012
+): AudioBuffer {
+  const numChannels = buffer.numberOfChannels;
+  const length = buffer.length;
+  let startSample = 0;
+
+  outer: for (let i = 0; i < length; i++) {
+    for (let ch = 0; ch < numChannels; ch++) {
+      if (Math.abs(buffer.getChannelData(ch)[i]) >= threshold) {
+        // เผื่อหัวคลื่นไว้ 1ms เพื่อไม่ให้ตัดจังหวะกระแทกแรกหาย
+        startSample = Math.max(0, i - Math.floor(buffer.sampleRate * 0.001));
+        break outer;
+      }
+    }
+  }
+
+  // จำกัดความยาวสูงสุด 0.35 วินาทีต่อการกด 1 ครั้ง
+  const maxSamples = Math.floor(buffer.sampleRate * 0.35);
+  const trimmedLength = Math.min(length - startSample, maxSamples);
+
+  if (trimmedLength <= 0 || (startSample === 0 && length <= maxSamples)) {
+    return buffer;
+  }
+
+  const trimmed = ctx.createBuffer(
+    numChannels,
+    trimmedLength,
+    buffer.sampleRate
+  );
+  for (let ch = 0; ch < numChannels; ch++) {
+    const src = buffer.getChannelData(ch);
+    const dst = trimmed.getChannelData(ch);
+    dst.set(src.subarray(startSample, startSample + trimmedLength));
+  }
+  return trimmed;
+}
+
+/**
+ * ดาวน์โหลดไฟล์เสียงจริงใน public/sounds/ มารอไว้ล่วงหน้า
+ */
+function fetchSampleBytes(key: SampleKey): Promise<void> {
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') {
+    return Promise.resolve();
+  }
+  if (rawSampleBytes[key] !== undefined) {
+    return Promise.resolve();
+  }
+  if (fetchingSamples[key]) {
+    return fetchingSamples[key]!;
+  }
+
+  const task = fetch(SAMPLE_URLS[key], { cache: 'force-cache' })
+    .then(async (res) => {
+      if (!res.ok) {
+        rawSampleBytes[key] = null;
+        return;
+      }
+      // ป้องกันกรณี SPA fallback ส่งหน้า index.html กลับมาแทนไฟล์เสียง
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (contentType.includes('text/html')) {
+        rawSampleBytes[key] = null;
+        return;
+      }
+      const bytes = await res.arrayBuffer();
+      rawSampleBytes[key] = bytes.byteLength > 128 ? bytes : null;
+    })
+    .catch(() => {
+      rawSampleBytes[key] = null;
+    })
+    .finally(() => {
+      delete fetchingSamples[key];
+    });
+
+  fetchingSamples[key] = task;
+  return task;
+}
+
+function decodeSampleBuffer(ctx: AudioContext, key: SampleKey): void {
+  if (decodedSampleBuffers[key] || decodingSamples[key]) return;
+
+  const startDecode = () => {
+    const bytes = rawSampleBytes[key];
+    if (!bytes) return;
+    if (decodedSampleBuffers[key] || decodingSamples[key]) return;
+
+    const decodeTask = ctx
+      .decodeAudioData(bytes.slice(0))
+      .then((decoded) => {
+        decodedSampleBuffers[key] = trimLeadingSilence(ctx, decoded);
+      })
+      .catch(() => {
+        rawSampleBytes[key] = null;
+      })
+      .finally(() => {
+        delete decodingSamples[key];
+      });
+
+    decodingSamples[key] = decodeTask;
+  };
+
+  if (rawSampleBytes[key] !== undefined) {
+    startDecode();
+  } else {
+    void fetchSampleBytes(key).then(startDecode);
+  }
+}
+
+function ensureAllSamplesReady(ctx: AudioContext): void {
+  decodeSampleBuffer(ctx, 'rubyThock');
+  decodeSampleBuffer(ctx, 'alpinePop');
+}
+
+/**
  * ปลดล็อก AudioContext บน iOS / iPadOS Safari (รวมถึง PWA) และ Android / Desktop
  */
 function unlockAudioContext(): void {
@@ -101,6 +235,8 @@ function unlockAudioContext(): void {
       source.start(0);
       audioHardwarePrimed = true;
     }
+
+    ensureAllSamplesReady(ctx);
   } catch {
     // ignore unlock errors
   }
@@ -113,6 +249,7 @@ function runWithAudioContext(
   const ctx = getOrCreateAudioContext();
   if (!ctx) return;
 
+  ensureAllSamplesReady(ctx);
   const dest = getMasterOutput(ctx);
 
   if (ctx.state === 'running') {
@@ -143,8 +280,27 @@ function runWithAudioContext(
   }
 }
 
+function playDecodedSample(
+  ctx: AudioContext,
+  dest: AudioNode,
+  buffer: AudioBuffer,
+  playbackRate: number,
+  volume: number
+): void {
+  const src = ctx.createBufferSource();
+  src.buffer = buffer;
+  src.playbackRate.setValueAtTime(playbackRate, ctx.currentTime);
+
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(volume, ctx.currentTime);
+
+  src.connect(gain);
+  gain.connect(dest);
+  src.start(ctx.currentTime);
+}
+
 /**
- * คลื่นแรงกระแทกสั้นเฉียบ (~6ms) สำหรับกระตุ้นโพรงเรโซแนนซ์ของคีย์แคป
+ * คลื่นแรงกระแทกสั้นสำหรับ Fallback กรณียังไม่ได้วางไฟล์ .mp3
  */
 function getStrikeImpulseBuffer(ctx: AudioContext): AudioBuffer {
   if (strikeImpulseBuffer && strikeImpulseBuffer.sampleRate === ctx.sampleRate) {
@@ -179,9 +335,6 @@ function getLatchNoiseBuffer(ctx: AudioContext): AudioBuffer {
   return buffer;
 }
 
-/**
- * ตัวช่วยสร้างเสียงก้องโพรงคีย์แคป (Filtered Impulse Resonator)
- */
 function triggerResonator(
   ctx: AudioContext,
   dest: AudioNode,
@@ -212,17 +365,34 @@ function triggerResonator(
 }
 
 /**
- * 1. เสียง Ruby Thock (จูนใหม่ตามคลิป Ruby Thock)
- * คาแรกเตอร์: เสียง "ต๊อก-ตั๊ก" ก้องโพรงไม้/เซรามิก แห้ง แน่น คม ไม่ทึบเป็นกลองยาง
+ * 1. เสียง Ruby Thock (เล่นจาก /sounds/ruby-thock.mp3 เป็นหลัก + มี Fallback อัตโนมัติ)
  * ใช้กับ Mini Calculator, Transaction Keypad และปุ่ม Tactile
  */
 export function playRubyThockSound(
   variant: KeycapSoundVariant = 'number'
 ): void {
   runWithAudioContext((ctx, dest) => {
+    const sample = decodedSampleBuffers.rubyThock;
+    if (sample) {
+      const baseRate =
+        variant === 'delete'
+          ? 0.91
+          : variant === 'tactile'
+            ? 0.96
+            : variant === 'op'
+              ? 1.04
+              : variant === 'confirm'
+                ? 1.01
+                : 1.0;
+      const jitter = 0.975 + Math.random() * 0.05;
+      const volume = variant === 'delete' ? 0.92 : 0.85;
+      playDecodedSample(ctx, dest, sample, baseRate * jitter, volume);
+      return;
+    }
+
+    // Fallback (กรณียังไม่ได้วางไฟล์ public/sounds/ruby-thock.mp3)
     const now = ctx.currentTime;
     const impulse = getStrikeImpulseBuffer(ctx);
-
     const pitchScale =
       variant === 'delete'
         ? 0.87
@@ -230,109 +400,43 @@ export function playRubyThockSound(
           ? 0.94
           : variant === 'op'
             ? 1.06
-            : variant === 'confirm'
-              ? 1.02
-              : 1.0;
-    const jitter = 0.94 + Math.random() * 0.12;
-    const scale = pitchScale * jitter;
+            : 1.0;
+    const scale = pitchScale * (0.94 + Math.random() * 0.12);
 
-    // 1. จังหวะสัมผัสแห้งคมตอนก้านสวิตช์ลงสุด (Crisp Dry Plastic/Stem Strike)
     triggerResonator(ctx, dest, impulse, now, 3450 * scale, 1.35, 0.34, 0.014);
-
-    // 2. โพรงก้องหลักแบบไม้/เซรามิก "ต๊อก" (Hollow Woody/Marbly Knock ~1080 Hz)
     triggerResonator(ctx, dest, impulse, now, 1080 * scale, 9.0, 1.35, 0.036);
-
-    // เนื้อเสียงโพรงก้องสั้นๆ ช่วยให้ได้ยินความกลวงแน่นชัดบนลำโพงมือถือ/iPad
-    const woodOsc = ctx.createOscillator();
-    woodOsc.type = 'sine';
-    woodOsc.frequency.setValueAtTime(1060 * scale, now);
-    woodOsc.frequency.exponentialRampToValueAtTime(940 * scale, now + 0.018);
-
-    const woodGain = ctx.createGain();
-    woodGain.gain.setValueAtTime(0.0001, now);
-    woodGain.gain.linearRampToValueAtTime(0.105, now + 0.0012);
-    woodGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.022);
-
-    woodOsc.connect(woodGain);
-    woodGain.connect(dest);
-    woodOsc.start(now);
-    woodOsc.stop(now + 0.026);
-
-    // 3. โครงเคสทุ้มกลวงช่วงกลาง-ต่ำ (Solid Shell Chest ~445 Hz — ไม่ลึกจนทึบเป็นกลอง)
     triggerResonator(ctx, dest, impulse, now, 445 * scale, 5.2, 1.15, 0.04);
-
-    const shellOsc = ctx.createOscillator();
-    shellOsc.type = 'triangle';
-    shellOsc.frequency.setValueAtTime(430 * scale, now);
-    shellOsc.frequency.exponentialRampToValueAtTime(345 * scale, now + 0.024);
-
-    const shellLp = ctx.createBiquadFilter();
-    shellLp.type = 'lowpass';
-    shellLp.frequency.setValueAtTime(850, now);
-
-    const shellGain = ctx.createGain();
-    shellGain.gain.setValueAtTime(0.0001, now);
-    shellGain.gain.linearRampToValueAtTime(0.115, now + 0.0016);
-    shellGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.03);
-
-    shellOsc.connect(shellLp);
-    shellLp.connect(shellGain);
-    shellGain.connect(dest);
-    shellOsc.start(now);
-    shellOsc.stop(now + 0.034);
-
-    // 4. ขอบคีย์แคป PBT/เซรามิกช่วงกลางบน (~2180 Hz) เพิ่มความชัดแบบคีย์บอร์ดจริง
     triggerResonator(ctx, dest, impulse, now, 2180 * scale, 4.6, 0.72, 0.024);
-
-    // 5. จังหวะคีย์แคปดีดกลับสั้นๆ เบาๆ (Subtle Mechanical Upstroke ~18ms)
-    const upTime = now + 0.018;
-    triggerResonator(ctx, dest, impulse, upTime, 1620 * scale, 4.8, 0.24, 0.018);
   });
 }
 
 /**
- * 2. เสียง Alpine Pop (จูนใหม่ตามคลิป Alpine Pop)
- * คาแรกเตอร์: เสียง "ปิ๊ก/ติ๊ก" สั้น คม เบา โปร่ง และดีดใส (ไม่มีเสียงทุ้มหรือเสียงฟองน้ำ)
+ * 2. เสียง Alpine Pop (เล่นจาก /sounds/alpine-pop.mp3 เป็นหลัก + มี Fallback อัตโนมัติ)
  * ใช้กับปุ่มอื่นๆ ทุกปุ่มในแอป ไอคอน แท็บ เมนู และการ์ดที่กดได้
  */
 export function playAlpinePopSound(): void {
   runWithAudioContext((ctx, dest) => {
+    const sample = decodedSampleBuffers.alpinePop;
+    if (sample) {
+      const jitter = 0.965 + Math.random() * 0.07;
+      playDecodedSample(ctx, dest, sample, jitter, 0.78);
+      return;
+    }
+
+    // Fallback (กรณียังไม่ได้วางไฟล์ public/sounds/alpine-pop.mp3)
     const now = ctx.currentTime;
     const impulse = getStrikeImpulseBuffer(ctx);
     const jitter = 0.95 + Math.random() * 0.1;
 
-    // 1. จังหวะคลิกคมเฉียบเบาๆ ด้านบนสุด (Ultra-Crisp Snap ~4750 Hz)
     triggerResonator(ctx, dest, impulse, now, 4750 * jitter, 1.5, 0.42, 0.012);
-
-    // 2. ขอบเสียงโปร่งคม (Bright Crisp Clack ~3150 Hz)
     triggerResonator(ctx, dest, impulse, now, 3150 * jitter, 3.6, 0.78, 0.016);
-
-    // 3. แกนป๊อปใสสั้นกระชับ (Tight Alpine Pop ~1780 Hz)
     triggerResonator(ctx, dest, impulse, now, 1780 * jitter, 7.2, 0.92, 0.022);
-
-    // เนื้อเสียงป๊อปจิ๋วๆ สั้นมาก (11ms) เพื่อความเด้งชัดแบบสวิตช์ตัวจริง
-    const popOsc = ctx.createOscillator();
-    popOsc.type = 'sine';
-    popOsc.frequency.setValueAtTime(1760 * jitter, now);
-    popOsc.frequency.exponentialRampToValueAtTime(1520 * jitter, now + 0.01);
-
-    const popGain = ctx.createGain();
-    popGain.gain.setValueAtTime(0.0001, now);
-    popGain.gain.linearRampToValueAtTime(0.048, now + 0.0008);
-    popGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.013);
-
-    popOsc.connect(popGain);
-    popGain.connect(dest);
-    popOsc.start(now);
-    popOsc.stop(now + 0.016);
-
-    // 4. ฐานเสียงบางเฉียบ (~690 Hz) เพื่อไม่ให้เสียงบางแหลมเกินไป
     triggerResonator(ctx, dest, impulse, now, 690 * jitter, 3.2, 0.3, 0.016);
   });
 }
 
 /**
- * 3. เสียง Cash Register แบบเบาๆ นุ่มละมุน (คงเดิมตามที่ยืนยันแล้ว)
+ * 3. เสียง Cash Register แบบเบาๆ นุ่มละมุน (คงเดิม 100%)
  * ใช้กับปุ่มบันทึกเงิน, ปุ่ม Save / Confirm และปุ่ม ✦✦✦
  */
 export function playSaveConfirmSound(): void {
@@ -564,6 +668,10 @@ function findInteractiveTarget(rawTarget: EventTarget | null): Element | null {
 export function initGlobalUiSounds(): void {
   if (typeof window === 'undefined' || globalSoundsInitialized) return;
   globalSoundsInitialized = true;
+
+  // โหลดไฟล์เสียงจริงมารอไว้ทันทีตั้งแต่เปิดเว็บ
+  void fetchSampleBytes('rubyThock');
+  void fetchSampleBytes('alpinePop');
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
