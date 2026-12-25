@@ -1,11 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  loadCutoutAvatars,
   loadProfileAvatars,
   PROFILE_AVATARS_STORAGE_KEY,
 } from '../pages/ProfilePage';
 import { useFinance } from '../store/financeStore';
 import { t } from '../utils/i18n';
+import { isUiSoundEnabled, setUiSoundEnabled } from '../utils/uiSound';
 
 export type NavTab =
   | 'overview'
@@ -28,88 +28,59 @@ interface SidebarProps {
   cutoutAvatarUrl?: string;
 }
 
-const NAV_ITEMS: Array<{
+interface NavGroupItem {
   id: NavTab;
+  group: 'main' | 'planning' | 'system';
   labelTh: string;
   labelEn: string;
-}> = [
-  { id: 'overview', labelTh: 'ภาพรวม', labelEn: 'Overview' },
-  { id: 'transactions', labelTh: 'รายการธุรกรรม', labelEn: 'Transactions' },
+}
+
+const NAV_ITEMS: NavGroupItem[] = [
+  { id: 'overview', group: 'main', labelTh: 'ภาพรวม', labelEn: 'Overview' },
+  {
+    id: 'transactions',
+    group: 'main',
+    labelTh: 'รายการธุรกรรม',
+    labelEn: 'Transactions',
+  },
+  { id: 'calendar', group: 'main', labelTh: 'ปฏิทิน', labelEn: 'Calendar' },
+  {
+    id: 'accounts',
+    group: 'main',
+    labelTh: 'บัญชีและบัตร',
+    labelEn: 'Accounts',
+  },
   {
     id: 'commitments',
+    group: 'planning',
     labelTh: 'หนี้สินและแผนรายจ่าย',
     labelEn: 'Plans & Bills',
   },
-  { id: 'budgets', labelTh: 'งบและเป้าหมาย', labelEn: 'Budgets' },
-  { id: 'analytics', labelTh: 'วิเคราะห์การเงิน', labelEn: 'Analytics' },
-  { id: 'calendar', labelTh: 'ปฏิทิน', labelEn: 'Calendar' },
-  { id: 'accounts', labelTh: 'บัญชีและบัตร', labelEn: 'Accounts' },
-  { id: 'settings', labelTh: 'ตั้งค่า', labelEn: 'Settings' },
-  { id: 'profile', labelTh: 'โปรไฟล์', labelEn: 'Profile' },
+  {
+    id: 'budgets',
+    group: 'planning',
+    labelTh: 'งบและเป้าหมาย',
+    labelEn: 'Budgets',
+  },
+  {
+    id: 'analytics',
+    group: 'planning',
+    labelTh: 'วิเคราะห์การเงิน',
+    labelEn: 'Analytics',
+  },
+  { id: 'settings', group: 'system', labelTh: 'ตั้งค่า', labelEn: 'Settings' },
 ];
 
-// รายการเมนูสำหรับแถบ iPad (แสดงเฉพาะไอคอน และซ่อนเมนู Profile ออกเพราะมี Avatar ลอยอยู่ด้านบนแล้ว)
-const IPAD_RAIL_ITEMS = NAV_ITEMS.filter((item) => item.id !== 'profile');
-
-function getSidebarLabel(
-  item: { id: NavTab; labelTh: string; labelEn: string },
-  lang: 'th' | 'en'
-): string {
+function getSidebarLabel(item: NavGroupItem, lang: 'th' | 'en'): string {
   if (item.id === 'commitments') {
     return lang === 'th' ? item.labelTh : item.labelEn;
-  }
-  if (item.id === 'profile') {
-    return lang === 'th' ? 'โปรไฟล์' : 'Profile';
   }
   return t(lang, item.id as any);
 }
 
-function renderProfileIcon(stroke: string) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke={stroke}
-      strokeWidth="1.8"
-      className="w-[18px] h-[18px] shrink-0"
-      aria-hidden="true"
-    >
-      <circle cx="12" cy="8.25" r="3.5" />
-      <path
-        d="M4.75 19.75c1.6-3 4.2-4.25 7.25-4.25s5.65 1.25 7.25 4.25"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function renderLoginIcon(stroke: string) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke={stroke}
-      strokeWidth="1.8"
-      className="w-[18px] h-[18px] shrink-0"
-      aria-hidden="true"
-    >
-      <path
-        d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M10 17l5-5-5-5M15 12H3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
 function renderNavIcon(id: NavTab, active: boolean) {
   const stroke = active ? '#18181B' : '#52525B';
-  const strokeWidth = active ? '2' : '1.8';
+  const strokeWidth = active ? '2.1' : '1.75';
 
   switch (id) {
     case 'overview':
@@ -169,8 +140,54 @@ function renderNavIcon(id: NavTab, active: boolean) {
         </svg>
       );
     case 'profile':
-      return renderProfileIcon(stroke);
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke={stroke} strokeWidth={strokeWidth} className="w-[18px] h-[18px] shrink-0">
+          <circle cx="12" cy="8.25" r="3.5" />
+          <path d="M4.75 19.75c1.6-3 4.2-4.25 7.25-4.25s5.65 1.25 7.25 4.25" strokeLinecap="round" />
+        </svg>
+      );
   }
+}
+
+function renderSidebarToggleIcon(collapsed: boolean) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.65"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="w-4 h-4 shrink-0"
+      aria-hidden="true"
+    >
+      <rect x="2.75" y="3.5" width="14.5" height="13" rx="2.5" />
+      <path d="M7.5 3.75v12.5" />
+      {collapsed ? (
+        <path d="M11 8l2 2-2 2" />
+      ) : (
+        <path d="M13 8l-2 2 2 2" />
+      )}
+    </svg>
+  );
+}
+
+function renderLoginIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="w-[18px] h-[18px] shrink-0"
+      aria-hidden="true"
+    >
+      <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+      <path d="M10 17l5-5-5-5M15 12H3" />
+    </svg>
+  );
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -181,27 +198,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isSignedIn = false,
   cutoutAvatarUrl,
 }) => {
-  const { activeProfile, isAuthenticated, setLanguage } = useFinance();
-  const [collapsed, setCollapsed] = useState(false);
+  const {
+    state,
+    activeProfile,
+    switchProfile,
+    isAuthenticated,
+    setLanguage,
+  } = useFinance();
+
+  // iPad เริ่มต้นแบบย่อเป็นแท่งไอคอน (กดกางได้) / Desktop เริ่มต้นแบบกางเต็ม (กดย่อได้)
+  const [ipadExpanded, setIpadExpanded] = useState<boolean>(false);
+  const [desktopCollapsed, setDesktopCollapsed] = useState<boolean>(false);
+  const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState<boolean>(false);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() =>
+    isUiSoundEnabled()
+  );
   const [avatars, setAvatars] = useState<Record<string, string>>(() =>
     loadProfileAvatars()
-  );
-  const [cutoutAvatars, setCutoutAvatars] = useState<Record<string, string>>(
-    () => loadCutoutAvatars()
   );
 
   const lang = activeProfile.language;
   const loggedIn = isSignedIn && isAuthenticated;
-  const activeAvatar = loggedIn
-    ? avatars[activeProfile.id] || activeProfile.avatarUrl || ''
-    : '';
-  const resolvedCutoutAvatar = loggedIn
-    ? cutoutAvatarUrl ||
-      activeProfile.cutoutAvatarUrl ||
-      cutoutAvatars[activeProfile.id] ||
-      ''
-    : '';
-
+  const activeAvatar = loggedIn ? avatars[activeProfile.id] || '' : '';
   const profileInitial = loggedIn
     ? (activeProfile.name || 'S').trim().charAt(0).toUpperCase()
     : '?';
@@ -221,397 +240,437 @@ export const Sidebar: React.FC<SidebarProps> = ({
       : 'Not signed in';
 
   useEffect(() => {
-    const syncAllAvatars = () => {
+    const syncAvatars = () => {
       setAvatars(loadProfileAvatars());
-      setCutoutAvatars(loadCutoutAvatars());
     };
-    window.addEventListener('storage', syncAllAvatars);
-    window.addEventListener('gf-profile-avatars-updated', syncAllAvatars);
-    window.addEventListener('gf-cutout-avatars-updated', syncAllAvatars);
+    const syncSound = () => {
+      setSoundEnabled(isUiSoundEnabled());
+    };
+    window.addEventListener('storage', syncAvatars);
+    window.addEventListener('gf-profile-avatars-updated', syncAvatars);
+    window.addEventListener('ss-ui-sound-updated', syncSound);
     return () => {
-      window.removeEventListener('storage', syncAllAvatars);
-      window.removeEventListener('gf-profile-avatars-updated', syncAllAvatars);
-      window.removeEventListener('gf-cutout-avatars-updated', syncAllAvatars);
+      window.removeEventListener('storage', syncAvatars);
+      window.removeEventListener('gf-profile-avatars-updated', syncAvatars);
+      window.removeEventListener('ss-ui-sound-updated', syncSound);
     };
   }, [activeProfile.id, PROFILE_AVATARS_STORAGE_KEY]);
 
-  const handleProfileClick = () => {
-    if (!loggedIn && onOpenAuthModal) {
-      onOpenAuthModal();
-      return;
-    }
-    onSelectTab('profile');
+  const groupedNav = useMemo(
+    () => ({
+      main: NAV_ITEMS.filter((i) => i.group === 'main'),
+      planning: NAV_ITEMS.filter((i) => i.group === 'planning'),
+      system: NAV_ITEMS.filter((i) => i.group === 'system'),
+    }),
+    []
+  );
+
+  const handleToggleSound = () => {
+    const next = !soundEnabled;
+    setUiSoundEnabled(next);
+    setSoundEnabled(next);
+  };
+
+  const renderSidebarShell = (
+    mode: 'ipad' | 'desktop',
+    compact: boolean,
+    onToggleCompact: () => void
+  ) => {
+    const wrapperVisibility =
+      mode === 'ipad' ? 'hidden md:flex xl:hidden' : 'hidden xl:flex';
+
+    const renderGroup = (items: NavGroupItem[], title: string) => (
+      <div className="space-y-1">
+        {!compact && (
+          <p className="px-3 pt-1 pb-0.5 text-[10px] uppercase tracking-[0.14em] text-[#A1A1AA] whitespace-nowrap">
+            {title}
+          </p>
+        )}
+
+        {items.map((item) => {
+          const isActive = activeTab === item.id;
+          const isSettings = item.id === 'settings';
+          const label = getSidebarLabel(item, lang);
+
+          return (
+            <div key={item.id} className="space-y-1">
+              <div className="relative group">
+                <button
+                  type="button"
+                  onClick={() => onSelectTab(item.id)}
+                  aria-label={label}
+                  className={`w-full flex items-center gf-halo-nav-item cursor-pointer ${
+                    compact
+                      ? 'h-10 justify-center'
+                      : 'justify-between px-3 py-2 text-xs'
+                  } ${isActive ? 'gf-halo-nav-item-active' : ''}`}
+                >
+                  {/* ขีด Indicator แนวตั้งฝั่งซ้ายแบบ Halo */}
+                  <span
+                    aria-hidden="true"
+                    className={`absolute left-0 top-1/2 -translate-y-1/2 w-[3px] rounded-r-full bg-[#18181B] transition-all duration-200 ${
+                      isActive ? 'h-5 opacity-100' : 'h-0 opacity-0'
+                    }`}
+                  />
+
+                  <span
+                    className={`flex items-center ${
+                      compact ? 'justify-center' : 'gap-2.5 min-w-0'
+                    }`}
+                  >
+                    {renderNavIcon(item.id, isActive)}
+                    {!compact && (
+                      <span className="truncate whitespace-nowrap">
+                        {label}
+                      </span>
+                    )}
+                  </span>
+
+                  {!compact && isSettings && (
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      aria-label={
+                        lang === 'th' ? 'เปิดตั้งค่าด่วน' : 'Toggle quick settings'
+                      }
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSettingsOpen((prev) => !prev);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setSettingsOpen((prev) => !prev);
+                        }
+                      }}
+                      className={`h-5 w-5 rounded-md hover:bg-[#18181B]/8 flex items-center justify-center text-[10px] text-[#71717A] transition-transform duration-200 ${
+                        settingsOpen ? 'rotate-90' : 'rotate-0'
+                      }`}
+                    >
+                      ▸
+                    </span>
+                  )}
+                </button>
+
+                {/* Floating Tooltip ในโหมดย่อ */}
+                {compact && <span className="gf-halo-tooltip">{label}</span>}
+              </div>
+
+              {/* Accordion เมนูย่อยด่วนของ Settings (ภาษา + เสียง UI) */}
+              {!compact && isSettings && (
+                <div
+                  className={`gf-halo-accordion ${
+                    settingsOpen ? 'gf-halo-accordion-open' : ''
+                  }`}
+                >
+                  <div>
+                    <div className="mx-1.5 mt-0.5 rounded-2xl bg-white/80 ring-1 ring-[#18181B]/6 p-2.5 space-y-2 text-[11px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[#71717A] whitespace-nowrap">
+                          {lang === 'th' ? 'ภาษา' : 'Language'}
+                        </span>
+                        <div className="inline-flex rounded-full bg-[#F3F3F1] p-0.5 ring-1 ring-[#18181B]/6">
+                          <button
+                            type="button"
+                            onClick={() => setLanguage('th')}
+                            className={`px-2 py-0.5 rounded-full cursor-pointer transition ${
+                              lang === 'th'
+                                ? 'bg-[#18181B] text-white'
+                                : 'text-[#71717A] hover:text-[#18181B]'
+                            }`}
+                          >
+                            ไทย
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setLanguage('en')}
+                            className={`px-2 py-0.5 rounded-full cursor-pointer transition ${
+                              lang === 'en'
+                                ? 'bg-[#18181B] text-white'
+                                : 'text-[#71717A] hover:text-[#18181B]'
+                            }`}
+                          >
+                            EN
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[#71717A] whitespace-nowrap">
+                          {lang === 'th' ? 'เสียง UI' : 'UI Sound'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleToggleSound}
+                          className={`px-2.5 py-0.5 rounded-full cursor-pointer transition ${
+                            soundEnabled
+                              ? 'bg-[#18181B] text-white'
+                              : 'bg-[#F3F3F1] text-[#71717A] ring-1 ring-[#18181B]/8'
+                          }`}
+                        >
+                          {soundEnabled
+                            ? lang === 'th'
+                              ? 'เปิด'
+                              : 'ON'
+                            : lang === 'th'
+                              ? 'ปิด'
+                              : 'OFF'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    );
+
+    return (
+      <aside
+        aria-label={mode === 'ipad' ? 'iPad Navigation' : 'Desktop Navigation'}
+        className={`${wrapperVisibility} flex-col justify-between shrink-0 self-start sticky top-4 mb-4 ml-4 rounded-[28px] gf-halo-sidebar select-none z-30 ${
+          compact ? 'w-[68px] px-2 py-3.5 items-center' : 'w-[252px] p-3.5'
+        }`}
+      >
+        {/* Top Section: Header Toggle + Quick Add + Grouped Nav */}
+        <div className="w-full space-y-3">
+          {/* Top Row: Collapse/Expand Control */}
+          <div
+            className={`w-full flex items-center ${
+              compact ? 'justify-center' : 'justify-between px-1'
+            }`}
+          >
+            {!compact && (
+              <span className="text-[11px] uppercase tracking-[0.16em] text-[#71717A] whitespace-nowrap">
+                {lang === 'th' ? 'เมนูนำทาง' : 'NAVIGATION'}
+              </span>
+            )}
+
+            <div className="relative group">
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleCompact();
+                  setProfileMenuOpen(false);
+                }}
+                aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'}
+                className="h-8 w-8 rounded-xl bg-white/80 hover:bg-white ring-1 ring-[#18181B]/8 flex items-center justify-center text-[#52525B] hover:text-[#18181B] transition cursor-pointer shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.95)]"
+              >
+                {renderSidebarToggleIcon(compact)}
+              </button>
+              {compact && (
+                <span className="gf-halo-tooltip">
+                  {lang === 'th' ? 'กางแถบเมนู' : 'Expand sidebar'}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Primary Action: + Add Transaction (Tactile 3D Pill) */}
+          <div className="relative group w-full">
+            <button
+              type="button"
+              onClick={onOpenAddModal}
+              aria-label={t(lang, 'addTransaction')}
+              className={`w-full gf-tactile-dark rounded-2xl flex items-center justify-center gap-2 cursor-pointer ${
+                compact ? 'h-10 text-base' : 'py-2 px-3.5 text-xs'
+              }`}
+            >
+              <span className="leading-none">+</span>
+              {!compact && (
+                <span className="whitespace-nowrap">
+                  {t(lang, 'addTransaction')}
+                </span>
+              )}
+            </button>
+            {compact && (
+              <span className="gf-halo-tooltip">
+                {t(lang, 'addTransaction')}
+              </span>
+            )}
+          </div>
+
+          {/* Grouped Navigation Menu */}
+          <nav className="w-full space-y-2.5" aria-label="Main navigation">
+            {renderGroup(groupedNav.main, 'MAIN')}
+
+            <div className="border-t border-[#18181B]/8 pt-2">
+              {renderGroup(groupedNav.planning, 'PLANNING')}
+            </div>
+
+            <div className="border-t border-[#18181B]/8 pt-2 space-y-1">
+              {renderGroup(groupedNav.system, 'SYSTEM')}
+
+              {/* ปุ่ม Log in / Sign up แสดงเฉพาะตอนยังไม่ล็อกอิน */}
+              {!loggedIn && onOpenAuthModal && (
+                <div className="relative group">
+                  <button
+                    type="button"
+                    onClick={onOpenAuthModal}
+                    aria-label="Log in / Sign up"
+                    className={`w-full flex items-center gf-halo-nav-item cursor-pointer ${
+                      compact
+                        ? 'h-10 justify-center'
+                        : 'justify-between px-3 py-2 text-xs'
+                    }`}
+                  >
+                    <span
+                      className={`flex items-center ${
+                        compact ? 'justify-center' : 'gap-2.5 min-w-0'
+                      }`}
+                    >
+                      {renderLoginIcon()}
+                      {!compact && (
+                        <span className="truncate whitespace-nowrap">
+                          Log in / Sign up
+                        </span>
+                      )}
+                    </span>
+                    {!compact && (
+                      <span className="text-[#71717A] shrink-0">↗</span>
+                    )}
+                  </button>
+                  {compact && (
+                    <span className="gf-halo-tooltip">Log in / Sign up</span>
+                  )}
+                </div>
+              )}
+            </div>
+          </nav>
+        </div>
+
+        {/* Footer Section: Clean Profile Switcher Card */}
+        <div className="w-full pt-3 mt-3 border-t border-[#18181B]/8">
+          {/* Profile Switcher Dropdown (Accordion เหนือการ์ดโปรไฟล์เมื่อกางเมนู) */}
+          {!compact && loggedIn && (
+            <div
+              className={`gf-halo-accordion ${
+                profileMenuOpen ? 'gf-halo-accordion-open' : ''
+              }`}
+            >
+              <div>
+                <div className="mb-2 rounded-2xl bg-white/90 ring-1 ring-[#18181B]/8 shadow-sm p-1.5 space-y-0.5">
+                  {state.profiles.map((prof) => {
+                    const isCurrent = prof.id === activeProfile.id;
+                    return (
+                      <button
+                        key={prof.id}
+                        type="button"
+                        onClick={() => {
+                          switchProfile(prof.id);
+                          setProfileMenuOpen(false);
+                        }}
+                        className={`w-full flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-xs cursor-pointer transition ${
+                          isCurrent
+                            ? 'bg-[#F3F3F1] text-[#18181B]'
+                            : 'text-[#71717A] hover:bg-[#FAF9F6] hover:text-[#18181B]'
+                        }`}
+                      >
+                        <span className="truncate">{prof.name}</span>
+                        <span className="text-[10px] text-[#71717A] shrink-0">
+                          {prof.baseCurrency}
+                        </span>
+                      </button>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      onSelectTab('profile');
+                    }}
+                    className="w-full text-left rounded-xl px-2.5 py-1.5 text-[11px] text-[#52525B] hover:bg-[#FAF9F6] hover:text-[#18181B] border-t border-[#18181B]/6 mt-0.5 pt-1.5 cursor-pointer transition"
+                  >
+                    {lang === 'th' ? 'จัดการโปรไฟล์ →' : 'Manage profile →'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="relative group w-full">
+            <button
+              type="button"
+              onClick={() => {
+                if (!loggedIn && onOpenAuthModal) {
+                  onOpenAuthModal();
+                  return;
+                }
+                if (compact) {
+                  onSelectTab('profile');
+                } else {
+                  setProfileMenuOpen((prev) => !prev);
+                }
+              }}
+              aria-label={displayProfileName}
+              className={`w-full flex items-center cursor-pointer transition ${
+                compact
+                  ? 'justify-center h-11 rounded-2xl hover:bg-white/75'
+                  : `gap-2.5 p-2 rounded-2xl bg-white/80 hover:bg-white ring-1 ring-[#18181B]/8 shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] ${
+                      activeTab === 'profile' ? 'ring-[#18181B]/25' : ''
+                    }`
+              }`}
+            >
+              {compact && mode === 'ipad' && cutoutAvatarUrl ? (
+                <img
+                  src={cutoutAvatarUrl}
+                  alt={displayProfileName}
+                  className="gf-avatar-float-rail h-10 w-10 object-contain drop-shadow-[0_6px_10px_rgba(24,24,27,0.18)]"
+                />
+              ) : activeAvatar ? (
+                <img
+                  src={activeAvatar}
+                  alt={displayProfileName}
+                  className="h-9 w-9 rounded-full object-cover ring-1 ring-[#18181B]/10 shrink-0"
+                />
+              ) : (
+                <span
+                  className={`h-9 w-9 rounded-full flex items-center justify-center text-xs shrink-0 ${
+                    loggedIn
+                      ? 'bg-[#18181B] text-white'
+                      : 'bg-[#E4E4E7] text-[#52525B]'
+                  }`}
+                >
+                  {profileInitial}
+                </span>
+              )}
+
+              {!compact && (
+                <>
+                  <div className="min-w-0 flex-1 text-left">
+                    <p className="text-xs text-[#18181B] truncate leading-tight">
+                      {displayProfileName}
+                    </p>
+                    <p className="text-[10px] text-[#71717A] truncate mt-0.5">
+                      {displayProfileSub}
+                    </p>
+                  </div>
+                  <span className="text-[11px] text-[#71717A] shrink-0">↕</span>
+                </>
+              )}
+            </button>
+
+            {compact && (
+              <span className="gf-halo-tooltip">{displayProfileName}</span>
+            )}
+          </div>
+        </div>
+      </aside>
+    );
   };
 
   return (
     <>
-      {/* ==================== 1. iPad Navigation: Floating Cutout PNG Avatar + Soft Surface Round Card (768px - 1279px) ==================== */}
-      <aside
-        aria-label="iPad Navigation"
-        className="hidden md:flex xl:hidden flex-col items-center gap-3 shrink-0 self-start sticky top-4 mb-4 ml-4 select-none z-30"
-      >
-        {/* Cutout PNG Avatar ลอยได้ด้านบน */}
-        <button
-          type="button"
-          onClick={handleProfileClick}
-          title={displayProfileName}
-          aria-label={displayProfileName}
-          className="h-14 w-14 flex items-center justify-center bg-transparent hover:scale-105 active:scale-95 transition cursor-pointer shrink-0"
-        >
-          {resolvedCutoutAvatar ? (
-            <img
-              src={resolvedCutoutAvatar}
-              alt={displayProfileName}
-              style={{
-                animation: 'sidebarCutoutFloat 3.8s ease-in-out infinite',
-                willChange: 'transform',
-              }}
-              className="h-14 w-14 object-contain bg-transparent pointer-events-none drop-shadow-[0_10px_14px_rgba(24,24,27,0.22)]"
-            />
-          ) : activeAvatar ? (
-            <img
-              src={activeAvatar}
-              alt={displayProfileName}
-              style={{
-                animation: 'sidebarCutoutFloat 3.8s ease-in-out infinite',
-                willChange: 'transform',
-              }}
-              className="h-12 w-12 rounded-full object-cover ring-2 ring-white shadow-[0_8px_18px_-4px_rgba(24,24,27,0.22)]"
-            />
-          ) : (
-            <span
-              style={{
-                animation: 'sidebarCutoutFloat 3.8s ease-in-out infinite',
-                willChange: 'transform',
-              }}
-              className="h-12 w-12 rounded-full bg-white text-[#18181B] ring-1 ring-[#18181B]/10 shadow-[0_8px_18px_-4px_rgba(24,24,27,0.16)] flex items-center justify-center text-sm"
-            >
-              {profileInitial}
-            </span>
-          )}
-        </button>
-
-        {/* Round Card Soft Surface แสดงเฉพาะไอคอน */}
-        <div className="gf-soft-sidebar w-[68px] rounded-[34px] py-3.5 px-2 flex flex-col items-center gap-2.5">
-          <nav className="flex flex-col items-center gap-2 w-full">
-            {IPAD_RAIL_ITEMS.map((item) => {
-              const isActive = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => onSelectTab(item.id)}
-                  title={getSidebarLabel(item, lang)}
-                  aria-label={getSidebarLabel(item, lang)}
-                  className={`h-11 w-11 rounded-full flex items-center justify-center cursor-pointer gf-soft-menu-btn ${
-                    isActive ? 'gf-soft-menu-btn-active' : ''
-                  }`}
-                >
-                  {renderNavIcon(item.id, isActive)}
-                </button>
-              );
-            })}
-          </nav>
-
-          {/* ปุ่ม + Add Transaction คงสไตล์ Tactile */}
-          <div className="pt-2 w-full flex flex-col items-center gap-2.5 border-t border-[#18181B]/8">
-            <button
-              type="button"
-              onClick={onOpenAddModal}
-              title={t(lang, 'addTransaction')}
-              aria-label={t(lang, 'addTransaction')}
-              className="h-11 w-11 rounded-full gf-tactile-dark flex items-center justify-center text-base cursor-pointer shrink-0"
-            >
-              +
-            </button>
-
-            {!loggedIn && onOpenAuthModal && (
-              <button
-                type="button"
-                onClick={onOpenAuthModal}
-                title={lang === 'th' ? 'เข้าสู่ระบบ' : 'Log in / Sign up'}
-                aria-label="Log in"
-                className="h-10 w-10 rounded-full flex items-center justify-center cursor-pointer gf-soft-menu-btn"
-              >
-                {renderLoginIcon('#52525B')}
-              </button>
-            )}
-          </div>
-        </div>
-      </aside>
-
-      {/* ==================== 2. Desktop Navigation: Soft Surface Round Card (≥ 1280px) ==================== */}
-      <aside
-        className={`hidden xl:flex flex-col justify-between shrink-0 self-start sticky top-4 mb-4 ml-4 rounded-[32px] gf-soft-sidebar transition-all duration-200 select-none ${
-          collapsed ? 'w-[76px] px-2.5 py-4 items-center' : 'w-64 px-3.5 py-4'
-        }`}
-      >
-        <div className="w-full space-y-3.5 flex flex-col items-center">
-          {/* Top Row: Floating Cutout PNG Avatar + ปุ่มย่อ/กางแถบเมนู */}
-          <div
-            className={`w-full flex items-center gap-2 ${
-              collapsed ? 'flex-col' : 'justify-between'
-            }`}
-          >
-            {!collapsed ? (
-              <button
-                type="button"
-                onClick={handleProfileClick}
-                className={`flex-1 min-w-0 flex items-center gap-2.5 rounded-full p-1.5 pr-3 text-left cursor-pointer gf-soft-menu-btn ${
-                  activeTab === 'profile' ? 'gf-soft-menu-btn-active' : ''
-                }`}
-              >
-                {resolvedCutoutAvatar ? (
-                  <img
-                    src={resolvedCutoutAvatar}
-                    alt={displayProfileName}
-                    style={{
-                      animation: 'sidebarCutoutFloat 3.8s ease-in-out infinite',
-                      willChange: 'transform',
-                    }}
-                    className="h-10 w-10 object-contain bg-transparent pointer-events-none drop-shadow-[0_6px_10px_rgba(24,24,27,0.2)] shrink-0"
-                  />
-                ) : activeAvatar ? (
-                  <img
-                    src={activeAvatar}
-                    alt={displayProfileName}
-                    className="h-9 w-9 rounded-full object-cover ring-1 ring-[#18181B]/10 shrink-0"
-                  />
-                ) : (
-                  <span
-                    className={`h-9 w-9 rounded-full flex items-center justify-center text-xs shrink-0 ${
-                      loggedIn
-                        ? 'bg-[#18181B] text-white'
-                        : 'bg-[#E4E4E7] text-[#52525B]'
-                    }`}
-                  >
-                    {profileInitial}
-                  </span>
-                )}
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm text-[#18181B] truncate leading-tight">
-                    {displayProfileName}
-                  </p>
-                  <p className="text-[11px] text-[#71717A] truncate mt-0.5">
-                    {displayProfileSub}
-                  </p>
-                </div>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleProfileClick}
-                title={displayProfileName}
-                className={`h-11 w-11 flex items-center justify-center hover:scale-105 transition cursor-pointer shrink-0 ${
-                  resolvedCutoutAvatar
-                    ? 'bg-transparent'
-                    : 'rounded-full ring-1 ring-[#18181B]/10 overflow-hidden'
-                }`}
-              >
-                {resolvedCutoutAvatar ? (
-                  <img
-                    src={resolvedCutoutAvatar}
-                    alt={displayProfileName}
-                    style={{
-                      animation: 'sidebarCutoutFloat 3.8s ease-in-out infinite',
-                      willChange: 'transform',
-                    }}
-                    className="h-11 w-11 object-contain bg-transparent pointer-events-none drop-shadow-[0_8px_12px_rgba(24,24,27,0.22)]"
-                  />
-                ) : activeAvatar ? (
-                  <img
-                    src={activeAvatar}
-                    alt={displayProfileName}
-                    className="h-full w-full rounded-full object-cover"
-                  />
-                ) : (
-                  <span
-                    className={`h-full w-full rounded-full flex items-center justify-center text-xs ${
-                      loggedIn
-                        ? 'bg-[#18181B] text-white'
-                        : 'bg-[#E4E4E7] text-[#52525B]'
-                    }`}
-                  >
-                    {profileInitial}
-                  </span>
-                )}
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setCollapsed((prev) => !prev)}
-              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              title={
-                collapsed
-                  ? lang === 'th'
-                    ? 'กางแถบเมนู'
-                    : 'Expand menu'
-                  : lang === 'th'
-                    ? 'ย่อแถบเมนู'
-                    : 'Collapse menu'
-              }
-              className="h-9 w-9 rounded-full flex items-center justify-center text-xs cursor-pointer shrink-0 gf-soft-menu-btn"
-            >
-              <span>{collapsed ? '→' : '←'}</span>
-            </button>
-          </div>
-
-          {/* Navigation Links */}
-          <nav
-            className={`w-full flex flex-col ${
-              collapsed ? 'items-center gap-2' : 'gap-2'
-            }`}
-            aria-label="Main navigation"
-          >
-            {NAV_ITEMS.map((item) => {
-              const isActive = activeTab === item.id;
-              return (
-                <React.Fragment key={item.id}>
-                  <button
-                    type="button"
-                    onClick={() => onSelectTab(item.id)}
-                    title={collapsed ? getSidebarLabel(item, lang) : undefined}
-                    className={
-                      collapsed
-                        ? `h-11 w-11 rounded-full flex items-center justify-center cursor-pointer shrink-0 gf-soft-menu-btn ${
-                            isActive ? 'gf-soft-menu-btn-active' : ''
-                          }`
-                        : `w-full flex items-center justify-between px-4 py-2.5 rounded-full text-sm cursor-pointer gf-soft-menu-btn ${
-                            isActive ? 'gf-soft-menu-btn-active' : ''
-                          }`
-                    }
-                  >
-                    <span
-                      className={
-                        collapsed
-                          ? 'flex items-center justify-center'
-                          : 'flex items-center gap-2.5 min-w-0'
-                      }
-                    >
-                      {renderNavIcon(item.id, isActive)}
-                      {!collapsed && (
-                        <span className="truncate">
-                          {getSidebarLabel(item, lang)}
-                        </span>
-                      )}
-                    </span>
-                  </button>
-
-                  {item.id === 'profile' && (
-                    <div
-                      className={`w-full flex flex-col ${
-                        collapsed ? 'items-center gap-2.5 pt-2' : 'gap-2.5 pt-2'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={onOpenAddModal}
-                        title={t(lang, 'addTransaction')}
-                        className={
-                          collapsed
-                            ? 'h-11 w-11 rounded-full gf-tactile-dark flex items-center justify-center cursor-pointer shrink-0'
-                            : 'w-full rounded-full gf-tactile-dark py-2.5 px-4 text-xs flex items-center justify-center gap-2 cursor-pointer'
-                        }
-                      >
-                        <span className="text-sm leading-none">+</span>
-                        {!collapsed && <span>{t(lang, 'addTransaction')}</span>}
-                      </button>
-
-                      {!loggedIn && onOpenAuthModal && (
-                        <button
-                          type="button"
-                          onClick={onOpenAuthModal}
-                          title="Log in / Sign up"
-                          className={
-                            collapsed
-                              ? 'h-10 w-10 rounded-full flex items-center justify-center cursor-pointer shrink-0 gf-soft-menu-btn'
-                              : 'w-full rounded-full py-2 px-4 text-xs flex items-center justify-between gap-2 cursor-pointer gf-soft-menu-btn'
-                          }
-                        >
-                          <span
-                            className={
-                              collapsed
-                                ? 'flex items-center justify-center'
-                                : 'flex items-center gap-2 min-w-0'
-                            }
-                          >
-                            {renderLoginIcon('#52525B')}
-                            {!collapsed && (
-                              <span className="truncate">Log in / Sign up</span>
-                            )}
-                          </span>
-
-                          {!collapsed && (
-                            <span className="text-[#71717A] shrink-0">↗</span>
-                          )}
-                        </button>
-                      )}
-
-                      {!collapsed ? (
-                        <div className="grid grid-cols-2 gap-2 pt-0.5">
-                          <button
-                            type="button"
-                            onClick={() => setLanguage('th')}
-                            className={`rounded-full py-1.5 text-xs cursor-pointer gf-soft-menu-btn ${
-                              lang === 'th' ? 'gf-soft-menu-btn-active' : ''
-                            }`}
-                          >
-                            <span>ไทย</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setLanguage('en')}
-                            className={`rounded-full py-1.5 text-xs cursor-pointer gf-soft-menu-btn ${
-                              lang === 'en' ? 'gf-soft-menu-btn-active' : ''
-                            }`}
-                          >
-                            <span>EN</span>
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="flex flex-col items-center gap-1.5 pt-0.5">
-                          <button
-                            type="button"
-                            onClick={() => setLanguage('th')}
-                            title="ภาษาไทย"
-                            className={`h-8 w-8 rounded-full text-[11px] flex items-center justify-center cursor-pointer gf-soft-menu-btn ${
-                              lang === 'th' ? 'gf-soft-menu-btn-active' : ''
-                            }`}
-                          >
-                            <span>ไทย</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setLanguage('en')}
-                            title="English"
-                            className={`h-8 w-8 rounded-full text-[11px] flex items-center justify-center cursor-pointer gf-soft-menu-btn ${
-                              lang === 'en' ? 'gf-soft-menu-btn-active' : ''
-                            }`}
-                          >
-                            <span>EN</span>
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </React.Fragment>
-              );
-            })}
-          </nav>
-        </div>
-      </aside>
-
-      <style>{`
-        @keyframes sidebarCutoutFloat {
-          0%, 100% {
-            transform: translate3d(0, 2px, 0);
-          }
-          50% {
-            transform: translate3d(0, -6px, 0);
-          }
-        }
-      `}</style>
+      {renderSidebarShell('ipad', !ipadExpanded, () =>
+        setIpadExpanded((prev) => !prev)
+      )}
+      {renderSidebarShell('desktop', desktopCollapsed, () =>
+        setDesktopCollapsed((prev) => !prev)
+      )}
     </>
   );
 };

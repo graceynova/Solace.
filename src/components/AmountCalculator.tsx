@@ -74,23 +74,20 @@ function formatDateKeycapLabel(dateIso: string, todayIso: string): string {
   return dateIso;
 }
 
-// ไอคอนหน้ายิ้มตา X-Eyes ตามแบบภาพ Reference สำหรับปุ่มลบ (#FFF8CA)
+// ไอคอนหน้ายิ้มตา X-Eyes สีเหลืองครีม (#FFF8CA) สำหรับปุ่มลบขวาสุด 1 ช่อง
 const SmileyXEyesGlyph: React.FC = () => (
   <svg
     viewBox="0 0 64 56"
     fill="none"
     stroke="currentColor"
-    strokeWidth="5.4"
+    strokeWidth="5.6"
     strokeLinecap="round"
     strokeLinejoin="round"
     aria-hidden="true"
-    className="h-5 w-6 shrink-0"
+    className="h-4 w-5 shrink-0"
   >
-    {/* ตาซ้าย X */}
     <path d="M12 11L23 22M23 11L12 22" />
-    {/* ตาขวา X */}
     <path d="M41 11L52 22M52 11L41 22" />
-    {/* ปากยิ้มโค้งมน */}
     <path d="M11 35C18 47 46 47 53 35" />
   </svg>
 );
@@ -183,6 +180,11 @@ export const AmountCalculator: React.FC<AmountCalculatorProps> = ({
 
   const handleKeyPress = (token: string, keyId: string) => {
     triggerBounce(keyId);
+
+    if (token === 'CLEAR') {
+      commitExpr('');
+      return;
+    }
 
     if (token === 'BACKSPACE') {
       commitExpr(currentExpr.slice(0, -1));
@@ -353,6 +355,7 @@ export const AmountCalculator: React.FC<AmountCalculatorProps> = ({
             {evaluatedValue !== null && (
               <button
                 type="button"
+                data-sound="keycap"
                 onClick={() => handleKeyPress('EVALUATE', 'eval-pill')}
                 style={{
                   animation:
@@ -403,7 +406,7 @@ export const AmountCalculator: React.FC<AmountCalculatorProps> = ({
       {/* แผงปุ่มกด High-Profile Mechanical Keycaps วางชิดกันแนบสนิท (5 Columns x 4 Rows) */}
       <div className="rounded-2xl bg-[#CFCBC2] p-1.5 ring-1 ring-[#18181B]/14 shadow-[inset_0_2px_6px_rgba(24,24,27,0.18)]">
         <div className="grid grid-cols-5 gap-x-[3px] gap-y-[4px] pb-0.5">
-          {/* Row 1: 1 | 2 | 3 | Delete (#6B0B0C + Smiley X-Eyes #FFF8CA, 2 cols) */}
+          {/* Row 1: 1 | 2 | 3 | AC (#6B0B0C + #FFF8CA) | Delete X-Eyes (#6B0B0C + #FFF8CA) */}
           {(['1', '2', '3'] as const).map((digit) => {
             const kId = `key-${digit}`;
             return (
@@ -421,10 +424,20 @@ export const AmountCalculator: React.FC<AmountCalculatorProps> = ({
 
           <button
             type="button"
+            style={getKeycapStyle('key-ac', { fontSize: '14px' })}
+            onClick={() => handleKeyPress('CLEAR', 'key-ac')}
+            aria-label="All Clear"
+            className="gf-mech-key gf-mech-key-delete gf-mech-key-ac h-[54px] tracking-tight flex items-center justify-center cursor-pointer"
+          >
+            <span>AC</span>
+          </button>
+
+          <button
+            type="button"
             style={getKeycapStyle('key-bs')}
             onClick={() => handleKeyPress('BACKSPACE', 'key-bs')}
             aria-label="Backspace"
-            className="col-span-2 gf-mech-key gf-mech-key-delete h-[54px] flex items-center justify-center cursor-pointer"
+            className="gf-mech-key gf-mech-key-delete h-[54px] flex items-center justify-center cursor-pointer"
           >
             <SmileyXEyesGlyph />
           </button>

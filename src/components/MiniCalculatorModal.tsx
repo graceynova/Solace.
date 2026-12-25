@@ -69,11 +69,11 @@ const SmileyXEyesGlyph: React.FC = () => (
     viewBox="0 0 64 56"
     fill="none"
     stroke="currentColor"
-    strokeWidth="5.4"
+    strokeWidth="5.6"
     strokeLinecap="round"
     strokeLinejoin="round"
     aria-hidden="true"
-    className="h-5 w-6 shrink-0"
+    className="h-4 w-5 shrink-0"
   >
     <path d="M12 11L23 22M23 11L12 22" />
     <path d="M41 11L52 22M52 11L41 22" />
@@ -180,6 +180,14 @@ export const MiniCalculatorModal: React.FC<MiniCalculatorModalProps> = ({
 
     if (token === 'EVALUATE') {
       applyEvaluatedResult();
+      return;
+    }
+
+    if (token === '00') {
+      const segments = expr.split(/[+\-×÷*/]/);
+      const activeSegment = segments[segments.length - 1] || '';
+      if (!activeSegment || activeSegment === '0') return;
+      setExpr(`${expr}00`);
       return;
     }
 
@@ -342,7 +350,7 @@ export const MiniCalculatorModal: React.FC<MiniCalculatorModalProps> = ({
           {/* 5x4 Mechanical Keycap Grid */}
           <div className="rounded-2xl bg-[#CFCBC2] p-1.5 ring-1 ring-[#18181B]/14 shadow-[inset_0_2px_6px_rgba(24,24,27,0.18)]">
             <div className="grid grid-cols-5 gap-x-[3px] gap-y-[4px] pb-0.5">
-              {/* Row 1: 1 | 2 | 3 | Delete (2 cols) */}
+              {/* Row 1: 1 | 2 | 3 | AC (Red + Yellow) | Delete X-Eyes (Red + Yellow) */}
               {(['1', '2', '3'] as const).map((digit) => {
                 const kId = `key-${digit}`;
                 return (
@@ -360,10 +368,20 @@ export const MiniCalculatorModal: React.FC<MiniCalculatorModalProps> = ({
 
               <button
                 type="button"
+                style={getKeycapStyle('key-ac', { fontSize: '14px' })}
+                onClick={() => handleKeyPress('CLEAR', 'key-ac')}
+                aria-label="All Clear"
+                className="gf-mech-key gf-mech-key-delete gf-mech-key-ac h-[52px] tracking-tight flex items-center justify-center cursor-pointer"
+              >
+                <span>AC</span>
+              </button>
+
+              <button
+                type="button"
                 style={getKeycapStyle('key-bs')}
                 onClick={() => handleKeyPress('BACKSPACE', 'key-bs')}
                 aria-label="Backspace"
-                className="col-span-2 gf-mech-key gf-mech-key-delete h-[52px] flex items-center justify-center cursor-pointer"
+                className="gf-mech-key gf-mech-key-delete h-[52px] flex items-center justify-center cursor-pointer"
               >
                 <SmileyXEyesGlyph />
               </button>
@@ -436,7 +454,7 @@ export const MiniCalculatorModal: React.FC<MiniCalculatorModalProps> = ({
                 <span>÷</span>
               </button>
 
-              {/* Row 4: . | 0 | C (Clear) | Confirm (✦✦✦ / =, 2 cols) */}
+              {/* Row 4: . | 0 | 00 (Brown) | Confirm (✦✦✦ / =, 2 cols) */}
               <button
                 type="button"
                 style={getKeycapStyle('key-dot')}
@@ -457,12 +475,12 @@ export const MiniCalculatorModal: React.FC<MiniCalculatorModalProps> = ({
 
               <button
                 type="button"
-                style={getKeycapStyle('key-clear', { fontSize: '14px' })}
-                onClick={() => handleKeyPress('CLEAR', 'key-clear')}
-                aria-label="Clear"
-                className="gf-mech-key gf-mech-key-date h-[52px] flex items-center justify-center cursor-pointer"
+                style={getKeycapStyle('key-00', { fontSize: '15px' })}
+                onClick={() => handleKeyPress('00', 'key-00')}
+                aria-label="Double Zero"
+                className="gf-mech-key gf-mech-key-date h-[52px] tabular-nums flex items-center justify-center cursor-pointer"
               >
-                <span>C</span>
+                <span>00</span>
               </button>
 
               <button
