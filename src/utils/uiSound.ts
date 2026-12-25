@@ -13,15 +13,17 @@ let strikeImpulseBuffer: AudioBuffer | null = null;
 let latchNoiseBuffer: AudioBuffer | null = null;
 let globalSoundsInitialized = false;
 let audioHardwarePrimed = false;
+let needsFreshContext = false;
 let lastSoundPlayedAt = 0;
 let lastPointerKeyEl: Element | null = null;
 let lastPointerKeyAt = 0;
 
-// เก็บข้อมูลไฟล์เสียงจริง (.mp3) และ AudioBuffer ที่ถอดรหัส+ตัดช่วงเงียบแล้ว
+// เก็บข้อมูลไฟล์เสียงดิบ (.mp3) ค้างไว้ในหน่วยความจำตลอดเซสชัน เพื่อถอดรหัสใหม่ได้ทันทีไม่ต้องโหลดซ้ำ
 const rawSampleBytes: Partial<Record<SampleKey, ArrayBuffer | null>> = {};
 const decodedSampleBuffers: Partial<Record<SampleKey, AudioBuffer>> = {};
 const fetchingSamples: Partial<Record<SampleKey, Promise<void>>> = {};
-const decodingSamples: Partial<Record<SampleKey, Promise<void>>> = {};
+const decodingSamples: Partial<Record<SampleKey, Promise<AudioBuffer | null>>> =
+  {};
 
 export type KeycapSoundVariant =
   | 'number'
@@ -51,6 +53,47 @@ export function setUiSoundEnabled(enabled: boolean): void {
   }
 }
 
+function configureIosAudioSession(): void {
+  if (typeof navigator === 'undefined') return;
+  try {
+    const nav = navigator as Navigator & {
+      audioSession?: { type?: string };
+    };
+    if (nav.audioSession && nav.audioSession.type !== 'ambient') {
+      nav.audioSession.type = 'ambient';
+    }
+  } catch {
+    // ignore on browsers without AudioSession API
+  }
+}
+
+/**
+ * ปิดและล้าง AudioContext ตัวเก่าที่อาจค้างสถานะ 'interrupted' หลังพับแอป/สลับแท็บบน iOS/iPadOS
+ * โดยยังคงเก็บ rawSampleBytes (.mp3) ไว้ใน RAM เพื่อสร้างใหม่ได้ทันทีในไม่กี่มิลลิวินาที
+ */
+function resetAudioContext(): void {
+  const oldCtx = audioCtx;
+  audioCtx = null;
+  masterCompressor = null;
+  strikeImpulseBuffer = null;
+  latchNoiseBuffer = null;
+  audioHardwarePrimed = false;
+  needsFreshContext = false;
+  lastPointerKeyEl = null;
+  delete decodedSampleBuffers.rubyThock;
+  delete decodedSampleBuffers.alpinePop;
+  delete decodingSamples.rubyThock;
+  delete decodingSamples.alpinePop;
+
+  if (oldCtx && oldCtx.state !== 'closed') {
+    try {
+      void oldCtx.close().catch(() => {});
+    } catch {
+      // ignore close errors
+    }
+  }
+}
+
 function getOrCreateAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
   try {
@@ -60,13 +103,31 @@ function getOrCreateAudioContext(): AudioContext | null {
         .webkitAudioContext;
     if (!AudioCtx) return null;
 
-    if (!audioCtx || audioCtx.state === 'closed') {
-      audioCtx = new AudioCtx();
+    if (
+      audioCtx &&
+      (needsFreshContext ||
+        audioCtx.state === 'closed' ||
+        (audioCtx.state as string) === 'interrupted')
+    ) {
+      resetAudioContext();
+    }
+
+    if (!audioCtx) {
+      configureIosAudioSession();
+      const created = new AudioCtx();
+      created.addEventListener('statechange', () => {
+        if (audioCtx !== created) return;
+        const st = created.state as string;
+        if (st === 'interrupted' || st === 'closed') {
+          needsFreshContext = true;
+        }
+      });
+      audioCtx = created;
       masterCompressor = null;
       audioHardwarePrimed = false;
-      delete decodedSampleBuffers.rubyThock;
-      delete decodedSampleBuffers.alpinePop;
+      needsFreshContext = false;
     }
+
     return audioCtx;
   } catch {
     return null;
@@ -97,7 +158,6 @@ function getMasterOutput(ctx: AudioContext): AudioNode {
 
 /**
  * ตัดช่วงเงียบด้านหน้าไฟล์ .mp3 (รวมถึง MP3 encoder padding) อัตโนมัติ
- * เพื่อให้จังหวะกดปุ่มตรงกับเสียงทันที ไม่มีอาการหน่วง
  */
 function trimLeadingSilence(
   ctx: AudioContext,
@@ -111,14 +171,12 @@ function trimLeadingSilence(
   outer: for (let i = 0; i < length; i++) {
     for (let ch = 0; ch < numChannels; ch++) {
       if (Math.abs(buffer.getChannelData(ch)[i]) >= threshold) {
-        // เผื่อหัวคลื่นไว้ 1ms เพื่อไม่ให้ตัดจังหวะกระแทกแรกหาย
         startSample = Math.max(0, i - Math.floor(buffer.sampleRate * 0.001));
         break outer;
       }
     }
   }
 
-  // จำกัดความยาวสูงสุด 0.35 วินาทีต่อการกด 1 ครั้ง
   const maxSamples = Math.floor(buffer.sampleRate * 0.35);
   const trimmedLength = Math.min(length - startSample, maxSamples);
 
@@ -159,7 +217,6 @@ function fetchSampleBytes(key: SampleKey): Promise<void> {
         rawSampleBytes[key] = null;
         return;
       }
-      // ป้องกันกรณี SPA fallback ส่งหน้า index.html กลับมาแทนไฟล์เสียง
       const contentType = (res.headers.get('content-type') || '').toLowerCase();
       if (contentType.includes('text/html')) {
         rawSampleBytes[key] = null;
@@ -179,43 +236,70 @@ function fetchSampleBytes(key: SampleKey): Promise<void> {
   return task;
 }
 
-function decodeSampleBuffer(ctx: AudioContext, key: SampleKey): void {
-  if (decodedSampleBuffers[key] || decodingSamples[key]) return;
+/**
+ * ถอดรหัสไฟล์เสียงเข้า AudioContext ปัจจุบัน (คืนค่า Promise เพื่อรองรับการแตะครั้งแรกหลังกลับเข้าแอป)
+ */
+function ensureSampleDecoded(
+  ctx: AudioContext,
+  key: SampleKey
+): Promise<AudioBuffer | null> {
+  if (audioCtx !== ctx) return Promise.resolve(null);
+  if (decodedSampleBuffers[key]) {
+    return Promise.resolve(decodedSampleBuffers[key]!);
+  }
+  if (decodingSamples[key]) {
+    return decodingSamples[key]!;
+  }
 
-  const startDecode = () => {
+  const startDecode = (): Promise<AudioBuffer | null> => {
+    if (audioCtx !== ctx) return Promise.resolve(null);
+    if (decodedSampleBuffers[key]) {
+      return Promise.resolve(decodedSampleBuffers[key]!);
+    }
+
     const bytes = rawSampleBytes[key];
-    if (!bytes) return;
-    if (decodedSampleBuffers[key] || decodingSamples[key]) return;
+    if (!bytes) return Promise.resolve(null);
 
-    const decodeTask = ctx
+    const task = ctx
       .decodeAudioData(bytes.slice(0))
       .then((decoded) => {
-        decodedSampleBuffers[key] = trimLeadingSilence(ctx, decoded);
+        if (audioCtx !== ctx) return null;
+        const trimmed = trimLeadingSilence(ctx, decoded);
+        decodedSampleBuffers[key] = trimmed;
+        return trimmed;
       })
       .catch(() => {
-        rawSampleBytes[key] = null;
+        if (audioCtx === ctx) {
+          rawSampleBytes[key] = null;
+        }
+        return null;
       })
       .finally(() => {
-        delete decodingSamples[key];
+        if (decodingSamples[key] === task) {
+          delete decodingSamples[key];
+        }
       });
 
-    decodingSamples[key] = decodeTask;
+    decodingSamples[key] = task;
+    return task;
   };
 
   if (rawSampleBytes[key] !== undefined) {
-    startDecode();
-  } else {
-    void fetchSampleBytes(key).then(startDecode);
+    return startDecode();
   }
+
+  const fetchAndDecode = fetchSampleBytes(key).then(() => startDecode());
+  decodingSamples[key] = fetchAndDecode;
+  return fetchAndDecode;
 }
 
 function ensureAllSamplesReady(ctx: AudioContext): void {
-  decodeSampleBuffer(ctx, 'rubyThock');
-  decodeSampleBuffer(ctx, 'alpinePop');
+  void ensureSampleDecoded(ctx, 'rubyThock');
+  void ensureSampleDecoded(ctx, 'alpinePop');
 }
 
 /**
- * ปลดล็อก AudioContext บน iOS / iPadOS Safari (รวมถึง PWA) และ Android / Desktop
+ * ปลดล็อก AudioContext ภายใน User Gesture (touchstart / pointerdown / mousedown / keydown / click)
  */
 function unlockAudioContext(): void {
   if (!isUiSoundEnabled()) return;
@@ -224,7 +308,11 @@ function unlockAudioContext(): void {
 
   try {
     if ((ctx.state as string) !== 'running') {
-      void ctx.resume().catch(() => {});
+      void ctx.resume().catch(() => {
+        if (audioCtx === ctx) {
+          needsFreshContext = true;
+        }
+      });
     }
 
     if (!audioHardwarePrimed) {
@@ -238,7 +326,7 @@ function unlockAudioContext(): void {
 
     ensureAllSamplesReady(ctx);
   } catch {
-    // ignore unlock errors
+    needsFreshContext = true;
   }
 }
 
@@ -266,7 +354,11 @@ function runWithAudioContext(
     void ctx
       .resume()
       .then(() => {
-        if (ctx.state === 'running' && Date.now() - startedAt < 260) {
+        if (
+          audioCtx === ctx &&
+          ctx.state === 'running' &&
+          Date.now() - startedAt < 320
+        ) {
           try {
             render(ctx, dest);
           } catch {
@@ -274,9 +366,13 @@ function runWithAudioContext(
           }
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (audioCtx === ctx) {
+          needsFreshContext = true;
+        }
+      });
   } catch {
-    // ignore
+    needsFreshContext = true;
   }
 }
 
@@ -287,6 +383,7 @@ function playDecodedSample(
   playbackRate: number,
   volume: number
 ): void {
+  if (audioCtx !== ctx || ctx.state === 'closed') return;
   const src = ctx.createBufferSource();
   src.buffer = buffer;
   src.playbackRate.setValueAtTime(playbackRate, ctx.currentTime);
@@ -303,7 +400,10 @@ function playDecodedSample(
  * คลื่นแรงกระแทกสั้นสำหรับ Fallback กรณียังไม่ได้วางไฟล์ .mp3
  */
 function getStrikeImpulseBuffer(ctx: AudioContext): AudioBuffer {
-  if (strikeImpulseBuffer && strikeImpulseBuffer.sampleRate === ctx.sampleRate) {
+  if (
+    strikeImpulseBuffer &&
+    strikeImpulseBuffer.sampleRate === ctx.sampleRate
+  ) {
     return strikeImpulseBuffer;
   }
   const length = Math.floor(ctx.sampleRate * 0.012);
@@ -364,74 +464,118 @@ function triggerResonator(
   src.stop(startTime + stopAfterSec);
 }
 
+function playRubyThockFallback(
+  ctx: AudioContext,
+  dest: AudioNode,
+  variant: KeycapSoundVariant
+): void {
+  const now = ctx.currentTime;
+  const impulse = getStrikeImpulseBuffer(ctx);
+  const pitchScale =
+    variant === 'delete'
+      ? 0.87
+      : variant === 'tactile'
+        ? 0.94
+        : variant === 'op'
+          ? 1.06
+          : 1.0;
+  const scale = pitchScale * (0.94 + Math.random() * 0.12);
+
+  triggerResonator(ctx, dest, impulse, now, 3450 * scale, 1.35, 0.34, 0.014);
+  triggerResonator(ctx, dest, impulse, now, 1080 * scale, 9.0, 1.35, 0.036);
+  triggerResonator(ctx, dest, impulse, now, 445 * scale, 5.2, 1.15, 0.04);
+  triggerResonator(ctx, dest, impulse, now, 2180 * scale, 4.6, 0.72, 0.024);
+}
+
+function playAlpinePopFallback(ctx: AudioContext, dest: AudioNode): void {
+  const now = ctx.currentTime;
+  const impulse = getStrikeImpulseBuffer(ctx);
+  const jitter = 0.95 + Math.random() * 0.1;
+
+  triggerResonator(ctx, dest, impulse, now, 4750 * jitter, 1.5, 0.42, 0.012);
+  triggerResonator(ctx, dest, impulse, now, 3150 * jitter, 3.6, 0.78, 0.016);
+  triggerResonator(ctx, dest, impulse, now, 1780 * jitter, 7.2, 0.92, 0.022);
+  triggerResonator(ctx, dest, impulse, now, 690 * jitter, 3.2, 0.3, 0.016);
+}
+
 /**
- * 1. เสียง Ruby Thock (เล่นจาก /sounds/ruby-thock.mp3 เป็นหลัก + มี Fallback อัตโนมัติ)
+ * 1. เสียง Ruby Thock (เล่นจาก /sounds/ruby-thock.mp3 เป็นหลัก + กู้คืนเสียงอัตโนมัติหลังสลับแท็บ)
  * ใช้กับ Mini Calculator, Transaction Keypad และปุ่ม Tactile
  */
 export function playRubyThockSound(
   variant: KeycapSoundVariant = 'number'
 ): void {
   runWithAudioContext((ctx, dest) => {
+    const baseRate =
+      variant === 'delete'
+        ? 0.91
+        : variant === 'tactile'
+          ? 0.96
+          : variant === 'op'
+            ? 1.04
+            : variant === 'confirm'
+              ? 1.01
+              : 1.0;
+    const rate = baseRate * (0.975 + Math.random() * 0.05);
+    const volume = variant === 'delete' ? 0.92 : 0.85;
+
     const sample = decodedSampleBuffers.rubyThock;
     if (sample) {
-      const baseRate =
-        variant === 'delete'
-          ? 0.91
-          : variant === 'tactile'
-            ? 0.96
-            : variant === 'op'
-              ? 1.04
-              : variant === 'confirm'
-                ? 1.01
-                : 1.0;
-      const jitter = 0.975 + Math.random() * 0.05;
-      const volume = variant === 'delete' ? 0.92 : 0.85;
-      playDecodedSample(ctx, dest, sample, baseRate * jitter, volume);
+      playDecodedSample(ctx, dest, sample, rate, volume);
       return;
     }
 
-    // Fallback (กรณียังไม่ได้วางไฟล์ public/sounds/ruby-thock.mp3)
-    const now = ctx.currentTime;
-    const impulse = getStrikeImpulseBuffer(ctx);
-    const pitchScale =
-      variant === 'delete'
-        ? 0.87
-        : variant === 'tactile'
-          ? 0.94
-          : variant === 'op'
-            ? 1.06
-            : 1.0;
-    const scale = pitchScale * (0.94 + Math.random() * 0.12);
+    // กรณีเพิ่งกลับเข้าแอปและกำลังถอดรหัสไฟล์จาก RAM (~3-5ms) ให้รอแล้วเล่นเสียงจริงทันที
+    if (rawSampleBytes.rubyThock) {
+      const requestedAt = Date.now();
+      void ensureSampleDecoded(ctx, 'rubyThock').then((buf) => {
+        if (
+          buf &&
+          audioCtx === ctx &&
+          ctx.state === 'running' &&
+          Date.now() - requestedAt < 250
+        ) {
+          playDecodedSample(ctx, dest, buf, rate, volume);
+        }
+      });
+      return;
+    }
 
-    triggerResonator(ctx, dest, impulse, now, 3450 * scale, 1.35, 0.34, 0.014);
-    triggerResonator(ctx, dest, impulse, now, 1080 * scale, 9.0, 1.35, 0.036);
-    triggerResonator(ctx, dest, impulse, now, 445 * scale, 5.2, 1.15, 0.04);
-    triggerResonator(ctx, dest, impulse, now, 2180 * scale, 4.6, 0.72, 0.024);
+    playRubyThockFallback(ctx, dest, variant);
   });
 }
 
 /**
- * 2. เสียง Alpine Pop (เล่นจาก /sounds/alpine-pop.mp3 เป็นหลัก + มี Fallback อัตโนมัติ)
+ * 2. เสียง Alpine Pop (เล่นจาก /sounds/alpine-pop.mp3 เป็นหลัก + กู้คืนเสียงอัตโนมัติหลังสลับแท็บ)
  * ใช้กับปุ่มอื่นๆ ทุกปุ่มในแอป ไอคอน แท็บ เมนู และการ์ดที่กดได้
  */
 export function playAlpinePopSound(): void {
   runWithAudioContext((ctx, dest) => {
+    const rate = 0.965 + Math.random() * 0.07;
+
     const sample = decodedSampleBuffers.alpinePop;
     if (sample) {
-      const jitter = 0.965 + Math.random() * 0.07;
-      playDecodedSample(ctx, dest, sample, jitter, 0.78);
+      playDecodedSample(ctx, dest, sample, rate, 0.78);
       return;
     }
 
-    // Fallback (กรณียังไม่ได้วางไฟล์ public/sounds/alpine-pop.mp3)
-    const now = ctx.currentTime;
-    const impulse = getStrikeImpulseBuffer(ctx);
-    const jitter = 0.95 + Math.random() * 0.1;
+    // กรณีเพิ่งกลับเข้าแอปและกำลังถอดรหัสไฟล์จาก RAM (~3-5ms) ให้รอแล้วเล่นเสียงจริงทันที
+    if (rawSampleBytes.alpinePop) {
+      const requestedAt = Date.now();
+      void ensureSampleDecoded(ctx, 'alpinePop').then((buf) => {
+        if (
+          buf &&
+          audioCtx === ctx &&
+          ctx.state === 'running' &&
+          Date.now() - requestedAt < 250
+        ) {
+          playDecodedSample(ctx, dest, buf, rate, 0.78);
+        }
+      });
+      return;
+    }
 
-    triggerResonator(ctx, dest, impulse, now, 4750 * jitter, 1.5, 0.42, 0.012);
-    triggerResonator(ctx, dest, impulse, now, 3150 * jitter, 3.6, 0.78, 0.016);
-    triggerResonator(ctx, dest, impulse, now, 1780 * jitter, 7.2, 0.92, 0.022);
-    triggerResonator(ctx, dest, impulse, now, 690 * jitter, 3.2, 0.3, 0.016);
+    playAlpinePopFallback(ctx, dest);
   });
 }
 
@@ -663,7 +807,7 @@ function findInteractiveTarget(rawTarget: EventTarget | null): Element | null {
 }
 
 /**
- * เริ่มต้นระบบเสียงคลิกทั่วทั้งแอป (รองรับ Desktop, iPad และ Mobile / PWA)
+ * เริ่มต้นระบบเสียงคลิกทั่วทั้งแอป (รองรับ Desktop, iPad และ Mobile / PWA รวมถึงการสลับแท็บ)
  */
 export function initGlobalUiSounds(): void {
   if (typeof window === 'undefined' || globalSoundsInitialized) return;
@@ -673,15 +817,28 @@ export function initGlobalUiSounds(): void {
   void fetchSampleBytes('rubyThock');
   void fetchSampleBytes('alpinePop');
 
+  // ตอนออกจากแท็บ/พับแอป: ปิด AudioContext ตัวเก่าอย่างสะอาด เพื่อไม่ให้ iOS ล็อกค้างตอนกลับมา
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
-      audioHardwarePrimed = false;
+    if (document.visibilityState === 'hidden') {
+      resetAudioContext();
+    } else if (document.visibilityState === 'visible') {
       if (audioCtx && (audioCtx.state as string) !== 'running') {
-        void audioCtx.resume().catch(() => {});
+        needsFreshContext = true;
       }
     }
   });
 
+  window.addEventListener('pagehide', () => {
+    resetAudioContext();
+  });
+
+  window.addEventListener('pageshow', (event: PageTransitionEvent) => {
+    if (event.persisted) {
+      resetAudioContext();
+    }
+  });
+
+  // ปลดล็อก/สร้าง AudioContext ใหม่ภายใน User Gesture จริงทุกครั้งที่กลับมาแตะหน้าจอ
   document.addEventListener('touchstart', unlockAudioContext, {
     capture: true,
     passive: true,
